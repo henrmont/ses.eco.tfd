@@ -6,12 +6,12 @@
   @if (isBookmark()) {
     <p>
       Você deseja realmente desmarcar em sobrestado a solicitação do paciente 
-      <strong>{{ patientName }}</strong>?
+      <strong>{{ patientName() }}</strong>?
     </p>
   } @else {
     <p>
       Você deseja realmente marcar em sobrestado a solicitação do paciente 
-      <strong>{{ patientName }}</strong>?
+      <strong>{{ patientName() }}</strong>?
     </p>
   }
 </mat-dialog-content>

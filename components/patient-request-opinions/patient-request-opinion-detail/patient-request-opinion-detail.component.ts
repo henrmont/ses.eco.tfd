@@ -21,35 +21,32 @@ export type PatientRequestOpinionDetailDialogData = {
     MatDialogModule,
     MatButtonModule,
     MatCardModule,
-    MatIconModule
+    MatIconModule,
   ],
   templateUrl: './patient-request-opinion-detail.component.html',
   styleUrl: './patient-request-opinion-detail.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestOpinionDetailComponent {
   // ==========================================
   // Injeção de Dependências e Dados
   // ==========================================
-  protected readonly data = inject<PatientRequestOpinionDetailDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestOpinionDetailDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly sanitizer = inject(DomSanitizer);
-
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get opinion(): PatientRequestOpinion | undefined {
-    return this.data?.opinion;
-  }
-
-  protected get professional() {
-    return this.opinion?.professional;
-  }
 
   // ==========================================
   // Propriedades Computadas (Signals)
   // ==========================================
+  protected readonly opinion = computed<PatientRequestOpinion | undefined>(
+    () => this.data?.opinion
+  );
+
+  protected readonly professional = computed(() => this.opinion()?.professional);
+
   protected readonly sanitizedHtml = computed<SafeHtml>(() => {
-    const rawHtml = this.opinion?.content || '';
+    const rawHtml = this.opinion()?.content || '';
     return this.sanitizer.bypassSecurityTrustHtml(rawHtml);
   });
 }

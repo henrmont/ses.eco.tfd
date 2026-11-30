@@ -1,140 +1,184 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DeleteOpinionComponent } from './delete-opinion-component';
-import { OpinionService } from '../../../services/opinion-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestOpinionDeleteComponent,
+  PatientRequestOpinionDeleteDialogData,
+} from './patient-request-opinion-delete.component';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
+import { PatientRequestOpinionService } from '../../../services/patient-request-opinion.service';
 
-describe('DeleteOpinionComponent', () => {
-  let component: DeleteOpinionComponent;
-  let fixture: ComponentFixture<DeleteOpinionComponent>;
-  
-  let opinionServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  const mockDialogData = {
-    opinion: {
-      id: 423,
-      name: 'Parecer Psicológico Institucional'
-    }
+describe('PatientRequestOpinionDeleteComponent', () => {
+  let component: PatientRequestOpinionDeleteComponent;
+  let fixture: ComponentFixture<PatientRequestOpinionDeleteComponent>;
+
+  let broadcastChannelMock: MockBroadcastChannel;
+  let opinionServiceMock: {
+    deleteOpinion: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const defaultDialogData: PatientRequestOpinionDeleteDialogData = {
+    type: 'medical',
+    opinion: {
+      id: 14,
+    } as unknown as PatientRequestOpinion,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestOpinionDeleteDialogData | null = defaultDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestOpinionDeleteComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestOpinionService, useValue: opinionServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestOpinionDeleteComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestOpinionDeleteComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     opinionServiceMock = {
-      deleteOpinion: vi.fn()
+      deleteOpinion: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [DeleteOpinionComponent]
-    })
-    // 🚀 Sobrescreve os providers direto no escopo do componente standalone
-    .overrideComponent(DeleteOpinionComponent, {
-      set: {
-        providers: [
-          { provide: OpinionService, useValue: opinionServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(DeleteOpinionComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  describe('Inicialização', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('deve inicializar com o estado de submissão desativado', () => {
-      fixture.detectChanges();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  describe('Fluxo de Submissão (onSubmit)', () => {
-    it('deve barrar a execução e exibir mensagem de erro se o id do parecer não estiver presente', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [DeleteOpinionComponent] })
-        .overrideComponent(DeleteOpinionComponent, {
-          set: {
-            providers: [
-              { provide: OpinionService, useValue: opinionServiceMock },
-              { provide: MessageService, useValue: messageServiceMock },
-              { provide: MatDialogRef, useValue: dialogRefMock },
-              { provide: MAT_DIALOG_DATA, useValue: { opinion: { name: 'Sem ID' } } }
-            ]
-          }
-        });
+  it('deve criar o componente, abrir o BroadcastChannel e inicializar isSubmitting como false', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-opinions-channel');
+    expect(component['isSubmitting']()).toBe(false);
+  });
 
-      const localFixture = TestBed.createComponent(DeleteOpinionComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
 
-      localComponent['onSubmit']();
+  describe('Exclusão de Parecer (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar deleteOpinion quando opinion.id ou type forem inválidos', async () => {
+      await createComponent(null);
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro: Identificador do parecer não encontrado.');
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do parecer ou perfil inválido.'
+      );
+      expect(opinionServiceMock.deleteOpinion).not.toHaveBeenCalled();
+
+      await createComponent({
+        opinion: { id: 14 } as unknown as PatientRequestOpinion,
+      });
+
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do parecer ou perfil inválido.'
+      );
       expect(opinionServiceMock.deleteOpinion).not.toHaveBeenCalled();
     });
 
-    it('deve remover o parecer com sucesso, exibir mensagem de retorno da API e fechar a modal retornando true', () => {
-      fixture.detectChanges();
-      const mockApiResponse = { message: 'Parecer removido com sucesso do prontuário!' };
-      opinionServiceMock.deleteOpinion.mockReturnValue(of(mockApiResponse));
+    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<{ message?: string }>();
+      opinionServiceMock.deleteOpinion.mockReturnValue(pending$.asObservable());
 
       component['onSubmit']();
-
       expect(component['isSubmitting']()).toBe(true);
-      expect(opinionServiceMock.deleteOpinion).toHaveBeenCalledWith(423);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer removido com sucesso do prontuário!');
+      expect(opinionServiceMock.deleteOpinion).toHaveBeenCalledWith('medical', 14);
+
+      pending$.next({ message: 'Parecer excluído!' });
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer excluído!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      opinionServiceMock.deleteOpinion.mockReturnValue(of({}));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer removido com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar a mensagem padrão de sucesso se a API retornar um objeto vazio', () => {
-      fixture.detectChanges();
-      opinionServiceMock.deleteOpinion.mockReturnValue(of({})); // Resposta sem propriedade .message
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      opinionServiceMock.deleteOpinion.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Parecer não pode ser removido.' } }))
+      );
 
       component['onSubmit']();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer removido com sucesso!');
-    });
-
-    it('deve tratar falhas do servidor, exibir mensagem de erro da API e resetar o estado de carregamento', () => {
       fixture.detectChanges();
-      const mockApiError = { error: { message: 'Este parecer está assinado e bloqueado contra exclusões.' } };
-      opinionServiceMock.deleteOpinion.mockReturnValue(throwError(() => mockApiError));
 
-      component['onSubmit']();
-
-      expect(opinionServiceMock.deleteOpinion).toHaveBeenCalledWith(423);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(mockApiError.error.message);
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Parecer não pode ser removido.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-    });
+      expect(component['isSubmitting']()).toBe(false);
 
-    it('deve usar mensagem de erro genérica se o servidor falhar sem retornar corpo de erro estruturado', () => {
-      fixture.detectChanges();
-      const rawError = { status: 504 }; // Sem err.error.message (Ex: Timeout)
-      opinionServiceMock.deleteOpinion.mockReturnValue(throwError(() => rawError));
+      opinionServiceMock.deleteOpinion.mockReturnValueOnce(
+        throwError(() => new Error('Erro de rede'))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao tentar remover o parecer.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao tentar remover o parecer.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

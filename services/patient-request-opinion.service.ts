@@ -2,117 +2,138 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-// Environments & Models
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api-response.model';
 import { PatientRequestOpinion } from '../models/patient-request-opinion.model';
 import { PatientRequest } from '../models/patient-request.model';
-import { Professional } from '../models/professional.model';
+
+export type OpinionAreaType = 'medical' | 'social';
+
+export interface OpinionPayload {
+  name: string;
+  content: string;
+  is_approved: boolean;
+}
+
+export interface UndoPatientRequestPayload {
+  to: string;
+  reason: string;
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class PatientRequestOpinionService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = `${environment.apiTfdUrl}/opinions`;
+  private readonly baseUrl = `${environment.apiTfdUrl}/opinions`;
 
-  // ==========================================
-  // 1. CONSULTAS E LISTAGENS PRINCIPAIS
-  // ==========================================
-
-  getPatientRequests(type: string): Observable<PatientRequest[]> {
-    return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests/${type}`);
+  getPatientRequests(type: OpinionAreaType): Observable<PatientRequest[]> {
+    return this.http.get<PatientRequest[]>(`${this.baseUrl}/patient-requests/${type}`);
   }
 
-  getArchivePatientRequests(type: string): Observable<PatientRequest[]> {
-    return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests/${type}/archived`);
+  getArchivePatientRequests(type: OpinionAreaType): Observable<PatientRequest[]> {
+    return this.http.get<PatientRequest[]>(`${this.baseUrl}/patient-requests/${type}/archived`);
   }
 
-  getType(): Observable<string> {
-    return this.http.get<string>(`${this.apiUrl}/professional-type`);
+  getHistoryPatientRequests(
+    reportId: number,
+    patientRequestId: number
+  ): Observable<PatientRequest[]> {
+    return this.http.get<PatientRequest[]>(
+      `${this.baseUrl}/reports/${reportId}/patient-requests/${patientRequestId}/history`
+    );
   }
 
-  getHistoryPatientRequests(reportId: number, patientRequestId: number): Observable<PatientRequest[]> {
-    return this.http.get<PatientRequest[]>(`${this.apiUrl}/reports/${reportId}/patient-requests/${patientRequestId}/history`);
+  getOpinions(
+    _type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<PatientRequestOpinion[]> {
+    return this.http.get<PatientRequestOpinion[]>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/opinions`
+    );
   }
 
-  // ==========================================
-  // 2. OPERAÇÕES DO PARECER (CRUD)
-  // ==========================================
-
-  getOpinions(patientRequestId: number): Observable<PatientRequestOpinion[]> {
-    return this.http.get<PatientRequestOpinion[]>(`${this.apiUrl}/patient-requests/${patientRequestId}/opinions`);
+  createOpinion(
+    _type: OpinionAreaType,
+    patientRequestId: number,
+    payload: OpinionPayload
+  ): Observable<ApiResponse> {
+    return this.http.post<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}`,
+      payload
+    );
   }
 
-  createOpinion(patientRequestId: number, data: PatientRequestOpinion): Observable<ApiResponse> {
-    return this.http.post<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}`, data);
+  updateOpinion(
+    _type: OpinionAreaType,
+    opinionId: number,
+    payload: OpinionPayload
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(`${this.baseUrl}/${opinionId}`, payload);
   }
 
-  updateOpinion(opinionId: number, data: PatientRequestOpinion): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/${opinionId}`, data);
+  deleteOpinion(_type: OpinionAreaType, opinionId: number): Observable<ApiResponse> {
+    return this.http.delete<ApiResponse>(`${this.baseUrl}/${opinionId}`);
   }
 
-  deleteOpinion(opinionId: number): Observable<ApiResponse> {
-    return this.http.delete<ApiResponse>(`${this.apiUrl}/${opinionId}`);
+  undoPatientRequest(
+    type: OpinionAreaType,
+    patientRequestId: number,
+    payload: UndoPatientRequestPayload
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/undo/${type}`,
+      payload
+    );
   }
 
-  // ==========================================
-  // 3. TRAMITAÇÕES E PROCESSAMENTOS
-  // ==========================================
-
-  processPatientRequestToSocial(patientRequestId: number, data: Partial<PatientRequest>): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/process-to-social`, data);
+  finishBackPatientRequest(
+    type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/finish-back/${type}`,
+      {}
+    );
   }
 
-  processPatientRequestToCostAssistanceAndTravel(patientRequestId: number, data: Record<string, unknown>): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/process-to-cost-and-travel`, data);
+  archivePatientRequest(
+    type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/archive/${type}`,
+      {}
+    );
   }
 
-  undoPatientRequest(patientRequestId: number, type: string, data: Record<string, unknown>): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/undo/${type}`, data);
+  haltedPatientRequest(
+    type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/halted/${type}`,
+      {}
+    );
   }
 
-  finishBackPatientRequest(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/finish-back/${type}`, {});
+  movePatientRequestFromArchive(
+    type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/move-from-archive/${type}`,
+      {}
+    );
   }
 
-  // ==========================================
-  // 4. AÇÕES DE ESTADO, MOVIMENTAÇÕES E ARQUIVAMENTO
-  // ==========================================
-
-  archivePatientRequest(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${type}/${patientRequestId}/archive`, {});
-  }
-
-  haltedPatientRequest(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${type}/${patientRequestId}/halted`, {});
-  }
-
-  movePatientRequestFromProcesses(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-processes/${type}`, {});
-  }
-
-  movePatientRequestFromArchive(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive/${type}`, {});
-  }
-
-  movePatientRequestFromOthers(type: string, patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others/${type}`, {});
-  }
-
-  // ==========================================
-  // 5. CONSULTAS DE PROFISSIONAIS AUXILIARES
-  // ==========================================
-
-  getSocialProfessionals(): Observable<Professional[]> {
-    return this.http.get<Professional[]>(`${this.apiUrl}/social-professionals`);
-  }
-
-  getCostAssistanceProfessionals(): Observable<Professional[]> {
-    return this.http.get<Professional[]>(`${this.apiUrl}/cost-assistance-professionals`);
-  }
-
-  getTravelProfessionals(): Observable<Professional[]> {
-    return this.http.get<Professional[]>(`${this.apiUrl}/travel-professionals`);
+  movePatientRequestFromOthers(
+    type: OpinionAreaType,
+    patientRequestId: number
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.baseUrl}/patient-requests/${patientRequestId}/move-from-others/${type}`,
+      {}
+    );
   }
 }

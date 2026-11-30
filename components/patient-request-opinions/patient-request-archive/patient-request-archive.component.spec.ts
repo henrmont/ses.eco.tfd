@@ -1,120 +1,203 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ArchivePatientRequestComponent } from './archive-patient-request-component';
-import { OpinionService } from '../../../services/opinion-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestArchiveComponent,
+  PatientRequestArchiveDialogData,
+} from './patient-request-archive.component';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestOpinionService } from '../../../services/patient-request-opinion.service';
 
-describe('ArchivePatientRequestComponent', () => {
-  let component: ArchivePatientRequestComponent;
-  let fixture: ComponentFixture<ArchivePatientRequestComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let opinionServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
-  let mockDialogData: any;
+describe('PatientRequestArchiveComponent', () => {
+  let component: PatientRequestArchiveComponent;
+  let fixture: ComponentFixture<PatientRequestArchiveComponent>;
+
+  let broadcastChannelMock: MockBroadcastChannel;
+  let opinionServiceMock: {
+    archivePatientRequest: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
+  };
+
+  const defaultDialogData: PatientRequestArchiveDialogData = {
+    type: 'medical',
+    patient_request: {
+      id: 33,
+      report: {
+        patient_care: {
+          patient: {
+            name: 'Maria Oliveira',
+          },
+        },
+      },
+    } as unknown as PatientRequest,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestArchiveDialogData | null = defaultDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestArchiveComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestOpinionService, useValue: opinionServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestArchiveComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestArchiveComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
 
   beforeEach(async () => {
-    // Garante que cada teste possua sua própria cópia limpa isolada por referência
-    mockDialogData = {
-      patient_request: {
-        id: 552
-      }
-    };
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
 
     opinionServiceMock = {
-      archivePatientRequest: vi.fn()
+      archivePatientRequest: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    opinionServiceMock.archivePatientRequest.mockReturnValue(
-      of({ message: 'Solicitação arquivada com sucesso!' })
-    );
-
-    await TestBed.configureTestingModule({
-      imports: [ArchivePatientRequestComponent],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: OpinionService, useValue: opinionServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(ArchivePatientRequestComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com o estado inicial de submissão desativado', () => {
-    fixture.detectChanges();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir o BroadcastChannel e expor patientName', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-opinions-channel');
     expect(component['isSubmitting']()).toBe(false);
+    expect(component['patientName']()).toBe('Maria Oliveira');
   });
 
-  describe('Fluxo de Execução - onSubmit()', () => {
+  it('deve retornar "Não informado" em patientName quando dados do paciente estiverem ausentes', async () => {
+    await createComponent({
+      type: 'medical',
+      patient_request: { id: 33 } as unknown as PatientRequest,
+    });
+    expect(component['patientName']()).toBe('Não informado');
 
-    it('deve exibir mensagem de erro se o id do request não for informado', () => {
-      component['data'].patient_request.id = null;
+    await createComponent(null);
+    expect(component['patientName']()).toBe('Não informado');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Arquivamento da Solicitação (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar archivePatientRequest quando patient_request.id ou type forem inválidos', async () => {
+      await createComponent(null);
 
       component['onSubmit']();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Erro: Identificador da solicitação não encontrado.'
+        'Identificador da solicitação ou perfil inválido.'
       );
       expect(opinionServiceMock.archivePatientRequest).not.toHaveBeenCalled();
+
+      await createComponent({
+        patient_request: { id: 33 } as unknown as PatientRequest,
+      });
+
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador da solicitação ou perfil inválido.'
+      );
+      expect(opinionServiceMock.archivePatientRequest).not.toHaveBeenCalled();
+    });
+
+    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<{ message?: string }>();
+      opinionServiceMock.archivePatientRequest.mockReturnValue(pending$.asObservable());
+
+      component['onSubmit']();
+      expect(component['isSubmitting']()).toBe(true);
+      expect(opinionServiceMock.archivePatientRequest).toHaveBeenCalledWith('medical', 33);
+
+      pending$.next({ message: 'Solicitação arquivada!' });
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação arquivada!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve arquivar a solicitação passando o id correto e fechar a modal', () => {
-      component['onSubmit']();
-
-      expect(component['isSubmitting']()).toBe(true);
-      expect(opinionServiceMock.archivePatientRequest).toHaveBeenCalledWith(552);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação arquivada com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve usar mensagem de fallback no sucesso se a API não retornar uma mensagem explícita', () => {
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
       opinionServiceMock.archivePatientRequest.mockReturnValue(of({}));
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação arquivada com sucesso!');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação arquivada com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve tratar erro estruturado enviado pela API e restaurar estado de submissão', () => {
-      opinionServiceMock.archivePatientRequest.mockReturnValue(
-        throwError(() => ({ error: { message: 'Erro ao processar o arquivamento.' } }))
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      opinionServiceMock.archivePatientRequest.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Solicitação já arquivada.' } }))
       );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(opinionServiceMock.archivePatientRequest).toHaveBeenCalledWith(552);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar o arquivamento.');
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação já arquivada.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-    });
+      expect(component['isSubmitting']()).toBe(false);
 
-    it('deve usar mensagem de erro genérica de fallback se a API falhar sem retornar uma mensagem', () => {
-      opinionServiceMock.archivePatientRequest.mockReturnValue(
-        throwError(() => ({ error: null }))
+      opinionServiceMock.archivePatientRequest.mockReturnValueOnce(
+        throwError(() => new Error('Erro de rede'))
       );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao tentar arquivar a solicitação.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao tentar arquivar a solicitação.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

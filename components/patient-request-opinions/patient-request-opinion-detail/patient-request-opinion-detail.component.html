@@ -11,19 +11,19 @@
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
-            <strong>Nome:</strong> {{ opinion?.name || 'Não informado' }}
+            <strong>Nome:</strong> {{ opinion()?.name || 'Não informado' }}
           </div>
           <div>
             <strong>Status:</strong> 
-            <span [class]="opinion?.is_approved ? 'valid-text' : 'invalid-text'">
-              {{ opinion?.is_approved ? 'Favorável' : 'Não Favorável' }}
+            <span [class]="opinion()?.is_approved ? 'valid-text' : 'invalid-text'">
+              {{ opinion()?.is_approved ? 'Favorável' : 'Não Favorável' }}
             </span>
           </div>
         </div>
 
         <div class="line cols-1-col">
           <div>
-            <strong>Profissional Responsável:</strong> {{ professional?.name || 'Não informado' }}
+            <strong>Profissional Responsável:</strong> {{ professional()?.name || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -36,7 +36,7 @@
       </mat-card-header>
       <mat-card-content>
         <div class="line cols-1-col">
-          @if (opinion?.content) {
+          @if (opinion()?.content) {
             <div class="rich-content" [innerHTML]="sanitizedHtml()"></div>
           } @else {
             <div class="empty-message">

@@ -1,79 +1,96 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { DomSanitizer } from '@angular/platform-browser';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ShowOpinionComponent } from './show-opinion-component';
+import {
+  PatientRequestOpinionDetailComponent,
+  PatientRequestOpinionDetailDialogData,
+} from './patient-request-opinion-detail.component';
+import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
 
-describe('ShowOpinionComponent', () => {
-  let component: ShowOpinionComponent;
-  let fixture: ComponentFixture<ShowOpinionComponent>;
-  let sanitizer: DomSanitizer;
+describe('PatientRequestOpinionDetailComponent', () => {
+  let component: PatientRequestOpinionDetailComponent;
+  let fixture: ComponentFixture<PatientRequestOpinionDetailComponent>;
+  let bypassSecurityTrustHtmlSpy: ReturnType<typeof vi.spyOn>;
 
-  // Massa de dados mockada casando perfeitamente com a estrutura de parecer (opinion)
-  const mockDialogData = {
+  const defaultDialogData: PatientRequestOpinionDetailDialogData = {
     opinion: {
-      id: 88,
-      name: 'Parecer Técnico de Assistência Social',
-      content: '<p>O paciente cumpre <strong>todos os requisitos</strong> para concessão do benefício.</p>'
-    }
+      id: 21,
+      name: 'Parecer Clínico',
+      content: '<p>Encaminhamento <strong>aprovado</strong>.</p>',
+      is_approved: true,
+      professional: {
+        id: 8,
+        name: 'Dr. Ricardo Lima',
+      },
+    } as unknown as PatientRequestOpinion,
   };
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [ShowOpinionComponent],
-      providers: [
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(ShowOpinionComponent);
-    component = fixture.componentInstance;
-    sanitizer = TestBed.inject(DomSanitizer);
-  });
-
-  describe('Inicialização e Renderização', () => {
-    it('deve criar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('deve expor corretamente os dados do parecer injetados pelo diálogo', () => {
-      fixture.detectChanges();
-      expect(component['data']).toBeDefined();
-      expect(component['data'].opinion.id).toBe(88);
-      expect(component['data'].opinion.name).toBe('Parecer Técnico de Assistência Social');
-    });
-  });
-
-  describe('Processamento Reativo de HTML (Computed Signal)', () => {
-    it('deve sanitizar o conteúdo HTML do parecer utilizando o DomSanitizer automaticamente', () => {
-      // Cria o spy diretamente na instância do DomSanitizer injetado no ambiente de testes
-      const spyBypass = vi.spyOn(sanitizer, 'bypassSecurityTrustHtml');
-      
-      fixture.detectChanges();
-
-      // Avalia o valor resolvido pelo computed signal
-      const resultado = component['sanitizedHtml']();
-
-      expect(spyBypass).toHaveBeenCalledWith(mockDialogData.opinion.content);
-      expect(resultado).toBeDefined();
-    });
-
-    it('deve retornar uma string vazia sanitizada se o conteúdo do parecer não estiver presente', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        imports: [ShowOpinionComponent],
+  async function createComponent(
+    dialogData: PatientRequestOpinionDetailDialogData | null = defaultDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestOpinionDetailComponent],
         providers: [
-          { provide: MAT_DIALOG_DATA, useValue: { opinion: { name: 'Sem conteúdo' } } }
-        ]
-      });
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestOpinionDetailComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
 
-      const localFixture = TestBed.createComponent(ShowOpinionComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+    const sanitizer = TestBed.inject(DomSanitizer);
+    bypassSecurityTrustHtmlSpy = vi
+      .spyOn(sanitizer, 'bypassSecurityTrustHtml')
+      .mockImplementation((value: string) => `SAFE(${value})` as unknown as SafeHtml);
 
-      expect(localComponent['sanitizedHtml']()).toBeDefined();
+    fixture = TestBed.createComponent(PatientRequestOpinionDetailComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await createComponent();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente e expor opinion, professional e sanitizedHtml', () => {
+    expect(component).toBeTruthy();
+    expect(component['opinion']()).toEqual(defaultDialogData.opinion);
+    expect(component['professional']()).toEqual({
+      id: 8,
+      name: 'Dr. Ricardo Lima',
     });
+    expect(component['sanitizedHtml']()).toBe(
+      'SAFE(<p>Encaminhamento <strong>aprovado</strong>.</p>)'
+    );
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenCalledWith(
+      '<p>Encaminhamento <strong>aprovado</strong>.</p>'
+    );
+  });
+
+  it('deve usar string vazia como fallback em sanitizedHtml quando content estiver ausente ou data for nulo', async () => {
+    await createComponent({
+      opinion: { id: 22 } as unknown as PatientRequestOpinion,
+    });
+
+    expect(component['opinion']()).toEqual({ id: 22 });
+    expect(component['professional']()).toBeUndefined();
+    expect(component['sanitizedHtml']()).toBe('SAFE()');
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenLastCalledWith('');
+
+    await createComponent(null);
+
+    expect(component['opinion']()).toBeUndefined();
+    expect(component['professional']()).toBeUndefined();
+    expect(component['sanitizedHtml']()).toBe('SAFE()');
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenLastCalledWith('');
   });
 });

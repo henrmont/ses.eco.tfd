@@ -1,165 +1,250 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { Editor } from 'ngx-editor';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UpdateOpinionComponent } from './update-opinion-component';
-import { OpinionService } from '../../../services/opinion-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestOpinionUpdateComponent,
+  PatientRequestOpinionUpdateDialogData,
+} from './patient-request-opinion-update.component';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
+import { PatientRequestOpinionService } from '../../../services/patient-request-opinion.service';
 
-describe('UpdateOpinionComponent', () => {
-  let component: UpdateOpinionComponent;
-  let fixture: ComponentFixture<UpdateOpinionComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let opinionServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestOpinionUpdateComponent', () => {
+  let component: PatientRequestOpinionUpdateComponent;
+  let fixture: ComponentFixture<PatientRequestOpinionUpdateComponent>;
 
-  // Mock com dados simulando um parecer já existente para edição
-  const mockDialogData = {
-    opinion: {
-      id: 884,
-      name: 'Parecer Inicial de Teste',
-      content: '<p>Conteúdo original do parecer.</p>',
-      is_approved: true
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let opinionServiceMock: {
+    updateOpinion: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const defaultDialogData: PatientRequestOpinionUpdateDialogData = {
+    type: 'medical',
+    opinion: {
+      id: 45,
+      name: 'Parecer Inicial',
+      content: '<p>Conteúdo inicial</p>',
+      is_approved: true,
+    } as unknown as PatientRequestOpinion,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestOpinionUpdateDialogData | null = defaultDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestOpinionUpdateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestOpinionService, useValue: opinionServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestOpinionUpdateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestOpinionUpdateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     opinionServiceMock = {
-      updateOpinion: vi.fn()
+      updateOpinion: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [
-        UpdateOpinionComponent
-      ],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: OpinionService, useValue: opinionServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(UpdateOpinionComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente com sucesso, carregar dados prévios e instanciar o Rich Text Editor', () => {
-    fixture.detectChanges(); // Dispara ngOnInit (initForm e initEditor)
-    
+  it('deve criar o componente, abrir o BroadcastChannel e preencher opinionForm com dados do parecer', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-opinions-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['updateOpinionForm']).toBeTruthy();
-    expect(component['editor']).toBeInstanceOf(Editor);
-    
-    // Valida se o formulário foi pré-populado corretamente com os dados injetados
-    expect(component['updateOpinionForm'].get('name')?.value).toBe('Parecer Inicial de Teste');
-    expect(component['updateOpinionForm'].get('content')?.value).toBe('<p>Conteúdo original do parecer.</p>');
-    expect(component['updateOpinionForm'].get('is_approved')?.value).toBe(true);
+    expect(component['opinionForm'].enabled).toBe(true);
+    expect(component['opinionForm'].getRawValue()).toEqual({
+      name: 'Parecer Inicial',
+      content: '<p>Conteúdo inicial</p>',
+      is_approved: true,
+    });
+    expect(component['errorMessages']['name']?.[0]?.type).toBe('required');
+    expect(component['errorMessages']['content']?.[0]?.type).toBe('required');
+    expect(component['errorMessages']['is_approved']?.[0]?.type).toBe('required');
+    expect(component['toolbar'].length).toBeGreaterThan(0);
   });
 
-  it('deve destruir o editor de texto rico ao desmontar o componente para mitigar vazamentos de memória', () => {
-    fixture.detectChanges();
-    
-    const editorSpy = vi.spyOn(component['editor'], 'destroy');
-    
-    fixture.destroy(); // Aciona o gancho do DestroyRef
-    
-    expect(editorSpy).toHaveBeenCalled();
+  it('deve inicializar opinionForm com valores padrão quando opinion ou data estiverem ausentes', async () => {
+    await createComponent(null);
+
+    expect(component['opinionForm'].getRawValue()).toEqual({
+      name: '',
+      content: '',
+      is_approved: false,
+    });
   });
 
-  describe('Fluxo de Submissão do Parecer (onSubmit)', () => {
-    beforeEach(() => {
+  it('deve destruir o editor e fechar o BroadcastChannel ao destruir o componente', () => {
+    const destroySpy = vi.spyOn(component['editor'], 'destroy');
+
+    fixture.destroy();
+
+    expect(destroySpy).toHaveBeenCalledTimes(1);
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Atualização de Parecer (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar updateOpinion quando opinion.id ou type forem inválidos', async () => {
+      await createComponent(null);
+
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do parecer ou perfil inválido.'
+      );
+      expect(opinionServiceMock.updateOpinion).not.toHaveBeenCalled();
+
+      await createComponent({
+        opinion: { id: 45 } as unknown as PatientRequestOpinion,
+      });
+
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do parecer ou perfil inválido.'
+      );
+      expect(opinionServiceMock.updateOpinion).not.toHaveBeenCalled();
+    });
+
+    it('deve marcar campos como tocados e não chamar updateOpinion quando opinionForm for inválido', async () => {
+      await createComponent({
+        type: 'medical',
+        opinion: { id: 45, name: '', content: '', is_approved: false } as unknown as PatientRequestOpinion,
+      });
+
+      const markAllAsTouchedSpy = vi.spyOn(component['opinionForm'], 'markAllAsTouched');
+
+      component['onSubmit']();
+
+      expect(markAllAsTouchedSpy).toHaveBeenCalledTimes(1);
+      expect(opinionServiceMock.updateOpinion).not.toHaveBeenCalled();
+    });
+
+    it('deve desabilitar form durante submissão, enviar payload, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<{ message?: string }>();
+      opinionServiceMock.updateOpinion.mockReturnValue(pending$.asObservable());
+
+      component['opinionForm'].setValue({
+        name: 'Parecer Atualizado',
+        content: '<p>Conteúdo revisado</p>',
+        is_approved: false,
+      });
+
+      component['onSubmit']();
       fixture.detectChanges();
-    });
 
-    it('deve barrar a submissão e marcar os campos como tocados se o formulário estiver inválido', () => {
-      // Força o formulário a ficar inválido limpando os valores obrigatórios
-      component['updateOpinionForm'].patchValue({ name: null, content: null });
-      const form = component['updateOpinionForm'];
-      expect(form.valid).toBe(false);
-
-      const markAllAsTouchedSpy = vi.spyOn(form, 'markAllAsTouched');
-
-      component['onSubmit']();
-
-      expect(opinionServiceMock.updateOpinion).not.toHaveBeenCalled();
-      expect(markAllAsTouchedSpy).toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
-
-    it('deve barrar silenciosamente a execução se o ID do parecer estiver ausente (Guarda Preventiva)', () => {
-      // 🛡️ Altera de forma segura a propriedade configurada como read-only
-      Object.defineProperty(component, 'data', {
-        value: { opinion: { id: null } },
-        writable: true
-      });
-      
-      component['onSubmit']();
-
-      // Garante que o fluxo retornou precocemente sem disparar requisições ou mensagens
-      expect(opinionServiceMock.updateOpinion).not.toHaveBeenCalled();
-      expect(messageServiceMock.showMessage).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
-
-    it('deve enviar a atualização com sucesso utilizando getRawValue, exibir mensagem e fechar a modal', () => {
-      // Modifica levemente os dados originais simulando ação do usuário
-      component['updateOpinionForm'].patchValue({
-        name: 'Parecer Atualizado Alterado',
-        content: '<p>Novo conteúdo revisado pelo médico.</p>',
-        is_approved: false
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['opinionForm'].disabled).toBe(true);
+      expect(opinionServiceMock.updateOpinion).toHaveBeenCalledWith('medical', 45, {
+        name: 'Parecer Atualizado',
+        content: '<p>Conteúdo revisado</p>',
+        is_approved: false,
       });
 
-      opinionServiceMock.updateOpinion.mockReturnValue(of({ message: 'Parecer atualizado com sucesso!' }));
-
-      component['onSubmit']();
+      pending$.next({ message: 'Parecer alterado!' });
+      pending$.complete();
+      fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(opinionServiceMock.updateOpinion).toHaveBeenCalledWith(884, component['updateOpinionForm'].getRawValue());
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer atualizado com sucesso!');
+      expect(component['opinionForm'].enabled).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Parecer alterado!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve capturar falhas vindas do backend de forma amigável sem interromper a execução do sistema', () => {
-      const mockApiError = { error: { message: 'Erro restrito: Este parecer já foi assinado digitalmente.' } };
-      opinionServiceMock.updateOpinion.mockReturnValue(throwError(() => mockApiError));
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      opinionServiceMock.updateOpinion.mockReturnValue(of({}));
+
+      component['opinionForm'].setValue({
+        name: 'Parecer Social Atualizado',
+        content: '<p>Atualizado</p>',
+        is_approved: true,
+      });
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(component['isSubmitting']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro restrito: Este parecer já foi assinado digitalmente.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Parecer atualizado com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve acionar o fallback de string de erro se a API falhar sem retornar uma mensagem estruturada', () => {
-      // Simula uma falha bruta de rede (Ex: Bad Gateway 502)
-      const mockRawError = { status: 502, statusText: 'Bad Gateway' };
-      opinionServiceMock.updateOpinion.mockReturnValue(throwError(() => mockRawError));
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      opinionServiceMock.updateOpinion.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Parecer bloqueado para edição.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(component['isSubmitting']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar a atualização do parecer.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Parecer bloqueado para edição.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['opinionForm'].enabled).toBe(true);
+
+      opinionServiceMock.updateOpinion.mockReturnValueOnce(
+        throwError(() => new Error('Erro de rede'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao processar a atualização do parecer.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['opinionForm'].enabled).toBe(true);
     });
   });
 });

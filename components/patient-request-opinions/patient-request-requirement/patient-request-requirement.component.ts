@@ -8,10 +8,11 @@ import { MatListModule } from '@angular/material/list';
 
 // Core, Services & Models
 import { PatientRequest } from '../../../models/patient-request.model';
+import { OpinionAreaType } from '../../../services/patient-request-opinion.service';
 
 export type PatientRequestRequirementDialogData = {
   patient_request?: PatientRequest;
-  type?: 'medical' | 'social';
+  type?: OpinionAreaType;
 };
 
 interface RequirementItem {
@@ -26,17 +27,19 @@ interface RequirementItem {
     MatButtonModule,
     MatDialogModule,
     MatIconModule,
-    MatListModule
+    MatListModule,
   ],
   templateUrl: './patient-request-requirement.component.html',
   styleUrl: './patient-request-requirement.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestRequirementComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
   // Computed Properties (Consolidação de Dados)
@@ -47,18 +50,18 @@ export class PatientRequestRequirementComponent {
     const request = this.rawData();
     if (!request) return [];
 
-    const type = (this.data?.type || '').toLowerCase();
+    const areaType = this.data?.type;
     const items: RequirementItem[] = [];
 
-    if (type === 'medical') {
+    if (areaType === 'medical') {
       items.push({
         label: 'Parecer médico favorável',
-        fulfilled: Boolean(request.medical && request.medical_status)
+        fulfilled: Boolean(request.medical && request.medical_status),
       });
-    } else {
+    } else if (areaType === 'social') {
       items.push({
         label: 'Parecer social favorável',
-        fulfilled: Boolean(request.social && request.social_status)
+        fulfilled: Boolean(request.social && request.social_status),
       });
     }
 

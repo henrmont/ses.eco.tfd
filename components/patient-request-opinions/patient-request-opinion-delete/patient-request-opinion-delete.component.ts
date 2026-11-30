@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -10,11 +17,22 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 // Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-import { PatientRequestOpinionService } from '../../../services/patient-request-opinion.service';
 import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
+import {
+  OpinionAreaType,
+  PatientRequestOpinionService,
+} from '../../../services/patient-request-opinion.service';
+
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-opinions-channel',
+} as const;
 
 export type PatientRequestOpinionDeleteDialogData = {
   opinion?: PatientRequestOpinion;
+  type?: OpinionAreaType;
 };
 
 @Component({
@@ -23,21 +41,25 @@ export type PatientRequestOpinionDeleteDialogData = {
   imports: [
     MatDialogModule,
     MatButtonModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-opinion-delete.component.html',
   styleUrl: './patient-request-opinion-delete.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestOpinionDeleteComponent {
+export class PatientRequestOpinionDeleteComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly opinionsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestOpinionDeleteDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestOpinionDeleteDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly opinionService = inject(PatientRequestOpinionService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PatientRequestOpinionDeleteComponent>);
-  private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
@@ -46,36 +68,42 @@ export class PatientRequestOpinionDeleteComponent {
   protected readonly isSubmitting = signal<boolean>(false);
 
   // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.opinionsChannel.close();
+  }
+
+  // ==========================================
   // Submissão / Exclusão
   // ==========================================
   protected onSubmit(): void {
     const opinionId = this.data?.opinion?.id;
+    const areaType = this.data?.type;
 
-    if (!opinionId) {
-      this.messageService.showMessage('Identificador do parecer não encontrado.');
+    if (!opinionId || !areaType) {
+      this.messageService.showMessage('Identificador do parecer ou perfil inválido.');
       return;
     }
 
     this.isSubmitting.set(true);
-    this.cdr.markForCheck();
 
-    this.opinionService.deleteOpinion(opinionId)
+    this.opinionService
+      .deleteOpinion(areaType, opinionId)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-          this.cdr.markForCheck();
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(response?.message || 'Parecer removido com sucesso!');
+          this.opinionsChannel.postMessage('update');
           this.dialogRef.close(true);
         },
         error: (err) => {
-          const fallbackError = err?.error?.message || 'Ocorreu um erro ao tentar remover o parecer.';
-          this.messageService.showMessage(fallbackError);
-        }
+          const fallbackError = 'Ocorreu um erro ao tentar remover o parecer.';
+          this.messageService.showMessage(err?.error?.message || fallbackError);
+        },
       });
   }
 }

@@ -3,19 +3,20 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  Injector,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import { finalize } from 'rxjs';
 import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
 
-// Angular Material & CDK
-import { ComponentType, Overlay } from '@angular/cdk/overlay';
+// Angular Material Modules
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -27,32 +28,43 @@ import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core & Models
+// Core & Models (Padrão alias "as User")
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
-import { PatientRequest } from '../../models/patient-request.model';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
-import { TfdUser } from '../../models/user.model';
-import { PatientRequestOpinionService } from '../../services/patient-request-opinion.service';
+import { PatientRequest } from '../../models/patient-request.model';
+import { TfdUser as User } from '../../models/user.model';
+import { AuthService } from '../../services/auth.service';
+import {
+  OpinionAreaType,
+  PatientRequestOpinionService,
+} from '../../services/patient-request-opinion.service';
 
 // Dialog Components
-import { PatientRequestDetailComponent } from '../../components/patient-requests/patient-request-detail/patient-request-detail.component';
 import { PatientRequestMoveFromArchiveComponent } from '../../components/patient-request-opinions/patient-request-move-from-archive/patient-request-move-from-archive.component';
 import { PatientRequestRequirementComponent } from '../../components/patient-request-opinions/patient-request-requirement/patient-request-requirement.component';
-import { AuthService } from '../../services/auth.service';
+import { PatientRequestDetailComponent } from '../../components/patient-requests/patient-request-detail/patient-request-detail.component';
 
-// Tipos estruturados para Dialogs e Tabelas
-type PatientRequestDialogData = {
-  patient_request?: PatientRequest;
-  type?: string;
-  permissions?: Role[];
-};
+// ============================================================================
+// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// ============================================================================
+const PAGE_CONFIG = {
+  opinionType: 'social' as OpinionAreaType,
+  channelName: 'tfd-opinions-channel',
+  permissionPrefix: 'tfd/',
+} as const;
 
 interface ArchivePatientRequestSocialOpinionsTableRow extends PatientRequest {
   name: string;
   cns: string;
   document: string;
   responsible: string;
+}
+
+interface PatientRequestDialogData {
+  patient_request?: PatientRequest;
+  type?: OpinionAreaType;
+  permissions?: Role[];
 }
 
 @Component({
@@ -77,32 +89,33 @@ interface ArchivePatientRequestSocialOpinionsTableRow extends PatientRequest {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestroy {
-  // ==========================================
-  // Instância própria do canal
-  // ==========================================
-  private readonly opinionsChannel = new BroadcastChannel('tfd-opinions-channel');
+  // Canais de Comunicação Externa
+  private readonly opinionsChannel = new BroadcastChannel(PAGE_CONFIG.channelName);
 
-  // ==========================================
   // Injeção de Dependências
-  // ==========================================
   private readonly opinionService = inject(PatientRequestOpinionService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly injector = inject(Injector);
 
-  // ==========================================
-  // ViewChildren / Elementos da View
-  // ==========================================
+  // Queries Reativas da View
   private readonly archiveSort = viewChild<MatSort>('archiveSort');
   private readonly archivePaginator = viewChild<MatPaginator>('archivePaginator');
 
-  // ==========================================
-  // Propriedades e Estado Reativo
-  // ==========================================
-  private loadingDialog!: MatDialogRef<LoadingComponent>;
-  private readonly currentUser: TfdUser | null = this.authService.getCurrentUser();
+  // Estado e Controle Reativo
+  private loadingDialog?: MatDialogRef<LoadingComponent>;
+  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+
+  private readonly userPermissions = computed<Set<string>>(() => {
+    const roles = this.currentUser()?.roles || [];
+    return new Set<string>(
+      roles
+        .flatMap((role: Role) => role.permissions || [])
+        .map((perm: Permission) => perm.name?.trim().toLowerCase())
+        .filter((name): name is string => Boolean(name))
+    );
+  });
 
   protected readonly displayedColumns: string[] = [
     'name',
@@ -113,23 +126,31 @@ export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestro
     'actions',
   ];
 
-  protected readonly archivedDataSource = new MatTableDataSource<ArchivePatientRequestSocialOpinionsTableRow>([]);
+  protected readonly archivedDataSource =
+    new MatTableDataSource<ArchivePatientRequestSocialOpinionsTableRow>([]);
 
-  // ==========================================
-  // Ciclo de Vida (Hooks)
-  // ==========================================
+  constructor() {
+    effect(() => {
+      const archiveSort = this.archiveSort();
+      const archivePaginator = this.archivePaginator();
+
+      if (archiveSort) this.archivedDataSource.sort = archiveSort;
+      if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
+    });
+  }
+
   ngOnInit(): void {
-    this.setupTableBindings();
     this.fetchArchivePatientRequests(true);
     this.listenToBroadcastChannel();
   }
 
   ngOnDestroy(): void {
+    this.loadingDialog?.close();
     this.opinionsChannel.close();
   }
 
   // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
+  // Métodos Acessíveis no Template
   // ==========================================
   protected applyFilter(event: Event): void {
     const filterValue = (event.target as HTMLInputElement).value;
@@ -140,50 +161,56 @@ export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestro
     }
   }
 
+  /**
+   * Retorna `true` quando o botão deve ficar DESABILITADO (`[disabled]="checkPermissions('...')"`)
+   */
   protected checkPermissions(permissionName: string): boolean {
-    if (!this.currentUser?.roles) return true;
+    const permissions = this.userPermissions();
+    if (permissions.size === 0) return true;
 
-    const hasPermission = this.currentUser.roles.some((role: Role) =>
-      role.permissions?.some((perm: Permission) => perm.name === permissionName)
-    );
+    const target = permissionName.trim().toLowerCase();
+    const hasPermission =
+      permissions.has(target) ||
+      permissions.has(`${PAGE_CONFIG.permissionPrefix}${target}`);
 
     return !hasPermission;
   }
 
   // Ações disparadas pelos botões da tabela
   protected patientRequestDetail(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestDetailComponent, { patient_request: patientRequest }, '1000px', 'auto', false);
-  }
-
-  protected patientRequestMoveFromArchive(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestMoveFromArchiveComponent, { patient_request: patientRequest }, '400px');
-  }
-
-  protected patientRequestRequirement(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestRequirementComponent, { patient_request: patientRequest }, '500px');
-  }
-
-  // ==========================================
-  // Métodos Privados / Auxiliares
-  // ==========================================
-  private setupTableBindings(): void {
-    effect(
-      () => {
-        const archiveSort = this.archiveSort();
-        const archivePaginator = this.archivePaginator();
-
-        if (archiveSort) this.archivedDataSource.sort = archiveSort;
-        if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
-      },
-      { injector: this.injector }
+    this.openDialog(
+      PatientRequestDetailComponent,
+      { patient_request: patientRequest },
+      '1000px',
+      'auto',
+      false
     );
   }
 
+  protected patientRequestMoveFromArchive(patientRequest: PatientRequest): void {
+    this.openDialog(
+      PatientRequestMoveFromArchiveComponent,
+      { patient_request: patientRequest },
+      '400px'
+    );
+  }
+
+  protected patientRequestRequirement(patientRequest: PatientRequest): void {
+    this.openDialog(
+      PatientRequestRequirementComponent,
+      { patient_request: patientRequest },
+      '500px'
+    );
+  }
+
+  // ==========================================
+  // Métodos Privados
+  // ==========================================
   private fetchArchivePatientRequests(showLoading = false): void {
     if (showLoading) this.openLoading();
 
     this.opinionService
-      .getArchivePatientRequests('social')
+      .getArchivePatientRequests(PAGE_CONFIG.opinionType)
       .pipe(
         finalize(() => {
           if (showLoading && this.loadingDialog) {
@@ -195,8 +222,9 @@ export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestro
       .subscribe({
         next: (response: PatientRequest[]) => {
           const rawData = response || [];
-          const archivedRequests = rawData.map((item) => this.mapArchivedRequestRow(item));
-          this.archivedDataSource.data = archivedRequests;
+          this.archivedDataSource.data = rawData.map((item) =>
+            this.mapArchivedRequestRow(item)
+          );
         },
         error: () => {
           this.archivedDataSource.data = [];
@@ -212,14 +240,30 @@ export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestro
     };
   }
 
-  private mapArchivedRequestRow(item: PatientRequest): ArchivePatientRequestSocialOpinionsTableRow {
+  private mapArchivedRequestRow(
+    item: PatientRequest
+  ): ArchivePatientRequestSocialOpinionsTableRow {
+    const rawName = item.report?.patient_care?.patient?.name?.trim() || '-';
+    const rawResponsible = item.social_professional?.name?.trim() || '-';
+
     return {
       ...item,
-      name: item.report?.patient_care?.patient?.name || '-',
+      name: this.formatPatientName(rawName),
       cns: item.report?.patient_care?.patient?.cns || '-',
       document: item.report?.patient_care?.patient?.document || '-',
-      responsible: item.social_professional?.name || '-',
+      responsible: this.formatResponsibleName(rawResponsible),
     };
+  }
+
+  private formatPatientName(name: string): string {
+    if (name === '-' || name.length <= 40) return name;
+    return `${name.slice(0, 32)} ...${name.slice(-5)}`;
+  }
+
+  private formatResponsibleName(name: string): string {
+    if (name === '-') return name;
+    const parts = name.split(/\s+/);
+    return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
@@ -245,7 +289,7 @@ export class ArchivePatientRequestSocialOpinionsPage implements OnInit, OnDestro
         autoFocus: false,
         scrollStrategy: this.overlay.scrollStrategies.noop(),
         data: {
-          type: 'social',
+          type: PAGE_CONFIG.opinionType,
           ...data,
         },
       })

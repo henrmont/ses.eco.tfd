@@ -1,18 +1,18 @@
-import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  OnInit,
+  OnDestroy,
+  effect,
   inject,
-  signal
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Editor, NgxEditorModule, Toolbar } from 'ngx-editor';
 import { finalize } from 'rxjs';
 
-// Material Modules
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -23,11 +23,22 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 // Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-import { PatientRequestOpinionService } from '../../../services/patient-request-opinion.service';
 import { PatientRequest } from '../../../models/patient-request.model';
+import {
+  OpinionAreaType,
+  PatientRequestOpinionService,
+} from '../../../services/patient-request-opinion.service';
 
-type PatientRequestOpinionCreateDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-opinions-channel',
+} as const;
+
+export type PatientRequestOpinionCreateDialogData = {
   patient_request?: PatientRequest;
+  type?: OpinionAreaType;
 };
 
 interface ErrorMessage {
@@ -39,8 +50,6 @@ interface ErrorMessage {
   selector: 'app-patient-request-opinion-create',
   standalone: true,
   imports: [
-    CommonModule,
-    FormsModule,
     ReactiveFormsModule,
     MatDialogModule,
     MatButtonModule,
@@ -48,19 +57,24 @@ interface ErrorMessage {
     MatInputModule,
     MatSlideToggleModule,
     NgxEditorModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-opinion-create.component.html',
   styleUrl: './patient-request-opinion-create.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestOpinionCreateComponent implements OnInit {
+export class PatientRequestOpinionCreateComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly opinionsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestOpinionCreateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestOpinionCreateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<PatientRequestOpinionCreateComponent>);
-  private readonly fb = inject(FormBuilder);
+  private readonly fb = inject(NonNullableFormBuilder);
   private readonly opinionService = inject(PatientRequestOpinionService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
@@ -68,22 +82,27 @@ export class PatientRequestOpinionCreateComponent implements OnInit {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected opinionForm!: FormGroup;
-  protected editor!: Editor;
-
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly opinionForm = this.fb.group({
+    name: this.fb.control<string>('', { validators: [Validators.required] }),
+    content: this.fb.control<string>('', { validators: [Validators.required] }),
+    is_approved: this.fb.control<boolean>(false, { validators: [Validators.required] }),
+  });
+
+  protected readonly editor: Editor = new Editor();
 
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
-      { type: 'required', message: 'O título ou nome do parecer é obrigatório.' }
+      { type: 'required', message: 'O título ou nome do parecer é obrigatório.' },
     ],
     content: [
-      { type: 'required', message: 'A descrição ou conteúdo do parecer é obrigatório.' }
+      { type: 'required', message: 'A descrição ou conteúdo do parecer é obrigatório.' },
     ],
     is_approved: [
-      { type: 'required', message: 'A definição do status de aprovação é obrigatória.' }
-    ]
+      { type: 'required', message: 'A definição do status de aprovação é obrigatória.' },
+    ],
   };
 
   // Configuração do Editor Rich Text
@@ -98,15 +117,25 @@ export class PatientRequestOpinionCreateComponent implements OnInit {
     ['align_left', 'align_center', 'align_right', 'align_justify'],
     ['horizontal_rule', 'format_clear', 'indent', 'outdent'],
     ['superscript', 'subscript'],
-    ['undo', 'redo']
+    ['undo', 'redo'],
   ];
+
+  constructor() {
+    effect(() => {
+      if (this.isSubmitting()) {
+        this.opinionForm.disable({ emitEvent: false });
+      } else {
+        this.opinionForm.enable({ emitEvent: false });
+      }
+    });
+  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
-  ngOnInit(): void {
-    this.initForm();
-    this.initEditor();
+  ngOnDestroy(): void {
+    this.editor.destroy();
+    this.opinionsChannel.close();
   }
 
   // ==========================================
@@ -114,9 +143,10 @@ export class PatientRequestOpinionCreateComponent implements OnInit {
   // ==========================================
   protected onSubmit(): void {
     const requestId = this.data?.patient_request?.id;
+    const areaType = this.data?.type;
 
-    if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+    if (!requestId || !areaType) {
+      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
       return;
     }
 
@@ -126,44 +156,24 @@ export class PatientRequestOpinionCreateComponent implements OnInit {
     }
 
     this.isSubmitting.set(true);
-    this.opinionForm.disable({ emitEvent: false });
+    const payload = this.opinionForm.getRawValue();
 
-    this.opinionService.createOpinion(requestId, this.opinionForm.getRawValue())
+    this.opinionService
+      .createOpinion(areaType, requestId, payload)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-          this.opinionForm.enable({ emitEvent: false });
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(response?.message || 'Parecer criado com sucesso!');
+          this.opinionsChannel.postMessage('update');
           this.dialogRef.close(true);
         },
         error: (err) => {
           const fallbackError = 'Ocorreu um erro ao processar a criação do parecer.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
-  }
-
-  // ==========================================
-  // Métodos Privados / Auxiliares
-  // ==========================================
-  private initForm(): void {
-    this.opinionForm = this.fb.group({
-      name: [null, [Validators.required]],
-      content: [null, [Validators.required]],
-      is_approved: [false, [Validators.required]]
-    });
-  }
-
-  private initEditor(): void {
-    this.editor = new Editor();
-
-    this.destroyRef.onDestroy(() => {
-      this.editor.destroy();
-    });
   }
 }
