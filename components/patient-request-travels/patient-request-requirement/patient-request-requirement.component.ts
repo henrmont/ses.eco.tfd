@@ -9,13 +9,13 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequest } from '../../../models/patient-request.model';
 
-export type PatientRequestRequirementDialogData = {
+export interface PatientRequestRequirementDialogData {
   patient_request?: PatientRequest;
-};
+}
 
 interface RequirementItem {
   label: string;
-  fulfilled?: boolean;
+  fulfilled: boolean;
 }
 
 @Component({
@@ -25,42 +25,44 @@ interface RequirementItem {
     MatButtonModule,
     MatDialogModule,
     MatIconModule,
-    MatListModule
+    MatListModule,
   ],
   templateUrl: './patient-request-requirement.component.html',
   styleUrl: './patient-request-requirement.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestRequirementComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
-  // Computed Properties (Consolidação de Dados)
+  // Propriedades e Estado Reativo
   // ==========================================
-  private readonly rawData = computed(() => this.data?.patient_request || null);
+  private readonly patientRequest = computed(() => this.data?.patient_request ?? null);
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
-    const request = this.rawData();
-    if (!request) return [];
+    const request = this.patientRequest();
+    if (!request) {
+      return [];
+    }
 
-    const items: RequirementItem[] = [
+    return [
       {
         label: 'Parecer médico favorável',
-        fulfilled: request.medical_status
+        fulfilled: Boolean(request.medical_status),
       },
       {
         label: 'Parecer social favorável',
-        fulfilled: request.social_status
+        fulfilled: Boolean(request.social_status),
       },
       {
         label: 'Passagem válida cadastrada',
-        fulfilled: request.travel_status
+        fulfilled: Boolean(request.travel_status),
       },
     ];
-
-    return items;
   });
 }

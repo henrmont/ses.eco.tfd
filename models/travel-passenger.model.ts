@@ -1,5 +1,4 @@
 import { PassengerType } from "../enums/passenger-type";
-import { TravelGender } from "../enums/travel-gender";
 import { PatientEscort } from "./patient-escort.model";
 import { PatientRequestTravel } from "./patient-request-travel.model";
 import { Patient } from "./patient.model";
@@ -13,7 +12,6 @@ export interface TravelPassenger {
     tariff?: number | null,
     tax?: number | null,
     type?: PassengerType | null,
-    gender?: TravelGender | null,
     seat?: string | null,
     ticket?: string | null,
     discount?: number,

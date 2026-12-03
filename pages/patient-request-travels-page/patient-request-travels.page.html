@@ -1,6 +1,5 @@
 <section class="requests-container">
   <mat-tab-group dynamicHeight animationDuration="0ms">
-
     <!-- ABA 1: MINHA CAIXA (OWNER) -->
     <mat-tab>
       <ng-template mat-tab-label>
@@ -13,23 +12,29 @@
         <div class="search-bar">
           <mat-form-field appearance="outline">
             <mat-label>Buscar</mat-label>
-            <input matInput (keyup)="applyOwnerFilter($event)" placeholder="Buscar solicitação" #ownerInput>
+            <input
+              matInput
+              (keyup)="applyOwnerFilter($event)"
+              placeholder="Buscar solicitação"
+              #ownerInput
+            />
             <mat-icon matSuffix>search</mat-icon>
           </mat-form-field>
         </div>
 
         <!-- Tabela Owner -->
         <table mat-table [dataSource]="ownerDataSource" matSort #ownerSort="matSort">
-
           <!-- Sobrestar / Bookmark -->
           <ng-container matColumnDef="bookmark">
             <th mat-header-cell *matHeaderCellDef class="col-center" style="width: 4%;"></th>
             <td mat-cell *matCellDef="let element" class="col-center">
-              <button mat-icon-button
-                      type="button"
-                      [matTooltip]="element.is_travel_bookmark ? 'Desmarcar sobrestado' : 'Marcar sobrestado'"
-                      [disabled]="element.back_to_travel || !element.medical_status || !element.social_status"
-                      (click)="patientRequestHalted(element)">
+              <button
+                mat-icon-button
+                type="button"
+                [matTooltip]="element.is_travel_bookmark ? 'Desmarcar sobrestado' : 'Marcar sobrestado'"
+                [disabled]="element.back_to_travel || !element.medical_status || !element.social_status"
+                (click)="patientRequestHalted(element)"
+              >
                 <mat-icon [class.bookmark]="element.is_travel_bookmark">
                   {{ element.is_travel_bookmark ? 'bookmark' : 'bookmark_border' }}
                 </mat-icon>
@@ -69,19 +74,19 @@
           <ng-container matColumnDef="status">
             <th mat-header-cell *matHeaderCellDef class="col-center"> Status </th>
             <td mat-cell *matCellDef="let element" class="col-center">
-                @if (element.back_to_travel) {
-                    <button mat-icon-button type="button" (click)="patientRequestFinishBack(element)">
-                        <mat-icon class="warning">warning_amber</mat-icon>
-                    </button>
-                } @else if (element.travel_status) {
-                    <button mat-icon-button type="button" disabled>
-                        <mat-icon class="valid">check</mat-icon>
-                    </button>
-                } @else {
-                    <button mat-icon-button type="button" (click)="patientRequestRequirement(element)">
-                        <mat-icon class="invalid">priority_high</mat-icon>
-                    </button>
-                }
+              @if (element.back_to_travel) {
+                <button mat-icon-button type="button" (click)="patientRequestFinishBack(element)">
+                  <mat-icon class="warning">warning_amber</mat-icon>
+                </button>
+              } @else if (element.travel_status) {
+                <button mat-icon-button type="button" disabled>
+                  <mat-icon class="valid">check</mat-icon>
+                </button>
+              } @else {
+                <button mat-icon-button type="button" (click)="patientRequestRequirement(element)">
+                  <mat-icon class="invalid">priority_high</mat-icon>
+                </button>
+              }
             </td>
           </ng-container>
 
@@ -89,47 +94,62 @@
           <ng-container matColumnDef="actions">
             <th mat-header-cell *matHeaderCellDef class="col-center"> Ações </th>
             <td mat-cell *matCellDef="let element" class="col-center actions-cell">
-              <button mat-icon-button type="button" matTooltip="Detalhes da solicitação" (click)="patientRequestDetail(element)">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Detalhes da solicitação"
+                (click)="patientRequestDetail(element)"
+              >
                 <mat-icon>visibility</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Passagens" 
-                      (click)="patientRequestTravels(element)"
-                      [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/passagem listar')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Passagens"
+                (click)="patientRequestTravels(element)"
+                [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/passagem listar')"
+              >
                 <mat-icon aria-hidden="true">airplane_ticket</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Anexos da solicitação" 
-                      (click)="patientRequestAttachments(element)" 
-                      [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/solicitação anexos')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Anexos da solicitação"
+                (click)="patientRequestAttachments(element)"
+                [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/solicitação anexos')"
+              >
                 <mat-icon aria-hidden="true">attach_file</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Acompanhantes" 
-                      (click)="patientEscorts(element)" 
-                      [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/paciente acompanhantes')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Acompanhantes"
+                (click)="patientEscorts(element)"
+                [disabled]="!element.medical_status || !element.social_status || checkPermissions('tfd/paciente acompanhantes')"
+              >
                 <mat-icon aria-hidden="true">group</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Voltar solicitação" 
-                      (click)="patientRequestUndo(element)" 
-                      [disabled]="element.is_travel_bookmark || element.back_to_travel || !element.medical_status || !element.social_status || checkPermissions('tfd/passagem atualizar')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Voltar solicitação"
+                (click)="patientRequestUndo(element)"
+                [disabled]="element.is_travel_bookmark || element.back_to_travel || !element.medical_status || !element.social_status || checkPermissions('tfd/passagem atualizar')"
+              >
                 <mat-icon>undo</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Arquivar solicitação" 
-                      (click)="patientRequestArchive(element)" 
-                      [disabled]="element.is_travel_bookmark || element.back_to_travel || !element.medical_status || !element.social_status || checkPermissions('tfd/passagem atualizar')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Arquivar solicitação"
+                (click)="patientRequestArchive(element)"
+                [disabled]="element.is_travel_bookmark || element.back_to_travel || !element.medical_status || !element.social_status || checkPermissions('tfd/passagem atualizar')"
+              >
                 <mat-icon>inventory_2</mat-icon>
               </button>
             </td>
@@ -145,11 +165,11 @@
           </tr>
         </table>
 
-        <mat-paginator 
-          #ownerPaginator 
-          [pageSize]="8"
-          [hidePageSize]="true">
-        </mat-paginator>
+        <mat-paginator
+          #ownerPaginator
+          [pageSize]="pageSize"
+          [hidePageSize]="true"
+        ></mat-paginator>
       </div>
     </mat-tab>
 
@@ -165,14 +185,18 @@
         <div class="search-bar">
           <mat-form-field appearance="outline">
             <mat-label>Buscar</mat-label>
-            <input matInput (keyup)="applyOthersFilter($event)" placeholder="Buscar solicitação" #othersInput>
+            <input
+              matInput
+              (keyup)="applyOthersFilter($event)"
+              placeholder="Buscar solicitação"
+              #othersInput
+            />
             <mat-icon matSuffix>search</mat-icon>
           </mat-form-field>
         </div>
 
         <!-- Tabela Others -->
         <table mat-table [dataSource]="othersDataSource" matSort #othersSort="matSort" class="others-table">
-
           <!-- Nome / Paciente -->
           <ng-container matColumnDef="patient">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> Paciente </th>
@@ -227,15 +251,22 @@
           <ng-container matColumnDef="actions">
             <th mat-header-cell *matHeaderCellDef class="col-center"> Ações </th>
             <td mat-cell *matCellDef="let element" class="col-center actions-cell">
-              <button mat-icon-button type="button" matTooltip="Detalhes da solicitação" (click)="patientRequestDetail(element)">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Detalhes da solicitação"
+                (click)="patientRequestDetail(element)"
+              >
                 <mat-icon>visibility</mat-icon>
               </button>
 
-              <button mat-icon-button 
-                      type="button" 
-                      matTooltip="Mover para minha caixa" 
-                      (click)="patientRequestMoveFromOthers(element)" 
-                      [disabled]="element.is_travel_bookmark || element.back_to_travel || checkPermissions('tfd/passagem atualizar')">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Mover para minha caixa"
+                (click)="patientRequestMoveFromOthers(element)"
+                [disabled]="element.is_travel_bookmark || element.back_to_travel || checkPermissions('tfd/passagem atualizar')"
+              >
                 <mat-icon>move_to_inbox</mat-icon>
               </button>
             </td>
@@ -251,13 +282,12 @@
           </tr>
         </table>
 
-        <mat-paginator 
-          #othersPaginator 
-          [pageSize]="8" 
-          [hidePageSize]="true">
-        </mat-paginator>
+        <mat-paginator
+          #othersPaginator
+          [pageSize]="pageSize"
+          [hidePageSize]="true"
+        ></mat-paginator>
       </div>
     </mat-tab>
-
   </mat-tab-group>
 </section>

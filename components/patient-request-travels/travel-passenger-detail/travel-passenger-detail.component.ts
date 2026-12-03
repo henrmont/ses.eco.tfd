@@ -1,21 +1,27 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
-// Material Modules
-import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 
 // Third-Party Libraries
 import { NgxMaskPipe } from 'ngx-mask';
 
-// Services, Models & Enums
-import { TravelPassenger } from '../../../models/travel-passenger.model';
+// Enums & Models
 import { TravelGender } from '../../../enums/travel-gender';
+import { TravelPassenger } from '../../../models/travel-passenger.model';
 
 export type TravelPassengerDetailDialogData = {
   passenger?: TravelPassenger;
+};
+
+type PassengerDetailSource = TravelPassenger & {
+  patient?: { name?: string | null; document?: string | null } | null;
+  escort?: { name?: string | null; document?: string | null } | null;
+  name?: string | null;
 };
 
 @Component({
@@ -23,49 +29,59 @@ export type TravelPassengerDetailDialogData = {
   standalone: true,
   imports: [
     CurrencyPipe,
-    MatDialogModule, 
-    MatButtonModule, 
-    MatCardModule, 
-    MatIconModule, 
-    NgxMaskPipe
+    MatButtonModule,
+    MatCardModule,
+    MatDialogModule,
+    MatIconModule,
+    NgxMaskPipe,
   ],
   templateUrl: './travel-passenger-detail.component.html',
   styleUrl: './travel-passenger-detail.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TravelPassengerDetailComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<TravelPassengerDetailDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<TravelPassengerDetailDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
-  // Helpers e Métodos de Exibição
+  // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly passenger = computed<PassengerDetailSource | null>(
+    () => (this.data?.passenger as PassengerDetailSource | undefined) ?? null
+  );
 
+  protected readonly passengerName = computed<string>(() => {
+    const currentPassenger = this.passenger();
+    if (!currentPassenger) {
+      return 'Não informado';
+    }
+    return (
+      currentPassenger.patient?.name ??
+      currentPassenger.escort?.name ??
+      currentPassenger.name ??
+      'Não informado'
+    );
+  });
+
+  protected readonly passengerDocument = computed<string | null>(() => {
+    const currentPassenger = this.passenger();
+    return currentPassenger?.patient?.document ?? currentPassenger?.escort?.document ?? null;
+  });
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
   /**
-   * Obtém o nome formatado do passageiro (seja paciente ou acompanhante).
-   */
-  protected get passengerName(): string {
-    const passenger = this.data?.passenger as any;
-    if (!passenger) return 'Não informado';
-
-    return passenger?.patient?.name ?? passenger?.escort?.name ?? passenger?.name ?? 'Não informado';
-  }
-
-  /**
-   * Obtém o documento CPF do passageiro (seja paciente ou acompanhante).
-   */
-  protected get passengerDocument(): string | null {
-    const passenger = this.data?.passenger as any;
-    return passenger?.patient?.document ?? passenger?.escort?.document ?? null;
-  }
-
-  /**
-   * Converte a Key do Enum de Sexo vinda do banco (ex: "M") no seu Value de exibição (ex: "Masculino").
+   * Converte a Key do Enum de Sexo vinda do banco (ex: "M") no Value de exibição (ex: "Masculino").
    */
   protected getGenderLabel(key?: string | null): string {
-    if (!key) return 'Não informado';
+    if (!key) {
+      return 'Não informado';
+    }
     return TravelGender[key as keyof typeof TravelGender] || key;
   }
 
@@ -73,7 +89,9 @@ export class TravelPassengerDetailComponent {
    * Converte a sigla do tipo de passageiro (ADT / CHD) para um rótulo legível.
    */
   protected getPassengerTypeLabel(type?: string | null): string {
-    if (!type) return 'Não informado';
+    if (!type) {
+      return 'Não informado';
+    }
 
     switch (type.toUpperCase()) {
       case 'ADT':

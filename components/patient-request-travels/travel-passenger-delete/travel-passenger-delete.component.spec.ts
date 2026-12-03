@@ -1,143 +1,210 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-travels/travel-passenger-delete/travel-passenger-delete.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DeletePassengerComponent } from './delete-passenger-component';
-import { TravelService } from '../../../services/travel-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  TravelPassengerDeleteComponent,
+  TravelPassengerDeleteDialogData,
+} from './travel-passenger-delete.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { TravelPassenger } from '../../../models/travel-passenger.model';
+import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
-describe('DeletePassengerComponent', () => {
-  let component: DeletePassengerComponent;
-  let fixture: ComponentFixture<DeletePassengerComponent>;
-  
-  let travelServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  const mockDialogData = {
-    passenger: {
-      id: 88,
-      name: 'Carlos Silva'
-    }
+describe('TravelPassengerDeleteComponent', () => {
+  let component: TravelPassengerDeleteComponent;
+  let fixture: ComponentFixture<TravelPassengerDeleteComponent>;
+
+  let broadcastChannelMock: MockBroadcastChannel;
+  let travelServiceMock: {
+    deletePassenger: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: TravelPassengerDeleteDialogData = {
+    passenger: {
+      id: 77,
+      patient: { name: 'Maria Paciente' },
+      escort: { name: 'Pedro Acompanhante' },
+      name: 'Nome Direto',
+    } as unknown as TravelPassenger,
+  };
+
+  async function createComponent(
+    dialogData: TravelPassengerDeleteDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [TravelPassengerDeleteComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestTravelService, useValue: travelServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(TravelPassengerDeleteComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(TravelPassengerDeleteComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     travelServiceMock = {
-      deletePassenger: vi.fn()
+      deletePassenger: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [DeletePassengerComponent]
-    })
-    .overrideComponent(DeletePassengerComponent, {
-      set: {
-        providers: [
-          { provide: TravelService, useValue: travelServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(DeletePassengerComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  describe('Inicialização', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('deve inicializar com o estado de submissão desativado', () => {
-      fixture.detectChanges();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+  it('deve criar o componente, abrir BroadcastChannel e expor passengerId e passengerName', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
+    expect(component['passengerId']()).toBe(77);
+    expect(component['passengerName']()).toBe('Maria Paciente');
+    expect(component['isSubmitting']()).toBe(false);
   });
 
-  describe('Fluxo de Submissão (onSubmit)', () => {
-    it('deve barrar a execução e exibir mensagem de erro se o id do passageiro não estiver presente', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [DeletePassengerComponent] })
-        .overrideComponent(DeletePassengerComponent, {
-          set: {
-            providers: [
-              { provide: TravelService, useValue: travelServiceMock },
-              { provide: MessageService, useValue: messageServiceMock },
-              { provide: MatDialogRef, useValue: dialogRefMock },
-              { provide: MAT_DIALOG_DATA, useValue: { passenger: { name: 'Sem ID' } } }
-            ]
-          }
-        });
+  it('deve resolver passengerName de escort, name direto ou "Não informado" quando ausente', async () => {
+    await createComponent({
+      passenger: {
+        id: 78,
+        escort: { name: 'Pedro Acompanhante' },
+        name: 'Nome Direto',
+      } as unknown as TravelPassenger,
+    });
+    expect(component['passengerName']()).toBe('Pedro Acompanhante');
 
-      const localFixture = TestBed.createComponent(DeletePassengerComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+    await createComponent({
+      passenger: {
+        id: 79,
+        name: 'Nome Direto',
+      } as unknown as TravelPassenger,
+    });
+    expect(component['passengerName']()).toBe('Nome Direto');
 
-      localComponent['onSubmit']();
+    await createComponent({
+      passenger: { id: 80 } as unknown as TravelPassenger,
+    });
+    expect(component['passengerName']()).toBe('Não informado');
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro: Identificador do passageiro não encontrado.');
+    await createComponent(null);
+    expect(component['passengerId']()).toBeNull();
+    expect(component['passengerName']()).toBe('Não informado');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Remoção do Passageiro (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar deletePassenger quando passengerId estiver ausente', async () => {
+      await createComponent(null);
+
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do passageiro não encontrado.'
+      );
       expect(travelServiceMock.deletePassenger).not.toHaveBeenCalled();
     });
 
-    it('deve remover o passageiro com sucesso, exibir toast e fechar a modal retornando true', () => {
-      fixture.detectChanges();
-      const mockApiResponse = { message: 'Passageiro excluído com sucesso!' };
-      travelServiceMock.deletePassenger.mockReturnValue(of(mockApiResponse));
+    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      travelServiceMock.deletePassenger.mockReturnValue(pending$.asObservable());
 
       component['onSubmit']();
 
       expect(component['isSubmitting']()).toBe(true);
-      expect(travelServiceMock.deletePassenger).toHaveBeenCalledWith(88);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Passageiro excluído com sucesso!');
+      expect(travelServiceMock.deletePassenger).toHaveBeenCalledWith(77);
+
+      pending$.next({ message: 'Passageiro excluído!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Passageiro excluído!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      travelServiceMock.deletePassenger.mockReturnValue(of({} as ApiResponse));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Passageiro removido com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso se a API retornar um objeto vazio na exclusão', () => {
-      fixture.detectChanges();
-      travelServiceMock.deletePassenger.mockReturnValue(of({}));
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      travelServiceMock.deletePassenger.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Passageiro possui emissão vinculada.' } }))
+      );
 
       component['onSubmit']();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Passageiro removido com sucesso!');
-    });
-
-    it('deve tratar falhas do servidor, exibir mensagem de erro da API e resetar o estado de carregamento do botão', () => {
       fixture.detectChanges();
-      const mockApiError = { error: { message: 'Não é possível remover um passageiro com passagens já emitidas.' } };
-      travelServiceMock.deletePassenger.mockReturnValue(throwError(() => mockApiError));
 
-      component['onSubmit']();
-
-      expect(travelServiceMock.deletePassenger).toHaveBeenCalledWith(88);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(mockApiError.error.message);
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Passageiro possui emissão vinculada.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-    });
+      expect(component['isSubmitting']()).toBe(false);
 
-    it('deve usar mensagem de erro genérica se o servidor falhar sem retornar corpo de erro estruturado', () => {
-      fixture.detectChanges();
-      const rawError = { status: 500 };
-      travelServiceMock.deletePassenger.mockReturnValue(throwError(() => rawError));
+      travelServiceMock.deletePassenger.mockReturnValueOnce(
+        throwError(() => new Error('Falha de rede'))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao tentar remover o passageiro.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao tentar remover o passageiro.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

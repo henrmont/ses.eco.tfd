@@ -1,15 +1,22 @@
-import { CommonModule, CurrencyPipe } from '@angular/common';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnDestroy,
   OnInit,
   effect,
   inject,
-  signal
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { finalize } from 'rxjs';
 
 // Angular Material
@@ -21,17 +28,23 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 
-// Services, Models & Enums
+// Core, Services, Models & Enums
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-import { TravelGender } from '../../../enums/travel-gender';
+import { PassengerType } from '../../../enums/passenger-type';
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
 import { TravelPassenger } from '../../../models/travel-passenger.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
 // ============================================================================
-// Tipos e Interfaces
+// CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-travels-channel',
+  childMaxAge: 11,
+  discountMin: 0,
+  discountMax: 100,
+} as const;
 
 export interface UnifiedPassengerOption {
   id?: number;
@@ -41,10 +54,11 @@ export interface UnifiedPassengerOption {
   birthDate?: string | Date | null;
 }
 
-export type TravelPassengerCreateDialogData = {
+export interface TravelPassengerCreateDialogData {
   travel?: PatientRequestTravel;
   currentPassengers?: TravelPassenger[];
-};
+  passengers?: TravelPassenger[];
+}
 
 interface ErrorMessage {
   type: string;
@@ -58,23 +72,28 @@ interface ErrorMessage {
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
-    MatIconModule
   ],
   templateUrl: './travel-passenger-create.component.html',
   styleUrl: './travel-passenger-create.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TravelPassengerCreateComponent implements OnInit {
+export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly travelsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<TravelPassengerCreateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<TravelPassengerCreateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<TravelPassengerCreateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly travelService = inject(PatientRequestTravelService);
@@ -86,44 +105,40 @@ export class TravelPassengerCreateComponent implements OnInit {
   // ==========================================
   protected createPassengerForm!: FormGroup;
 
-  protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
   protected readonly isSubmitting = signal<boolean>(false);
+  protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
 
-  // Listagens Estáticas (Enums)
-  protected readonly genders = Object.entries(TravelGender).map(([key, value]) => ({ key, value }));
-
-  // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     passenger: [
       { type: 'required', message: 'A seleção do passageiro é obrigatória.' },
-      { type: 'passengerExists', message: 'Este passageiro já está cadastrado nesta viagem.' }
+      { type: 'passengerExists', message: 'Este passageiro já está cadastrado nesta viagem.' },
     ],
     tariff: [
       { type: 'required', message: 'O valor é obrigatório.' },
-      { type: 'min', message: 'O valor não pode ser negativo.' }
+      { type: 'min', message: 'O valor não pode ser negativo.' },
     ],
     tax: [
       { type: 'required', message: 'O valor é obrigatório.' },
-      { type: 'min', message: 'O valor não pode ser negativo.' }
+      { type: 'min', message: 'O valor não pode ser negativo.' },
     ],
     discount: [
-      { type: 'min', message: 'O valor não pode ser negativo.' }
+      { type: 'min', message: 'O desconto não pode ser menor que 0%.' },
+      { type: 'max', message: 'O desconto não pode exceder 100%.' },
     ],
-    gender: [],
     seat: [],
-    ticket: []
+    ticket: [],
   };
 
   // ==========================================
-  // Construtor com Lógica Reativa (Effect)
+  // Construtor com a lógica reativa do Effect
   // ==========================================
   constructor() {
     effect(() => {
-      const submitting = this.isSubmitting();
+      if (!this.createPassengerForm) {
+        return;
+      }
 
-      if (!this.createPassengerForm) return;
-
-      if (submitting) {
+      if (this.isSubmitting()) {
         this.createPassengerForm.disable({ emitEvent: false });
       } else {
         this.createPassengerForm.enable({ emitEvent: false });
@@ -139,53 +154,56 @@ export class TravelPassengerCreateComponent implements OnInit {
     this.setPassengerOptions();
   }
 
+  ngOnDestroy(): void {
+    this.travelsChannel.close();
+  }
+
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
     const travelId = this.data?.travel?.id;
+    const selectedOption = this.createPassengerForm.get('passenger')?.value as
+      | UnifiedPassengerOption
+      | null;
 
-    if (this.createPassengerForm.invalid || !travelId) {
+    if (this.createPassengerForm.invalid || !travelId || !selectedOption) {
       this.createPassengerForm.markAllAsTouched();
       return;
     }
 
-    const selectedOption = this.createPassengerForm.get('passenger')?.value as UnifiedPassengerOption;
-
-    if (!selectedOption) {
-      return;
-    }
-
-    this.isSubmitting.set(true);
-
     const rawValue = this.createPassengerForm.getRawValue();
-
-    const payload = {
-      is_patient: selectedOption.isPatient,
+    const passengerData: TravelPassenger & { passenger_id?: number } = {
+      is_patient: Boolean(selectedOption.isPatient),
       passenger_id: selectedOption.id,
       type: this.calculatePassengerType(selectedOption.birthDate),
       tariff: rawValue.tariff,
       tax: rawValue.tax,
       discount: rawValue.discount,
-      gender: rawValue.gender,
       seat: rawValue.seat,
-      ticket: rawValue.ticket
+      ticket: rawValue.ticket,
     };
 
-    this.travelService.createPassenger(travelId, payload)
+    this.isSubmitting.set(true);
+
+    this.travelService
+      .createPassenger(travelId, passengerData)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Passageiro adicionado com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Passageiro adicionado com sucesso!'
+          );
+          this.travelsChannel.postMessage('update');
           this.dialogRef.close(true);
         },
         error: (err) => {
           const fallbackError = 'Erro ao processar o cadastro do passageiro.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -193,21 +211,24 @@ export class TravelPassengerCreateComponent implements OnInit {
   // Métodos Privados / Auxiliares
   // ==========================================
   private initForm(): void {
-    const travelId = this.data?.travel?.id;
-
     this.createPassengerForm = this.fb.group({
       passenger: [null, [Validators.required]],
       tariff: [null, [Validators.required, Validators.min(0)]],
       tax: [null, [Validators.required, Validators.min(0)]],
-      discount: [null, [Validators.min(0)]],
-      gender: [null],
+      discount: [
+        null,
+        [
+          Validators.min(COMPONENT_CONFIG.discountMin),
+          Validators.max(COMPONENT_CONFIG.discountMax),
+        ],
+      ],
       seat: [null],
-      ticket: [null]
+      ticket: [null],
     });
   }
 
   /**
-   * Unifica os candidatos aptos (paciente + acompanhantes ativos) e 
+   * Unifica os candidatos aptos (paciente + acompanhantes ativos) e
    * filtra os que já estão na lista atual de passageiros cadastrados.
    */
   private setPassengerOptions(): void {
@@ -218,47 +239,48 @@ export class TravelPassengerCreateComponent implements OnInit {
       return;
     }
 
-    // 1. Extrai a lista atual de passageiros
-    const rawData: any = this.data;
-    const rawList = 
-      rawData?.currentPassengers ?? 
-      rawData?.passengers ?? 
-      rawData?.travel?.passengers ?? 
+    const rawList =
+      this.data?.currentPassengers ??
+      this.data?.passengers ??
+      this.data?.travel?.passengers ??
       [];
 
-    const currentList: any[] = Array.isArray(rawList)
-      ? rawList
-      : rawList?.data ?? Array.from(rawList ?? []);
+    const currentList: Array<Record<string, unknown>> = Array.isArray(rawList)
+      ? (rawList as Array<Record<string, unknown>>)
+      : [];
 
-    // 2. Extrai as chaves dos passageiros já adicionados
     const attachedKeys = new Set(
-      currentList.map((item: any) => {
-        const isPatient = item.is_patient ?? item.isPatient ?? item.typeLabel === 'Paciente';
-        
-        // Busca o ID real da pessoa (Paciente ou Acompanhante) de acordo com o tipo
-        const realId = isPatient
-          ? (item.patient_id ?? item.patient?.id ?? item.passenger_id ?? item.id)
-          : (item.escort_id ?? item.escort?.id ?? item.passenger_id ?? item.id);
+      currentList.map((item) => {
+        const isPatient = Boolean(
+          item['is_patient'] ?? item['isPatient'] ?? item['typeLabel'] === 'Paciente'
+        );
 
-        return `${String(realId)}_${String(Boolean(isPatient))}`;
+        const realId = isPatient
+          ? (item['patient_id'] ??
+            (item['patient'] as { id?: number } | undefined)?.id ??
+            item['passenger_id'] ??
+            item['id'])
+          : (item['escort_id'] ??
+            (item['escort'] as { id?: number } | undefined)?.id ??
+            item['passenger_id'] ??
+            item['id']);
+
+        return `${String(realId)}_${String(isPatient)}`;
       })
     );
 
-    // 3. Monta a lista de candidatos
     const candidates: UnifiedPassengerOption[] = [];
 
-    // Paciente
     if (reportData.patient) {
       candidates.push({
         id: reportData.patient.id,
         name: reportData.patient.name,
         isPatient: true,
         typeLabel: 'Paciente',
-        birthDate: reportData.patient.birth_date ?? null
+        birthDate: reportData.patient.birth_date ?? null,
       });
     }
 
-    // Acompanhantes ativos
     if (Array.isArray(reportData.escorts)) {
       for (const escort of reportData.escorts) {
         if (escort?.status === true) {
@@ -267,29 +289,28 @@ export class TravelPassengerCreateComponent implements OnInit {
             name: escort.name,
             isPatient: false,
             typeLabel: 'Acompanhante',
-            birthDate: escort.birth_date ?? null
+            birthDate: escort.birth_date ?? null,
           });
         }
       }
     }
 
-    // 4. Filtra removendo quem já está vinculado
-    const items = candidates.filter(item => {
-      const key = `${String(item.id)}_${String(Boolean(item.isPatient))}`;
+    const availableOptions = candidates.filter((candidate) => {
+      const key = `${String(candidate.id)}_${String(Boolean(candidate.isPatient))}`;
       return !attachedKeys.has(key);
     });
 
-    this.passengersOptions.set(items);
+    this.passengersOptions.set(availableOptions);
   }
 
   /**
    * Calcula se o passageiro é ADT (Adulto) ou CHD (Criança)
    * com base na data de nascimento em relação à data atual.
-   * Idade > 11 anos -> ADT | Idade <= 11 anos -> CHD.
+   * Idade maior que 11 anos -> ADT | Idade menor ou igual a 11 anos -> CHD.
    */
-  private calculatePassengerType(birthDateInput?: string | Date | null): 'ADT' | 'CHD' {
+  private calculatePassengerType(birthDateInput?: string | Date | null): PassengerType {
     if (!birthDateInput) {
-      return 'ADT';
+      return PassengerType.ADT;
     }
 
     const birthDate = new Date(birthDateInput);
@@ -302,6 +323,6 @@ export class TravelPassengerCreateComponent implements OnInit {
       age--;
     }
 
-    return age > 11 ? 'ADT' : 'CHD';
+    return age > COMPONENT_CONFIG.childMaxAge ? PassengerType.ADT : PassengerType.CHD;
   }
 }

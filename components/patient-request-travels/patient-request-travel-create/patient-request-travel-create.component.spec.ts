@@ -1,111 +1,142 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-travels/patient-request-travel-create/patient-request-travel-create.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideNativeDateAdapter } from '@angular/material/core';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { MatSelectChange } from '@angular/material/select';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { MatDatepickerInputEvent } from '@angular/material/datepicker';
+import moment, { Moment } from 'moment';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CreateTravelComponent } from './create-travel-component';
-import { TravelService } from '../../../services/travel-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestTravelCreateComponent,
+  PatientRequestTravelCreateDialogData,
+} from './patient-request-travel-create.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { CustomValidators } from '../../../../core/validators/custom.validator';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
-describe('CreateTravelComponent', () => {
-  let component: CreateTravelComponent;
-  let fixture: ComponentFixture<CreateTravelComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let travelServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestTravelCreateComponent', () => {
+  let component: PatientRequestTravelCreateComponent;
+  let fixture: ComponentFixture<PatientRequestTravelCreateComponent>;
 
-  const mockDialogData = {
-    patient_request: {
-      id: 987,
-      description: 'Solicitação de teste para TFD'
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let travelServiceMock: {
+    createTravel: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PatientRequestTravelCreateDialogData = {
+    patient_request: {
+      id: 33,
+      consultation_date: '2026-12-15',
+    } as unknown as PatientRequest,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestTravelCreateDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestTravelCreateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestTravelService, useValue: travelServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestTravelCreateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestTravelCreateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
+    vi.spyOn(CustomValidators, 'dateValidator').mockReturnValue(() => null);
+    vi.spyOn(CustomValidators, 'dateBeforeValidator').mockReturnValue(() => null);
+    vi.spyOn(CustomValidators, 'dateAfterValidator').mockReturnValue(() => null);
+
     travelServiceMock = {
-      createTravel: vi.fn()
+      createTravel: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [
-        CreateTravelComponent
-      ],
-      providers: [
-        provideNativeDateAdapter(),
-        provideAnimationsAsync('noop'),
-        { provide: TravelService, useValue: travelServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .overrideComponent(CreateTravelComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(CreateTravelComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com sucesso e inicializar o formulário padrão com campos de data desabilitados', () => {
-    fixture.detectChanges();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir o BroadcastChannel e inicializar o formulário', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
+    expect(component['createTravelForm']).toBeDefined();
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['createTravelForm']).toBeTruthy();
-    
-    expect(component['createTravelForm'].get('departure_date')?.disabled).toBe(true);
-    expect(component['createTravelForm'].get('return_date')?.disabled).toBe(true);
+    expect(component['disableDepartureDate']()).toBe(true);
+    expect(component['disableReturnDate']()).toBe(true);
   });
 
-  describe('Comportamento Reativo dos Efeitos de Data (Reactive Effects)', () => {
-    
-    it('deve habilitar apenas a data de ida e limpar a de volta quando o tipo selecionado for "Ida"', () => {
-      fixture.detectChanges();
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
 
-      // Simula a seleção alterando os Signals locais
+  describe('Controle de tipo de viagem e datas', () => {
+    it('deve habilitar apenas departure_date quando o tipo for "Ida"', () => {
       component['onSelection']({ value: 'Ida' } as MatSelectChange);
-      fixture.detectChanges(); // Atualiza a árvore do DOM e roda os effects do Signal
+      fixture.detectChanges();
 
       expect(component['disableDepartureDate']()).toBe(false);
       expect(component['disableReturnDate']()).toBe(true);
       expect(component['createTravelForm'].get('departure_date')?.enabled).toBe(true);
       expect(component['createTravelForm'].get('return_date')?.disabled).toBe(true);
-      expect(component['createTravelForm'].get('return_date')?.value).toBeNull();
     });
 
-    it('deve habilitar apenas a data de volta e limpar a de ida quando o tipo selecionado for "Volta"', () => {
-      fixture.detectChanges();
-
+    it('deve habilitar apenas return_date quando o tipo for "Volta"', () => {
       component['onSelection']({ value: 'Volta' } as MatSelectChange);
       fixture.detectChanges();
 
       expect(component['disableDepartureDate']()).toBe(true);
       expect(component['disableReturnDate']()).toBe(false);
       expect(component['createTravelForm'].get('departure_date')?.disabled).toBe(true);
-      expect(component['createTravelForm'].get('departure_date')?.value).toBeNull();
       expect(component['createTravelForm'].get('return_date')?.enabled).toBe(true);
     });
 
-    it('deve habilitar ambas as datas quando o tipo selecionado for alternativo (ex: "Ida e Volta")', () => {
-      fixture.detectChanges();
-
+    it('deve habilitar departure_date e return_date quando o tipo for "Ida e Volta"', () => {
       component['onSelection']({ value: 'Ida e Volta' } as MatSelectChange);
       fixture.detectChanges();
 
@@ -114,85 +145,179 @@ describe('CreateTravelComponent', () => {
       expect(component['createTravelForm'].get('departure_date')?.enabled).toBe(true);
       expect(component['createTravelForm'].get('return_date')?.enabled).toBe(true);
     });
+
+    it('deve desabilitar e limpar datas quando o tipo não for Ida, Volta ou Ida e Volta', () => {
+      component['onSelection']({ value: 'Ida e Volta' } as MatSelectChange);
+      fixture.detectChanges();
+
+      const depCtrl = component['createTravelForm'].get('departure_date');
+      depCtrl?.setValue(moment('2026-12-10'));
+
+      component['onSelection']({ value: 'Outro' } as MatSelectChange);
+      fixture.detectChanges();
+
+      expect(component['disableDepartureDate']()).toBe(true);
+      expect(component['disableReturnDate']()).toBe(true);
+      expect(depCtrl?.disabled).toBe(true);
+      expect(depCtrl?.value).toBeNull();
+    });
+
+    it('deve atualizar departure_date e return_date ao receber eventos válidos do datepicker', () => {
+      component['onSelection']({ value: 'Ida e Volta' } as MatSelectChange);
+      fixture.detectChanges();
+
+      const depDate = moment('2026-12-10');
+      const retDate = moment('2026-12-20');
+
+      component['setDepartureDate']({
+        value: depDate,
+      } as MatDatepickerInputEvent<Moment | Date | null>);
+      component['setReturnDate']({
+        value: retDate,
+      } as MatDatepickerInputEvent<Moment | Date | null>);
+
+      const depCtrl = component['createTravelForm'].get('departure_date');
+      const retCtrl = component['createTravelForm'].get('return_date');
+
+      expect(depCtrl?.value).toEqual(depDate);
+      expect(depCtrl?.dirty).toBe(true);
+      expect(retCtrl?.value).toEqual(retDate);
+      expect(retCtrl?.dirty).toBe(true);
+    });
+
+    it('deve ignorar data inválida ou nula nos eventos do datepicker', () => {
+      component['onSelection']({ value: 'Ida e Volta' } as MatSelectChange);
+      fixture.detectChanges();
+
+      component['setDepartureDate']({
+        value: null,
+      } as MatDatepickerInputEvent<Moment | Date | null>);
+      component['setReturnDate']({
+        value: moment('data-invalida'),
+      } as MatDatepickerInputEvent<Moment | Date | null>);
+
+      expect(component['createTravelForm'].get('departure_date')?.value).toBeNull();
+      expect(component['createTravelForm'].get('return_date')?.value).toBeNull();
+    });
   });
 
-  describe('Fluxo de Submissão do Formulário de Viagem (onSubmit)', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
-      
-      // 🛡️ Garante que o objeto data seja resetado para o estado íntegro original antes de cada teste
-      (component as any).data = {
-        patient_request: {
-          id: 987,
-          description: 'Solicitação de teste para TFD'
-        }
-      };
+  describe('onlyNumbersAndSlashes', () => {
+    it('deve permitir números e barras e bloquear outros caracteres', () => {
+      const preventDefault = vi.fn();
+
+      expect(
+        component['onlyNumbersAndSlashes']({ key: '5', preventDefault } as unknown as KeyboardEvent)
+      ).toBe(true);
+      expect(
+        component['onlyNumbersAndSlashes']({ key: '/', preventDefault } as unknown as KeyboardEvent)
+      ).toBe(true);
+      expect(preventDefault).not.toHaveBeenCalled();
+
+      expect(
+        component['onlyNumbersAndSlashes']({ key: 'a', preventDefault } as unknown as KeyboardEvent)
+      ).toBe(false);
+      expect(preventDefault).toHaveBeenCalledTimes(1);
     });
+  });
 
-    it('deve barrar a submissão se o formulário estiver inválido (falta o campo requerido: transportation)', () => {
-      expect(component['createTravelForm'].invalid).toBe(true);
-
+  describe('Envio do formulário (onSubmit)', () => {
+    it('não deve chamar createTravel quando o formulário for inválido ou requestId estiver ausente', async () => {
       component['onSubmit']();
-
       expect(travelServiceMock.createTravel).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+      expect(component['createTravelForm'].get('transportation')?.touched).toBe(true);
 
-    it('deve barrar a submissão se o ID da solicitação do paciente não existir nos dados da modal', () => {
-      // Modifica apenas a instância local deste teste específico com segurança
-      (component as any).data = { patient_request: null };
+      await createComponent(null);
       component['createTravelForm'].patchValue({ transportation: 'Ônibus' });
-      
       component['onSubmit']();
-
       expect(travelServiceMock.createTravel).not.toHaveBeenCalled();
     });
 
-    it('deve enviar a viagem com sucesso utilizando getRawValue, exibir mensagem e fechar a modal', () => {
+    it('deve desabilitar formulário durante submissão, formatar datas e concluir no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      travelServiceMock.createTravel.mockReturnValue(pending$.asObservable());
+
+      component['onSelection']({ value: 'Ida e Volta' } as MatSelectChange);
+      fixture.detectChanges();
+
       component['createTravelForm'].patchValue({
-        transportation: 'Avião',
+        transportation: 'Aéreo',
         type: 'Ida e Volta',
+        company: 'LATAM',
         origin: 'Cuiabá',
         destination: 'São Paulo',
-        description: 'Transporte de paciente para cirurgia especializada'
+        departure_date: moment('2026-12-10'),
+        return_date: moment('2026-12-20'),
+        description: 'Consulta especializada',
+        os: 'OS-123',
+        locator: 'ABC123',
       });
-
-      travelServiceMock.createTravel.mockReturnValue(of({ message: 'Viagem agendada com sucesso!' }));
 
       component['onSubmit']();
 
+      expect(component['isSubmitting']()).toBe(true);
+      expect(travelServiceMock.createTravel).toHaveBeenCalledWith(
+        33,
+        expect.objectContaining({
+          transportation: 'Aéreo',
+          type: 'Ida e Volta',
+          departure_date: '2026-12-10',
+          return_date: '2026-12-20',
+          os: 'OS-123',
+          locator: 'ABC123',
+        })
+      );
+
+      pending$.next({ message: 'Viagem cadastrada!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Viagem cadastrada!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
-      expect(travelServiceMock.createTravel).toHaveBeenCalledWith(987, expect.any(Object));
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Viagem agendada com sucesso!');
+    });
+
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      travelServiceMock.createTravel.mockReturnValue(of({} as ApiResponse));
+
+      component['createTravelForm'].patchValue({
+        transportation: 'Terrestre',
+        departure_date: '2026-12-10',
+        return_date: '2026-12-20',
+      });
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Viagem criada com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve tratar e expor erros amigáveis retornados pela API do servidor sem quebrar a tela', () => {
-      component['createTravelForm'].patchValue({
-        transportation: 'Ambulância'
-      });
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      component['createTravelForm'].patchValue({ transportation: 'Terrestre' });
 
-      const mockApiError = { error: { message: 'Inconsistência nos dados de origem/destino informados.' } };
-      travelServiceMock.createTravel.mockReturnValue(throwError(() => mockApiError));
+      travelServiceMock.createTravel.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Conflito de passagem.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Inconsistência nos dados de origem/destino informados.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Conflito de passagem.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
-    });
 
-    it('deve acionar a string de fallback padrão quando o servidor retornar um erro bruto de rede sem mensagem explícita', () => {
-      component['createTravelForm'].patchValue({
-        transportation: 'Carro Próprio'
-      });
-
-      const mockRawError = { status: 502, statusText: 'Bad Gateway' };
-      travelServiceMock.createTravel.mockReturnValue(throwError(() => mockRawError));
+      travelServiceMock.createTravel.mockReturnValueOnce(
+        throwError(() => new Error('Erro inesperado'))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar a criação da viagem.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao processar a criação da viagem.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

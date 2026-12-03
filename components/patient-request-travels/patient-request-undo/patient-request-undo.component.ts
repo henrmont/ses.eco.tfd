@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
@@ -11,12 +20,19 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 
-// Core, Services & Models
+// Core, Enums, Models & Services
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { Professionals } from '../../../enums/professionals';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-travels-channel',
+} as const;
 
 export type PatientRequestUndoDialogData = {
   patient_request?: PatientRequest;
@@ -27,27 +43,37 @@ export interface DestinationOption {
   label: string;
 }
 
+interface ErrorMessage {
+  type: string;
+  message: string;
+}
+
 @Component({
   selector: 'app-patient-request-undo',
   standalone: true,
   imports: [
     ReactiveFormsModule,
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
+    MatProgressSpinnerModule,
     MatSelectModule,
-    MatProgressSpinnerModule
   ],
   templateUrl: './patient-request-undo.component.html',
   styleUrl: './patient-request-undo.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestUndoComponent implements OnInit {
+export class PatientRequestUndoComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly travelsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestUndoDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestUndoDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(NonNullableFormBuilder);
   private readonly travelService = inject(PatientRequestTravelService);
   private readonly messageService = inject(MessageService);
@@ -55,30 +81,57 @@ export class PatientRequestUndoComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Mensagens de Erro por Controle
-  // ==========================================
-  protected readonly errorMessages: Record<string, Array<{ type: string; message: string }>> = {
-    reason: [
-      { type: 'required', message: 'A justificativa do retorno é obrigatória.' }
-    ],
-    to: [
-      { type: 'required', message: 'A definição do setor de destino é obrigatória.' }
-    ]
-  };
-
-  // ==========================================
-  // Estados Reativos via Signals
+  // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Formulários Reativos
-  // ==========================================
   protected readonly undoForm = this.fb.group({
     to: this.fb.control<string>('', { validators: [Validators.required] }),
-    reason: this.fb.control<string>('', { validators: [Validators.required] })
+    reason: this.fb.control<string>('', { validators: [Validators.required] }),
   });
 
+  protected readonly errorMessages: Record<string, ErrorMessage[]> = {
+    to: [
+      { type: 'required', message: 'A definição do setor de destino é obrigatória.' },
+    ],
+    reason: [
+      { type: 'required', message: 'A justificativa do retorno é obrigatória.' },
+    ],
+  };
+
+  protected readonly destinationOptions = computed<DestinationOption[]>(() => {
+    const request = this.data?.patient_request;
+    if (!request) {
+      return [];
+    }
+
+    return [
+      {
+        value: 'user',
+        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? 'Não informado'})`,
+      },
+      {
+        value: 'owner',
+        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? 'Não informado'})`,
+      },
+      {
+        value: 'social',
+        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? 'Não informado'})`,
+      },
+      {
+        value: 'medical',
+        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? 'Não informado'})`,
+      },
+      {
+        value: 'cost_assistance',
+        label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name ?? 'Não informado'})`,
+      },
+    ];
+  });
+
+  // ==========================================
+  // Construtor com a lógica reativa do Effect
+  // ==========================================
   constructor() {
     effect(() => {
       if (this.isSubmitting()) {
@@ -92,42 +145,9 @@ export class PatientRequestUndoComponent implements OnInit {
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
-  ngOnInit(): void {
-    // Inicializações adicionais caso necessário
+  ngOnDestroy(): void {
+    this.travelsChannel.close();
   }
-
-  // ==========================================
-  // Computed Properties (Opções de Destino)
-  // ==========================================
-  protected readonly destinationOptions = computed<DestinationOption[]>(() => {
-    const request = this.data?.patient_request;
-    if (!request) return [];
-
-    const options: DestinationOption[] = [
-      {
-        value: 'user',
-        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? 'Não informado'})`
-      },
-      {
-        value: 'owner',
-        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? 'Não informado'})`
-      },
-      {
-        value: 'social',
-        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? 'Não informado'})`
-      },
-      {
-        value: 'medical',
-        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? 'Não informado'})`
-      },
-      {
-        value: 'cost_assistance',
-        label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name ?? 'Não informado'})`
-      }
-    ];
-
-    return options;
-  });
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
@@ -148,20 +168,24 @@ export class PatientRequestUndoComponent implements OnInit {
     this.isSubmitting.set(true);
     const payload = this.undoForm.getRawValue();
 
-    this.travelService.undoPatientRequest(requestId, payload)
+    this.travelService
+      .undoPatientRequest(requestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Solicitação devolvida com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Solicitação devolvida com sucesso!'
+          );
+          this.travelsChannel.postMessage('update');
           this.dialogRef.close(true);
         },
         error: (err) => {
           const fallbackError = 'Erro ao tentar devolver a solicitação.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 }

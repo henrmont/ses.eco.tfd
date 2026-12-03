@@ -1,175 +1,249 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-travels/travel-passenger-update/travel-passenger-update.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UpdatePassengerComponent } from './update-passenger-component';
-import { TravelService } from '../../../services/travel-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  TravelPassengerUpdateComponent,
+  TravelPassengerUpdateDialogData,
+} from './travel-passenger-update.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { TravelPassenger } from '../../../models/travel-passenger.model';
+import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
-describe('UpdatePassengerComponent', () => {
-  let component: UpdatePassengerComponent;
-  let fixture: ComponentFixture<UpdatePassengerComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let travelServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('TravelPassengerUpdateComponent', () => {
+  let component: TravelPassengerUpdateComponent;
+  let fixture: ComponentFixture<TravelPassengerUpdateComponent>;
 
-  // Mock com a estrutura exata recebida pelo componente de atualização
-  const mockDialogData = {
-    passenger: {
-      id: 55,
-      tariff: 150.00,
-      tax: 12.50
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let travelServiceMock: {
+    updatePassenger: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: TravelPassengerUpdateDialogData = {
+    passenger: {
+      id: 42,
+      is_patient: true,
+      patient: { name: 'Maria Paciente' },
+      escort: { name: 'Pedro Acompanhante' },
+      name: 'Nome Direto',
+      tariff: 300,
+      tax: 40,
+      discount: 5,
+      seat: '14C',
+      ticket: 'TK-1234',
+    } as unknown as TravelPassenger,
+  };
+
+  async function createComponent(
+    dialogData: TravelPassengerUpdateDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [TravelPassengerUpdateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestTravelService, useValue: travelServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(TravelPassengerUpdateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(TravelPassengerUpdateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     travelServiceMock = {
-      updatePassenger: vi.fn()
+      updatePassenger: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [UpdatePassengerComponent],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: TravelService, useValue: travelServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .overrideComponent(UpdatePassengerComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(UpdatePassengerComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente com sucesso e inicializar o formulário com os dados do passageiro recebido', () => {
-    fixture.detectChanges(); // Dispara o ngOnInit e ciclo inicial
-
+  it('deve criar o componente, abrir BroadcastChannel, preencher formulário e formatar nome como Paciente', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
+    expect(component['passengerForm']).toBeDefined();
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['passengerForm']).toBeTruthy();
-    expect(component['passengerForm'].get('tariff')?.value).toBe(150.00);
-    expect(component['passengerForm'].get('tax')?.value).toBe(12.50);
-  });
-
-  describe('Validações do Formulário', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
-    });
-
-    it('deve invalidar o formulário se valores negativos forem inseridos', () => {
-      component['passengerForm'].patchValue({
-        tariff: -10,
-        tax: -5
-      });
-
-      expect(component['passengerForm'].invalid).toBe(true);
-      expect(component['passengerForm'].get('tariff')?.hasError('min')).toBe(true);
-      expect(component['passengerForm'].get('tax')?.hasError('min')).toBe(true);
-    });
-
-    it('deve lidar de forma segura caso a propriedade passenger venha indefinida nos dados da modal', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        imports: [UpdatePassengerComponent],
-        providers: [
-          provideAnimationsAsync('noop'),
-          { provide: TravelService, useValue: travelServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: null } // Dados totalmente nulos
-        ]
-      });
-
-      const localFixture = TestBed.createComponent(UpdatePassengerComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
-
-      expect(localComponent['passengerForm'].get('tariff')?.value).toBeNull();
-      expect(localComponent['passengerForm'].get('tax')?.value).toBeNull();
+    expect(component['passengerDisplayName']()).toBe('Maria Paciente (Paciente)');
+    expect(component['passengerForm'].getRawValue()).toEqual({
+      tariff: 300,
+      tax: 40,
+      discount: 5,
+      seat: '14C',
+      ticket: 'TK-1234',
     });
   });
 
-  describe('Fluxo de Submissão do Passageiro (onSubmit)', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
+  it('deve formatar passengerDisplayName para acompanhante, nome direto, desconhecido ou não informado', async () => {
+    await createComponent({
+      passenger: {
+        id: 43,
+        isPatient: false,
+        escort: { name: 'Pedro Acompanhante' },
+      } as unknown as TravelPassenger,
     });
+    expect(component['passengerDisplayName']()).toBe('Pedro Acompanhante (Acompanhante)');
 
-    it('deve barrar o envio e marcar campos como tocados se o formulário estiver inválido', () => {
-      const markAllAsTouchedSpy = vi.spyOn(component['passengerForm'], 'markAllAsTouched');
-      component['passengerForm'].get('tariff')?.setValue(null); // Força invalidez
-      
+    await createComponent({
+      passenger: {
+        id: 44,
+        is_patient: false,
+        name: 'Nome Direto',
+      } as unknown as TravelPassenger,
+    });
+    expect(component['passengerDisplayName']()).toBe('Nome Direto (Acompanhante)');
+
+    await createComponent({
+      passenger: {
+        id: 45,
+        is_patient: true,
+      } as unknown as TravelPassenger,
+    });
+    expect(component['passengerDisplayName']()).toBe('Passageiro Desconhecido (Paciente)');
+
+    await createComponent(null);
+    expect(component['passengerDisplayName']()).toBe('Não informado');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Atualização do Passageiro (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar updatePassenger quando passengerId estiver ausente', async () => {
+      await createComponent(null);
+
       component['onSubmit']();
 
-      expect(markAllAsTouchedSpy).toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do passageiro não encontrado.'
+      );
       expect(travelServiceMock.updatePassenger).not.toHaveBeenCalled();
     });
 
-    it('deve barrar o envio se o id do passageiro (passengerId) não for localizado', () => {
-      // Sobrescreve dados injetados para simular ausência do ID
-      (component as any).data = { passenger: { id: null } };
+    it('não deve chamar updatePassenger quando o formulário for inválido', () => {
+      component['passengerForm'].patchValue({ tariff: null });
 
       component['onSubmit']();
+
       expect(travelServiceMock.updatePassenger).not.toHaveBeenCalled();
+      expect(component['passengerForm'].get('tariff')?.touched).toBe(true);
     });
 
-    it('deve atualizar os dados com sucesso, exibir mensagem e fechar o diálogo passando true', () => {
+    it('deve desabilitar formulário durante envio, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      travelServiceMock.updatePassenger.mockReturnValue(pending$.asObservable());
+
       component['passengerForm'].patchValue({
-        tariff: 180.00,
-        tax: 15.00
+        tariff: 450,
+        tax: 50,
+        discount: 15,
+        seat: '08A',
+        ticket: 'TK-5678',
       });
 
-      travelServiceMock.updatePassenger.mockReturnValue(of({ message: 'Passageiro atualizado com sucesso!' }));
-
       component['onSubmit']();
+      fixture.detectChanges();
 
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['passengerForm'].disabled).toBe(true);
+      expect(travelServiceMock.updatePassenger).toHaveBeenCalledWith(42, {
+        tariff: 450,
+        tax: 50,
+        discount: 15,
+        seat: '08A',
+        ticket: 'TK-5678',
+      });
+
+      pending$.next({ message: 'Passageiro atualizado!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Passageiro atualizado!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
-      expect(travelServiceMock.updatePassenger).toHaveBeenCalledWith(55, component['passengerForm'].getRawValue());
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Passageiro atualizado com sucesso!');
+      expect(component['passengerForm'].enabled).toBe(true);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      travelServiceMock.updatePassenger.mockReturnValue(of({} as ApiResponse));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Passageiro atualizado com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve capturar falhas estruturadas da API e renderizar a mensagem de erro vinda do backend', () => {
-      const mockApiError = { error: { message: 'Erro ao processar alteração no banco de dados.' } };
-      travelServiceMock.updatePassenger.mockReturnValue(throwError(() => mockApiError));
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      travelServiceMock.updatePassenger.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Assento já reservado.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar alteração no banco de dados.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Assento já reservado.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
-    });
 
-    it('deve aplicar mensagem amigável de fallback caso a API falhe cruda/sem corpo estruturado', () => {
-      const mockRawError = { status: 500, statusText: 'Internal Error' };
-      travelServiceMock.updatePassenger.mockReturnValue(throwError(() => mockRawError));
+      travelServiceMock.updatePassenger.mockReturnValueOnce(
+        throwError(() => new Error('Erro de rede'))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar a atualização do passageiro.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao processar a atualização do passageiro.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

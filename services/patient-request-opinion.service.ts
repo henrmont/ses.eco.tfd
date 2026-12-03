@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+// Environments & Models
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api-response.model';
 import { PatientRequestOpinion } from '../models/patient-request-opinion.model';
@@ -9,13 +10,7 @@ import { PatientRequest } from '../models/patient-request.model';
 
 export type OpinionAreaType = 'medical' | 'social';
 
-export interface OpinionPayload {
-  name: string;
-  content: string;
-  is_approved: boolean;
-}
-
-export interface UndoPatientRequestPayload {
+export interface UndoPatientRequestData {
   to: string;
   reason: string;
 }
@@ -25,14 +20,17 @@ export interface UndoPatientRequestPayload {
 })
 export class PatientRequestOpinionService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = `${environment.apiTfdUrl}/opinions`;
+  private readonly apiUrl = `${environment.apiTfdUrl}/opinions`;
 
+  // ==========================================
+  // Consultas (GET)
+  // ==========================================
   getPatientRequests(type: OpinionAreaType): Observable<PatientRequest[]> {
-    return this.http.get<PatientRequest[]>(`${this.baseUrl}/patient-requests/${type}`);
+    return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests/${type}`);
   }
 
   getArchivePatientRequests(type: OpinionAreaType): Observable<PatientRequest[]> {
-    return this.http.get<PatientRequest[]>(`${this.baseUrl}/patient-requests/${type}/archived`);
+    return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests/${type}/archived`);
   }
 
   getHistoryPatientRequests(
@@ -40,7 +38,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<PatientRequest[]> {
     return this.http.get<PatientRequest[]>(
-      `${this.baseUrl}/reports/${reportId}/patient-requests/${patientRequestId}/history`
+      `${this.apiUrl}/reports/${reportId}/patient-requests/${patientRequestId}/history`
     );
   }
 
@@ -49,41 +47,47 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<PatientRequestOpinion[]> {
     return this.http.get<PatientRequestOpinion[]>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/opinions`
+      `${this.apiUrl}/patient-requests/${patientRequestId}/opinions`
     );
   }
 
+  // ==========================================
+  // Operações de Escrita / CRUD
+  // ==========================================
   createOpinion(
     _type: OpinionAreaType,
     patientRequestId: number,
-    payload: OpinionPayload
+    data: PatientRequestOpinion
   ): Observable<ApiResponse> {
     return this.http.post<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}`,
-      payload
+      `${this.apiUrl}/patient-requests/${patientRequestId}`,
+      data
     );
   }
 
   updateOpinion(
     _type: OpinionAreaType,
     opinionId: number,
-    payload: OpinionPayload
+    data: PatientRequestOpinion
   ): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.baseUrl}/${opinionId}`, payload);
+    return this.http.patch<ApiResponse>(`${this.apiUrl}/${opinionId}`, data);
   }
 
   deleteOpinion(_type: OpinionAreaType, opinionId: number): Observable<ApiResponse> {
-    return this.http.delete<ApiResponse>(`${this.baseUrl}/${opinionId}`);
+    return this.http.delete<ApiResponse>(`${this.apiUrl}/${opinionId}`);
   }
 
+  // ==========================================
+  // Tramitações, Ações de Estado e Movimentações
+  // ==========================================
   undoPatientRequest(
     type: OpinionAreaType,
     patientRequestId: number,
-    payload: UndoPatientRequestPayload
+    data: UndoPatientRequestData
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/undo/${type}`,
-      payload
+      `${this.apiUrl}/patient-requests/${patientRequestId}/undo/${type}`,
+      data
     );
   }
 
@@ -92,7 +96,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/finish-back/${type}`,
+      `${this.apiUrl}/patient-requests/${patientRequestId}/finish-back/${type}`,
       {}
     );
   }
@@ -102,7 +106,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/archive/${type}`,
+      `${this.apiUrl}/patient-requests/${patientRequestId}/archive/${type}`,
       {}
     );
   }
@@ -112,7 +116,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/halted/${type}`,
+      `${this.apiUrl}/patient-requests/${patientRequestId}/halted/${type}`,
       {}
     );
   }
@@ -122,7 +126,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/move-from-archive/${type}`,
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive/${type}`,
       {}
     );
   }
@@ -132,7 +136,7 @@ export class PatientRequestOpinionService {
     patientRequestId: number
   ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(
-      `${this.baseUrl}/patient-requests/${patientRequestId}/move-from-others/${type}`,
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others/${type}`,
       {}
     );
   }

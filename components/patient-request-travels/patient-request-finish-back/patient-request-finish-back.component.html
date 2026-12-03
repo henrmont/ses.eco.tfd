@@ -2,25 +2,27 @@
 
 <mat-dialog-content>
   <p>
-    <strong>{{ backToTravel }}</strong>
+    <strong>{{ backToTravel() }}</strong>
   </p>
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
-  <button 
-    mat-button 
-    type="button" 
-    [mat-dialog-close]="false" 
-    [disabled]="isSubmitting()">
+  <button
+    mat-button
+    type="button"
+    [mat-dialog-close]="false"
+    [disabled]="isSubmitting()"
+  >
     Cancelar
   </button>
 
-  <button 
-    mat-flat-button 
-    color="primary" 
-    type="button" 
-    [disabled]="isSubmitting()" 
-    (click)="onSubmit()">
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="isSubmitting()"
+    (click)="onSubmit()"
+  >
     <div class="waiting">
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>

@@ -1,11 +1,21 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { CommonModule, CurrencyPipe, PercentPipe } from '@angular/common';
-import { finalize } from 'rxjs';
-
-// Angular Material & CDK
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule, CurrencyPipe, PercentPipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize } from 'rxjs';
+
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -13,10 +23,10 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core, Models e Serviços
+// Core, Models & Services
+import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
-import { Role } from '../../../../core/models/role.model';
 import { TravelPassenger } from '../../../models/travel-passenger.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
@@ -25,6 +35,17 @@ import { TravelPassengerCreateComponent } from '../travel-passenger-create/trave
 import { TravelPassengerDeleteComponent } from '../travel-passenger-delete/travel-passenger-delete.component';
 import { TravelPassengerDetailComponent } from '../travel-passenger-detail/travel-passenger-detail.component';
 import { TravelPassengerUpdateComponent } from '../travel-passenger-update/travel-passenger-update.component';
+
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-travels-channel',
+  defaultDialogWidth: '800px',
+  defaultDialogHeight: 'auto',
+  deleteDialogWidth: '400px',
+  percentageDivisor: 100,
+} as const;
 
 export type TravelPassengersDialogData = {
   travel?: PatientRequestTravel;
@@ -43,28 +64,28 @@ export interface MappedTravelPassenger extends TravelPassenger {
   imports: [
     CommonModule,
     CurrencyPipe,
-    PercentPipe,
-    MatDialogModule,
     MatButtonModule,
-    MatTableModule,
+    MatDialogModule,
     MatIconModule,
+    MatProgressSpinnerModule,
+    MatTableModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
+    PercentPipe,
   ],
   templateUrl: './travel-passengers.component.html',
   styleUrl: './travel-passengers.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TravelPassengersComponent implements OnInit {
-  // ==========================================
-  // Instância do Broadcast Channel
-  // ==========================================
-  private readonly travelsChannel = new BroadcastChannel('tfd-travels-channel');
+export class TravelPassengersComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly travelsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<TravelPassengersDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<TravelPassengersDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly travelService = inject(PatientRequestTravelService);
@@ -81,12 +102,15 @@ export class TravelPassengersComponent implements OnInit {
     'tax',
     'discount',
     'total',
-    'actions'
+    'actions',
   ];
 
   protected readonly passengersList = signal<TravelPassenger[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly dataSource = new MatTableDataSource<MappedTravelPassenger>([]);
+
+  protected readonly travelId = computed(() => this.data?.travel?.id ?? null);
+  protected readonly roles = computed(() => this.data?.roles ?? []);
 
   // Define dinamicamente as colunas do rodapé para garantir a reatividade ao adicionar/remover itens
   protected readonly footerColumns = computed(() =>
@@ -101,12 +125,12 @@ export class TravelPassengersComponent implements OnInit {
       const discountPercent = Number(item.discount) || 0;
 
       const baseAmount = tariff + tax;
-      const discountAmount = baseAmount * (discountPercent / 100);
+      const discountAmount = baseAmount * (discountPercent / COMPONENT_CONFIG.percentageDivisor);
       const total = baseAmount - discountAmount;
 
       return {
         ...item,
-        total
+        total,
       };
     })
   );
@@ -116,7 +140,14 @@ export class TravelPassengersComponent implements OnInit {
     this.mappedPassengers().reduce((acc, item) => acc + item.total, 0)
   );
 
-  private readonly travelId = computed(() => this.data?.travel?.id ?? null);
+  // ==========================================
+  // Construtor com a lógica reativa do Effect
+  // ==========================================
+  constructor() {
+    effect(() => {
+      this.dataSource.data = this.mappedPassengers();
+    });
+  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -126,41 +157,60 @@ export class TravelPassengersComponent implements OnInit {
     this.fetchPassengers(true);
   }
 
-  // ==========================================
-  // Avaliação de Permissões
-  // ==========================================
-  protected checkPermissions(permissionName: string): boolean {
-    const roles = this.data?.roles || [];
-    return !roles.some((role) =>
-      role?.permissions?.some((p) => p?.name === permissionName)
-    );
+  ngOnDestroy(): void {
+    this.travelsChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  protected checkPermissions(permissionName: string): boolean {
+    return !this.roles().some((role) =>
+      role?.permissions?.some((p) => p?.name === permissionName)
+    );
+  }
+
   protected travelPassengerCreate(): void {
-    this.openDialog(TravelPassengerCreateComponent, { 
-      travel: this.data?.travel, currentPassengers: this.dataSource?.data
-    }, '800px');
+    this.openDialog(
+      TravelPassengerCreateComponent,
+      {
+        travel: this.data?.travel,
+        currentPassengers: this.dataSource.data,
+      },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   protected travelPassengerDetail(passenger: TravelPassenger): void {
-    this.openDialog(TravelPassengerDetailComponent, { 
-      passenger 
-    }, '800px', 'auto', false);
+    this.openDialog(
+      TravelPassengerDetailComponent,
+      { passenger },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      false
+    );
   }
 
   protected travelPassengerUpdate(passenger: TravelPassenger): void {
-    this.openDialog(TravelPassengerUpdateComponent, { 
-      passenger 
-    }, '800px');
+    this.openDialog(
+      TravelPassengerUpdateComponent,
+      { passenger },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   protected travelPassengerDelete(passenger: TravelPassenger): void {
-    this.openDialog(TravelPassengerDeleteComponent, { 
-      passenger 
-    }, '400px', 'auto', true);
+    this.openDialog(
+      TravelPassengerDeleteComponent,
+      { passenger },
+      COMPONENT_CONFIG.deleteDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   // ==========================================
@@ -178,7 +228,8 @@ export class TravelPassengersComponent implements OnInit {
       this.isLoading.set(true);
     }
 
-    this.travelService.getPassengers(currentTravelId)
+    this.travelService
+      .getPassengers(currentTravelId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -186,14 +237,12 @@ export class TravelPassengersComponent implements OnInit {
       .subscribe({
         next: (response) => {
           this.passengersList.set(response || []);
-          this.dataSource.data = this.mappedPassengers();
         },
         error: (err) => {
           this.passengersList.set([]);
-          this.dataSource.data = [];
           const fallbackError = 'Não foi possível carregar os passageiros da viagem.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -203,27 +252,24 @@ export class TravelPassengersComponent implements OnInit {
         this.fetchPassengers(false);
       }
     };
-
-    this.destroyRef.onDestroy(() => {
-      this.travelsChannel.close();
-    });
   }
 
   private openDialog<T>(
     component: ComponentType<T>,
     data: TravelPassengersDialogData,
-    width = '800px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    })
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result) => {

@@ -1,203 +1,318 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { MatTableDataSource } from '@angular/material/table';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+// src/app/tfd/components/patient-request-travels/travel-routes/travel-routes.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TravelRoutesComponent } from './travel-routes-component';
-import { TravelService } from '../../../services/travel-service';
-import { Route } from '../../../models/route';
+import {
+  TravelRoutesComponent,
+  TravelRoutesDialogData,
+} from './travel-routes.component';
+import { Role } from '../../../../core/models/role.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
+import { TravelRoute } from '../../../models/travel-route.model';
+import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+import { TravelRouteCreateComponent } from '../travel-route-create/travel-route-create.component';
+import { TravelRouteDeleteComponent } from '../travel-route-delete/travel-route-delete.component';
+import { TravelRouteDetailComponent } from '../travel-route-detail/travel-route-detail.component';
+import { TravelRouteUpdateComponent } from '../travel-route-update/travel-route-update.component';
 
-import { CreateRouteComponent } from '../create-route-component/create-route-component';
-import { UpdateRouteComponent } from '../update-route-component/update-route-component';
-import { DeleteRouteComponent } from '../delete-route-component/delete-route-component';
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+}
 
 describe('TravelRoutesComponent', () => {
   let component: TravelRoutesComponent;
   let fixture: ComponentFixture<TravelRoutesComponent>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
-  // Mocks das dependências
-  let travelServiceMock: any;
-  let dialogMock: any;
-  let dialogRefMock: any;
-
-  // Dados de entrada simulados via MAT_DIALOG_DATA
-  const mockDialogData = {
-    travel: {
-      id: 88
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let travelServiceMock: {
+    getRoutes: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
   };
 
-  // Massa de dados de rotas simuladas
-  const mockRoutesResponse: Route[] = [
+  const sampleRoutes: TravelRoute[] = [
     {
       id: 1,
-      ticket_id: 88,
-      from: 'Cuiabá',
-      to: 'Rondonópolis',
-      distance: 215.50
-    },
+      origin: 'Cuiabá',
+      destination: 'Brasília',
+      distance: 1130,
+    } as unknown as TravelRoute,
     {
       id: 2,
-      ticket_id: 88,
-      from: 'Rondonópolis',
-      to: 'Goiânia',
-      distance: 630.00
-    }
+      origin: 'Brasília',
+      destination: 'São Paulo',
+      distance: 870,
+    } as unknown as TravelRoute,
   ];
 
-  beforeEach(async () => {
-    travelServiceMock = {
-      getRoutes: vi.fn().mockReturnValue(of(mockRoutesResponse))
-    };
+  const baseDialogData: TravelRoutesDialogData = {
+    travel: {
+      id: 33,
+    } as unknown as PatientRequestTravel,
+    roles: [
+      {
+        permissions: [{ name: 'routes.create' }],
+      } as unknown as Role,
+    ],
+  };
 
-    dialogRefMock = {
-      afterClosed: vi.fn().mockReturnValue(of(true)) // Simula fechamento confirmando ação (true)
-    };
+  async function createComponent(
+    dialogData: TravelRoutesDialogData | null = baseDialogData,
+    options?: {
+      routes?: TravelRoute[];
+      dialogAfterClosedValue?: unknown;
+    }
+  ): Promise<void> {
+    if (options?.routes !== undefined) {
+      travelServiceMock.getRoutes.mockReturnValue(of(options.routes));
+    }
 
-    dialogMock = {
-      open: vi.fn().mockReturnValue(dialogRefMock)
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [TravelRoutesComponent]
-    })
-    .overrideComponent(TravelRoutesComponent, {
-      set: {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [TravelRoutesComponent],
         providers: [
-          { provide: TravelService, useValue: travelServiceMock },
-          { provide: MatDialog, useValue: dialogMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestTravelService, useValue: travelServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(TravelRoutesComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    const afterClosedValue = options?.dialogAfterClosedValue ?? undefined;
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedValue),
+    } as unknown as MatDialogRef<unknown>);
 
     fixture = TestBed.createComponent(TravelRoutesComponent);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
+    travelServiceMock = {
+      getRoutes: vi.fn(() => of(sampleRoutes)),
+    };
+
+    messageServiceMock = {
+      showMessage: vi.fn(),
+    };
+
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  describe('Inicialização e Fluxo Reativo (Signals e Computed)', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
+  it('deve criar o componente, abrir BroadcastChannel, carregar rotas e calcular distância total', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
+    expect(travelServiceMock.getRoutes).toHaveBeenCalledTimes(1);
+    expect(travelServiceMock.getRoutes).toHaveBeenCalledWith(33);
+    expect(component['isLoading']()).toBe(false);
+    expect(component['travelId']()).toBe(33);
+    expect(component['routesList']()).toEqual(sampleRoutes);
+    expect(component['dataSource'].data).toEqual(sampleRoutes);
+    expect(component['totalDistance']()).toBe(2000);
+    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+  });
+
+  it('deve tratar lista vazia e valores inválidos de distância, deixando footerColumns vazio sem rotas', async () => {
+    await createComponent(baseDialogData, { routes: [] });
+    expect(component['routesList']()).toEqual([]);
+    expect(component['totalDistance']()).toBe(0);
+    expect(component['footerColumns']()).toEqual([]);
+
+    await createComponent(baseDialogData, {
+      routes: [
+        { id: 10, distance: undefined } as unknown as TravelRoute,
+        { id: 11, distance: 'invalida' } as unknown as TravelRoute,
+        { id: 12, distance: 500 } as unknown as TravelRoute,
+      ],
     });
+    expect(component['totalDistance']()).toBe(500);
+    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+  });
 
-    it('deve carregar a lista de rotas e calcular a distância total global de forma reativa', () => {
-      fixture.detectChanges();
+  it('deve definir isLoading como false e não chamar getRoutes quando travelId estiver ausente', async () => {
+    travelServiceMock.getRoutes.mockClear();
 
-      // Verifica chamada correta do serviço usando o ID da viagem injetado
-      expect(travelServiceMock.getRoutes).toHaveBeenCalledWith(88);
+    await createComponent(null);
 
-      // Valida o sinal bruto atualizado
-      expect(component['routesList']()).toEqual(mockRoutesResponse);
+    expect(travelServiceMock.getRoutes).not.toHaveBeenCalled();
+    expect(component['isLoading']()).toBe(false);
+    expect(component['travelId']()).toBeNull();
+    expect(component['routesList']()).toEqual([]);
+  });
 
-      // Valida se o computed calculou o valor total de distância corretamente (215.50 + 630.00)
-      expect(component['totalDistance']()).toBe(845.50);
+  it('deve gerenciar isLoading durante carregamento assíncrono de rotas', async () => {
+    const pending$ = new Subject<TravelRoute[]>();
+    travelServiceMock.getRoutes.mockReturnValue(pending$.asObservable());
 
-      // Valida se o computed do dataSource montou a estrutura ideal contendo os elementos do array
-      const computedDataSource = component['dataSource']();
-      expect(computedDataSource).toBeInstanceOf(MatTableDataSource);
-      expect(computedDataSource.data.length).toBe(2);
-      expect(computedDataSource.data[0].from).toBe('Cuiabá');
+    await createComponent(baseDialogData);
+    expect(component['isLoading']()).toBe(true);
 
-      // O spinner deve ser desativado
-      expect(component['isLoading']()).toBe(false);
-    });
+    pending$.next(sampleRoutes);
+    pending$.complete();
+    fixture.detectChanges();
 
-    it('deve desativar o spinner e interromper o fluxo caso o id da viagem esteja ausente (Guarda Preventiva)', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [TravelRoutesComponent] })
-        .overrideComponent(TravelRoutesComponent, {
-          set: {
-            providers: [
-              { provide: TravelService, useValue: travelServiceMock },
-              { provide: MatDialog, useValue: dialogMock },
-              { provide: MAT_DIALOG_DATA, useValue: { travel: { id: null } } }
-            ]
-          }
-        });
+    expect(component['isLoading']()).toBe(false);
+    expect(component['routesList']()).toEqual(sampleRoutes);
+  });
 
-      const localFixture = TestBed.createComponent(TravelRoutesComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+  it('deve limpar routesList e exibir mensagem de erro ou fallback ao falhar getRoutes', async () => {
+    travelServiceMock.getRoutes.mockReturnValueOnce(
+      throwError(() => ({ error: { message: 'Falha ao carregar rotas.' } }))
+    );
 
-      expect(travelServiceMock.getRoutes).not.toHaveBeenCalled();
-      expect(localComponent['isLoading']()).toBe(false);
-    });
+    await createComponent(baseDialogData);
+    expect(component['routesList']()).toEqual([]);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha ao carregar rotas.');
 
-    it('deve desligar o loading graciosamente mesmo se a API falhar', () => {
-      travelServiceMock.getRoutes.mockReturnValue(throwError(() => new Error('Erro de API')));
-      fixture.detectChanges();
+    travelServiceMock.getRoutes.mockReturnValueOnce(
+      throwError(() => new Error('Erro de rede'))
+    );
 
-      expect(component['isLoading']()).toBe(false);
-      expect(component['routesList']()).toEqual([]);
+    await createComponent(baseDialogData);
+    expect(component['routesList']()).toEqual([]);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      'Não foi possível carregar as rotas da viagem.'
+    );
+  });
+
+  it('deve atualizar rotas ao receber "update" no BroadcastChannel e fechar canal ao destruir', () => {
+    travelServiceMock.getRoutes.mockClear();
+    travelServiceMock.getRoutes.mockReturnValue(of(sampleRoutes));
+
+    broadcastChannelMock.onmessage?.({ data: 'outro' } as MessageEvent<string>);
+    expect(travelServiceMock.getRoutes).not.toHaveBeenCalled();
+
+    broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+    expect(travelServiceMock.getRoutes).toHaveBeenCalledTimes(1);
+    expect(travelServiceMock.getRoutes).toHaveBeenCalledWith(33);
+
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('checkPermissions', () => {
+    it('deve retornar false quando a permissão existir e true quando não existir ou roles estiver vazio', async () => {
+      expect(component['checkPermissions']('routes.create')).toBe(false);
+      expect(component['checkPermissions']('routes.delete')).toBe(true);
+
+      await createComponent({
+        travel: { id: 33 } as unknown as PatientRequestTravel,
+      });
+      expect(component['checkPermissions']('routes.create')).toBe(true);
     });
   });
 
-  describe('Abertura de Modais de Ação', () => {
-    const targetRoute = { id: 1, ticket_id: 88, from: 'Cuiabá', to: 'Rondonópolis', distance: 215.50 } as Route;
-
-    beforeEach(() => {
-      fixture.detectChanges(); // Inicializa o estado base dos testes
-    });
-
-    it('deve abrir a modal CreateRouteComponent e atualizar a grid se confirmada', () => {
-      travelServiceMock.getRoutes.mockClear();
-
-      component['createRoute']();
-
-      expect(dialogMock.open).toHaveBeenCalledWith(CreateRouteComponent, {
-        width: '400px',
-        disableClose: true,
-        autoFocus: false,
-        data: { travel: mockDialogData.travel }
+  describe('Abertura de dialogs de rotas', () => {
+    it('deve abrir TravelRouteCreateComponent e atualizar/notificar canal quando retornar truthy', async () => {
+      await createComponent(baseDialogData, {
+        routes: sampleRoutes,
+        dialogAfterClosedValue: true,
       });
-
-      expect(travelServiceMock.getRoutes).toHaveBeenCalledWith(88);
-    });
-
-    it('deve abrir a modal UpdateRouteComponent passando o registro alvo e atualizar a grid', () => {
       travelServiceMock.getRoutes.mockClear();
 
-      component['updateRoute'](targetRoute);
+      component['travelRouteCreate']();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(UpdateRouteComponent, {
-        width: '400px',
-        disableClose: true,
-        autoFocus: false,
-        data: { route: targetRoute }
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        TravelRouteCreateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: { travel: baseDialogData.travel },
+        })
+      );
+      expect(travelServiceMock.getRoutes).toHaveBeenCalledWith(33);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+    });
+
+    it('não deve atualizar ou notificar canal quando dialog fechar sem resultado truthy', async () => {
+      await createComponent(baseDialogData, {
+        routes: sampleRoutes,
+        dialogAfterClosedValue: false,
       });
-
-      expect(travelServiceMock.getRoutes).toHaveBeenCalled();
-    });
-
-    it('deve abrir a modal DeleteRouteComponent para exclusão e atualizar a grid', () => {
       travelServiceMock.getRoutes.mockClear();
 
-      component['deleteRoute'](targetRoute);
+      component['travelRouteUpdate'](sampleRoutes[0]);
 
-      expect(dialogMock.open).toHaveBeenCalledWith(DeleteRouteComponent, {
-        width: '400px',
-        disableClose: true,
-        autoFocus: false,
-        data: { route: targetRoute }
-      });
-
-      expect(travelServiceMock.getRoutes).toHaveBeenCalled();
-    });
-
-    it('não deve recarregar os dados se as modais forem fechadas sem ação confirmada', () => {
-      dialogRefMock.afterClosed.mockReturnValue(of(false));
-      travelServiceMock.getRoutes.mockClear();
-
-      component['updateRoute'](targetRoute);
-
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        TravelRouteUpdateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { route: sampleRoutes[0] },
+        })
+      );
       expect(travelServiceMock.getRoutes).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('deve abrir dialogs de detalhe, atualização e remoção com larguras e requiresRefresh adequados', async () => {
+      await createComponent(baseDialogData, {
+        routes: sampleRoutes,
+        dialogAfterClosedValue: true,
+      });
+      travelServiceMock.getRoutes.mockClear();
+
+      component['travelRouteDetail'](sampleRoutes[0]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelRouteDetailComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { route: sampleRoutes[0] },
+        })
+      );
+      expect(travelServiceMock.getRoutes).not.toHaveBeenCalled();
+
+      component['travelRouteUpdate'](sampleRoutes[0]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelRouteUpdateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { route: sampleRoutes[0] },
+        })
+      );
+      expect(travelServiceMock.getRoutes).toHaveBeenCalledTimes(1);
+
+      component['travelRouteDelete'](sampleRoutes[1]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelRouteDeleteComponent,
+        expect.objectContaining({
+          width: '400px',
+          height: 'auto',
+          data: { route: sampleRoutes[1] },
+        })
+      );
+      expect(travelServiceMock.getRoutes).toHaveBeenCalledTimes(2);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
     });
   });
 });

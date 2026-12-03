@@ -20,7 +20,7 @@ export interface PatientRequestTravel {
     company?: TravelCompany | null,
     patient_request?: PatientRequest,
     passengers?: TravelPassenger[],
-    travel_routes?: TravelRoute[],
+    routes?: TravelRoute[],
     total_tariffs?: number,
     total_taxes?: number,
     total?: number,

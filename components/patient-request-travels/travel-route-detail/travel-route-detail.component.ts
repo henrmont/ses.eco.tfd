@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
-// Material Modules
-import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 
 // Enums & Models
@@ -21,25 +21,31 @@ export type TravelRouteDetailDialogData = {
   imports: [
     DatePipe,
     DecimalPipe,
-    MatDialogModule,
     MatButtonModule,
     MatCardModule,
-    MatIconModule
+    MatDialogModule,
+    MatIconModule,
   ],
   templateUrl: './travel-route-detail.component.html',
   styleUrl: './travel-route-detail.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TravelRouteDetailComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<TravelRouteDetailDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<TravelRouteDetailDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
-  // Helpers e Métodos de Exibição
+  // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly route = computed<TravelRoute | null>(() => this.data?.route ?? null);
 
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
   /**
    * Converte a chave do Enum vinda do banco (ex: "LATAM") no valor de exibição (ex: "LATAM Airlines").
    */

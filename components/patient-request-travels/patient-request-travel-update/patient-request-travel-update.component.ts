@@ -1,20 +1,29 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnDestroy,
   OnInit,
   effect,
   inject,
-  signal
+  signal,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
 import { finalize } from 'rxjs';
+import moment, { Moment } from 'moment';
 
 // Angular Material
-import { MAT_DATE_LOCALE, MatNativeDateModule } from '@angular/material/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MAT_DATE_LOCALE, MatNativeDateModule } from '@angular/material/core';
 import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -22,22 +31,28 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectChange, MatSelectModule } from '@angular/material/select';
 
-// Importação segura do Moment
-import * as _moment from 'moment';
-const moment = (_moment as any).default || _moment;
-
-// Services, Enums, Models & Validators
+// Core, Services, Enums & Validators
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { TravelCompany } from '../../../enums/travel-company';
 import { TravelTransportation } from '../../../enums/travel-transportation';
 import { TravelType } from '../../../enums/travel-type';
+import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
 
 // ============================================================================
-// Tipos e Interfaces
+// CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-travels-channel',
+  dateFormat: 'YYYY-MM-DD',
+} as const;
+
+export interface PatientRequestTravelUpdateDialogData {
+  travel?: PatientRequestTravel;
+  consultation_date?: string | Date | null;
+}
 
 interface ErrorMessage {
   type: string;
@@ -58,20 +73,25 @@ interface ErrorMessage {
     MatInputModule,
     MatNativeDateModule,
     MatProgressSpinnerModule,
-    MatSelectModule
+    MatSelectModule,
   ],
   templateUrl: './patient-request-travel-update.component.html',
   styleUrl: './patient-request-travel-update.component.scss',
   providers: [
-    { provide: MAT_DATE_LOCALE, useValue: 'pt-BR' }
+    { provide: MAT_DATE_LOCALE, useValue: 'pt-BR' },
   ],
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestTravelUpdateComponent implements OnInit {
+export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly travelsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestTravelUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<PatientRequestTravelUpdateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly travelService = inject(PatientRequestTravelService);
@@ -80,7 +100,7 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
 
   // Data de referência vinda da requisição ou viagem
   private readonly consultationDate =
-    this.data?.travel?.patient_request?.consultation_date || this.data?.consultation_date;
+    this.data?.travel?.patient_request?.consultation_date ?? this.data?.consultation_date ?? null;
 
   // ==========================================
   // Propriedades e Estado Reativo
@@ -99,7 +119,7 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     transportation: [
-      { type: 'required', message: 'O meio de transporte é obrigatório.' }
+      { type: 'required', message: 'O meio de transporte é obrigatório.' },
     ],
     type: [],
     company: [],
@@ -108,13 +128,13 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
     departure_date: [
       { type: 'required', message: 'A data de partida é obrigatória.' },
       { type: 'invalidDate', message: 'Data de partida inválida.' },
-      { type: 'dateBefore', message: 'A data de partida é posterior à data da consulta.' }
+      { type: 'dateBefore', message: 'A data de partida é posterior à data da consulta.' },
     ],
     return_date: [
       { type: 'required', message: 'A data de retorno é obrigatória.' },
       { type: 'invalidDate', message: 'Data de retorno inválida.' },
-      { type: 'dateAfter', message: 'A data de retorno é anterior à data da consulta.' }
-    ]
+      { type: 'dateAfter', message: 'A data de retorno é anterior à data da consulta.' },
+    ],
   };
 
   // ==========================================
@@ -126,24 +146,23 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
       const disableDep = this.disableDepartureDate();
       const disableRet = this.disableReturnDate();
 
-      if (!this.updateTravelForm) return;
+      if (!this.updateTravelForm) {
+        return;
+      }
 
       if (submitting) {
         this.updateTravelForm.disable({ emitEvent: false });
         return;
       }
 
-      // Reabilita os campos gerais do formulário
       this.updateTravelForm.enable({ emitEvent: false });
 
-      // Atualiza estado reativo do controle de Data de Ida
       this.applyDateControlState(
         'departure_date',
         disableDep,
         [CustomValidators.dateValidator(), CustomValidators.dateBeforeValidator(this.consultationDate)]
       );
 
-      // Atualiza estado reativo do controle de Data de Volta
       this.applyDateControlState(
         'return_date',
         disableRet,
@@ -158,10 +177,13 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
 
-    // Sincroniza os estados de datas com base no valor vindo da API
     if (this.data?.travel?.type) {
       this.setType(this.data.travel.type);
     }
+  }
+
+  ngOnDestroy(): void {
+    this.travelsChannel.close();
   }
 
   // ==========================================
@@ -171,7 +193,7 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
     this.setType(event.value);
   }
 
-  protected setDepartureDate(event: MatDatepickerInputEvent<unknown>): void {
+  protected setDepartureDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
     if (event.value) {
       const parsedDate = moment(event.value);
       if (parsedDate.isValid()) {
@@ -182,7 +204,7 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
     }
   }
 
-  protected setReturnDate(event: MatDatepickerInputEvent<unknown>): void {
+  protected setReturnDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
     if (event.value) {
       const parsedDate = moment(event.value);
       if (parsedDate.isValid()) {
@@ -194,10 +216,8 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {
-    const charCode = event.key;
-    const allowedCharacters = /^[0-9\/]$/;
-
-    if (!allowedCharacters.test(charCode)) {
+    const allowedCharacters = /^[0-9/]$/;
+    if (!allowedCharacters.test(event.key)) {
       event.preventDefault();
       return false;
     }
@@ -222,15 +242,18 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
     const rawValue = this.updateTravelForm.getRawValue();
     const payload = {
       ...rawValue,
-      departure_date: rawValue.departure_date && moment.isMoment(rawValue.departure_date)
-        ? rawValue.departure_date.format('YYYY-MM-DD')
-        : rawValue.departure_date,
-      return_date: rawValue.return_date && moment.isMoment(rawValue.return_date)
-        ? rawValue.return_date.format('YYYY-MM-DD')
-        : rawValue.return_date
+      departure_date:
+        rawValue.departure_date && moment.isMoment(rawValue.departure_date)
+          ? rawValue.departure_date.format(COMPONENT_CONFIG.dateFormat)
+          : rawValue.departure_date,
+      return_date:
+        rawValue.return_date && moment.isMoment(rawValue.return_date)
+          ? rawValue.return_date.format(COMPONENT_CONFIG.dateFormat)
+          : rawValue.return_date,
     };
 
-    this.travelService.updateTravel(travelId, payload)
+    this.travelService
+      .updateTravel(travelId, payload)
       .pipe(
         finalize(() => {
           this.isSubmitting.set(false);
@@ -240,12 +263,13 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(response?.message || 'Viagem atualizada com sucesso!');
+          this.travelsChannel.postMessage('update');
           this.dialogRef.close(true);
         },
         error: (err) => {
           const fallbackError = 'Erro ao processar a atualização da viagem.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -259,28 +283,28 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
     const returnDate = travel?.return_date ? moment(travel.return_date) : null;
 
     this.updateTravelForm = this.fb.group({
-      transportation: [travel?.transportation || null, [Validators.required]],
-      type: [travel?.type || null],
-      company: [travel?.company || null],
-      origin: [travel?.origin || null],
-      destination: [travel?.destination || null],
+      transportation: [travel?.transportation ?? null, [Validators.required]],
+      type: [travel?.type ?? null],
+      company: [travel?.company ?? null],
+      origin: [travel?.origin ?? null],
+      destination: [travel?.destination ?? null],
       departure_date: [
         { value: departureDate, disabled: true },
         [
           CustomValidators.dateValidator(),
-          CustomValidators.dateBeforeValidator(this.consultationDate)
-        ]
+          CustomValidators.dateBeforeValidator(this.consultationDate),
+        ],
       ],
       return_date: [
         { value: returnDate, disabled: true },
         [
           CustomValidators.dateValidator(),
-          CustomValidators.dateAfterValidator(this.consultationDate)
-        ]
+          CustomValidators.dateAfterValidator(this.consultationDate),
+        ],
       ],
-      description: [travel?.description || null],
-      os: [travel?.os || null],
-      locator: [travel?.locator || null]
+      description: [travel?.description ?? null],
+      os: [travel?.os ?? null],
+      locator: [travel?.locator ?? null],
     });
   }
 
@@ -303,10 +327,12 @@ export class PatientRequestTravelUpdateComponent implements OnInit {
   private applyDateControlState(
     controlName: string,
     disabled: boolean,
-    baseValidators: any[]
+    baseValidators: ValidatorFn[]
   ): void {
     const control = this.updateTravelForm.get(controlName);
-    if (!control) return;
+    if (!control) {
+      return;
+    }
 
     if (disabled) {
       control.disable({ emitEvent: false });

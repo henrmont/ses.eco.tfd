@@ -1,11 +1,20 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { CommonModule, DatePipe } from '@angular/common';
-import { finalize } from 'rxjs';
-
-// Angular Material & CDK
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule, DatePipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize } from 'rxjs';
+
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -13,22 +22,36 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core, Enums, Models e Serviços
+// Core, Enums, Models & Services
+import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { TravelCompany } from '../../../enums/travel-company';
-import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
+import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
-import { Role } from '../../../../core/models/role.model';
 
 // Dialog Components
 import { PatientRequestTravelCreateComponent } from '../patient-request-travel-create/patient-request-travel-create.component';
 import { PatientRequestTravelDeleteComponent } from '../patient-request-travel-delete/patient-request-travel-delete.component';
 import { PatientRequestTravelDetailComponent } from '../patient-request-travel-detail/patient-request-travel-detail.component';
+import { PatientRequestTravelRequirementComponent } from '../patient-request-travel-requirement/patient-request-travel-requirement.component';
 import { PatientRequestTravelUpdateComponent } from '../patient-request-travel-update/patient-request-travel-update.component';
 import { TravelPassengersComponent } from '../travel-passengers/travel-passengers.component';
 import { TravelRoutesComponent } from '../travel-routes/travel-routes.component';
-import { PatientRequestTravelRequirementComponent } from '../patient-request-travel-requirement/patient-request-travel-requirement.component';
+
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-travels-channel',
+  defaultDialogWidth: '800px',
+  defaultDialogHeight: 'auto',
+  detailDialogWidth: '1000px',
+  deleteDialogWidth: '400px',
+  passengersDialogWidth: '1200px',
+  routesDialogWidth: '1000px',
+  requirementDialogWidth: '500px',
+} as const;
 
 export type PatientRequestTravelDialogData = {
   travel?: PatientRequestTravel;
@@ -42,27 +65,27 @@ export type PatientRequestTravelDialogData = {
   imports: [
     CommonModule,
     DatePipe,
-    MatDialogModule,
     MatButtonModule,
-    MatTableModule,
+    MatDialogModule,
     MatIconModule,
+    MatProgressSpinnerModule,
+    MatTableModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
   ],
   templateUrl: './patient-request-travels.component.html',
   styleUrl: './patient-request-travels.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestTravelsComponent implements OnInit {
-  // ==========================================
-  // Instância do Broadcast Channel
-  // ==========================================
-  private readonly travelsChannel = new BroadcastChannel('tfd-travels-channel');
+export class PatientRequestTravelsComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly travelsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestTravelDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestTravelDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly travelService = inject(PatientRequestTravelService);
@@ -80,12 +103,14 @@ export class PatientRequestTravelsComponent implements OnInit {
     'departure_date',
     'return_date',
     'status',
-    'actions'
+    'actions',
   ];
   protected readonly dataSource = new MatTableDataSource<PatientRequestTravel>([]);
   protected readonly isLoading = signal<boolean>(true);
 
-  private readonly patientRequestId = computed(() => this.data?.patient_request?.id ?? null);
+  protected readonly patientRequest = computed(() => this.data?.patient_request ?? null);
+  protected readonly patientRequestId = computed(() => this.patientRequest()?.id ?? null);
+  protected readonly roles = computed(() => this.data?.roles ?? []);
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -95,68 +120,97 @@ export class PatientRequestTravelsComponent implements OnInit {
     this.fetchTravels(true);
   }
 
-  // ==========================================
-  // Avaliação de Permissões
-  // ==========================================
-  protected checkPermissions(permissionName: string): boolean {
-    const roles = this.data?.roles || [];
-    return !roles.some((role) =>
-      role?.permissions?.some((p) => p?.name === permissionName)
-    );
-  }
-
-  // ==========================================
-  // Helpers de Exibição
-  // ==========================================
-  /**
-   * Converte a Key do Enum vinda do banco (ex: "LATAM") no seu Value de exibição (ex: "LATAM Airlines").
-   */
-  protected getAirlineCompanyLabel(key?: string): string {
-    if (!key) return 'Não informada';
-    return TravelCompany[key as keyof typeof TravelCompany] || key;
+  ngOnDestroy(): void {
+    this.travelsChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  protected checkPermissions(permissionName: string): boolean {
+    return !this.roles().some((role) =>
+      role?.permissions?.some((p) => p?.name === permissionName)
+    );
+  }
+
+  /**
+   * Converte a Key do Enum vinda do banco (ex: "LATAM") no Value de exibição (ex: "LATAM Airlines").
+   */
+  protected getAirlineCompanyLabel(key?: string | null): string {
+    if (!key) {
+      return 'Não informada';
+    }
+    return TravelCompany[key as keyof typeof TravelCompany] || key;
+  }
+
   protected patientRequestTravelCreate(): void {
-    this.openDialog(PatientRequestTravelCreateComponent, { 
-      patient_request: this.data?.patient_request 
-    }, '800px');
+    this.openDialog(
+      PatientRequestTravelCreateComponent,
+      { patient_request: this.patientRequest() ?? undefined },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   protected patientRequestTravelDetail(travel: PatientRequestTravel): void {
-    this.openDialog(PatientRequestTravelDetailComponent, { 
-      travel 
-    }, '1000px', 'auto', false);
+    this.openDialog(
+      PatientRequestTravelDetailComponent,
+      { travel },
+      COMPONENT_CONFIG.detailDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      false
+    );
   }
 
   protected patientRequestTravelUpdate(travel: PatientRequestTravel): void {
-    this.openDialog(PatientRequestTravelUpdateComponent, { 
-      travel 
-    }, '800px');
+    this.openDialog(
+      PatientRequestTravelUpdateComponent,
+      { travel },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   protected patientRequestTravelDelete(travel: PatientRequestTravel): void {
-    this.openDialog(PatientRequestTravelDeleteComponent, { 
-      travel 
-    }, '400px', 'auto', true);
+    this.openDialog(
+      PatientRequestTravelDeleteComponent,
+      { travel },
+      COMPONENT_CONFIG.deleteDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   protected travelPassengers(travel: PatientRequestTravel): void {
-    this.openDialog(TravelPassengersComponent, { 
-      travel 
-    }, '1200px', 'auto', false);
+    this.openDialog(
+      TravelPassengersComponent,
+      { travel },
+      COMPONENT_CONFIG.passengersDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      false
+    );
   }
 
   protected travelRoutes(travel: PatientRequestTravel): void {
-    this.openDialog(TravelRoutesComponent, { 
-      travel 
-    }, '1000px', 'auto', false);
+    this.openDialog(
+      TravelRoutesComponent,
+      { travel },
+      COMPONENT_CONFIG.routesDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      false
+    );
   }
 
   protected patientRequestTravelRequirement(travel: PatientRequestTravel): void {
-    this.openDialog(PatientRequestTravelRequirementComponent, { travel }, '500px', 'auto', true);
+    this.openDialog(
+      PatientRequestTravelRequirementComponent,
+      { travel },
+      COMPONENT_CONFIG.requirementDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
+    );
   }
 
   // ==========================================
@@ -174,7 +228,8 @@ export class PatientRequestTravelsComponent implements OnInit {
       this.isLoading.set(true);
     }
 
-    this.travelService.getTravels(requestId)
+    this.travelService
+      .getTravels(requestId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -187,7 +242,7 @@ export class PatientRequestTravelsComponent implements OnInit {
           this.dataSource.data = [];
           const fallbackError = 'Não foi possível carregar as passagens da solicitação.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -197,27 +252,24 @@ export class PatientRequestTravelsComponent implements OnInit {
         this.fetchTravels(false);
       }
     };
-
-    this.destroyRef.onDestroy(() => {
-      this.travelsChannel.close();
-    });
   }
 
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientRequestTravelDialogData,
-    width = '800px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    })
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result) => {

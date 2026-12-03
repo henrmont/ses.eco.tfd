@@ -8,9 +8,8 @@ import { ApiResponse } from '../../core/models/api-response.model';
 import { PatientRequestOpinion } from '../models/patient-request-opinion.model';
 import { PatientRequest } from '../models/patient-request.model';
 import {
-  OpinionPayload,
   PatientRequestOpinionService,
-  UndoPatientRequestPayload,
+  UndoPatientRequestData,
 } from './patient-request-opinion.service';
 
 describe('PatientRequestOpinionService', () => {
@@ -89,38 +88,38 @@ describe('PatientRequestOpinionService', () => {
   });
 
   it('deve criar parecer (createOpinion)', () => {
-    const payload: OpinionPayload = {
+    const data: PatientRequestOpinion = {
       name: 'Parecer Inicial',
       content: 'Conteúdo do parecer',
       is_approved: true,
     };
     const mockResponse: ApiResponse = { message: 'Criado com sucesso' };
 
-    service.createOpinion('social', 15, payload).subscribe((res) => {
+    service.createOpinion('social', 15, data).subscribe((res) => {
       expect(res).toEqual(mockResponse);
     });
 
     const req = httpTesting.expectOne(`${baseUrl}/patient-requests/15`);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual(payload);
+    expect(req.request.body).toEqual(data);
     req.flush(mockResponse);
   });
 
   it('deve atualizar parecer (updateOpinion)', () => {
-    const payload: OpinionPayload = {
+    const data: PatientRequestOpinion = {
       name: 'Parecer Atualizado',
       content: 'Novo conteúdo',
       is_approved: false,
     };
     const mockResponse: ApiResponse = { message: 'Atualizado com sucesso' };
 
-    service.updateOpinion('medical', 77, payload).subscribe((res) => {
+    service.updateOpinion('medical', 77, data).subscribe((res) => {
       expect(res).toEqual(mockResponse);
     });
 
     const req = httpTesting.expectOne(`${baseUrl}/77`);
     expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual(payload);
+    expect(req.request.body).toEqual(data);
     req.flush(mockResponse);
   });
 
@@ -136,20 +135,20 @@ describe('PatientRequestOpinionService', () => {
     req.flush(mockResponse);
   });
 
-  it('deve desfazer solicitação com payload (undoPatientRequest)', () => {
-    const payload: UndoPatientRequestPayload = {
+  it('deve desfazer solicitação com data (undoPatientRequest)', () => {
+    const data: UndoPatientRequestData = {
       to: 'previous_step',
       reason: 'Ajuste necessário',
     };
     const mockResponse: ApiResponse = { message: 'Desfeito com sucesso' };
 
-    service.undoPatientRequest('medical', 12, payload).subscribe((res) => {
+    service.undoPatientRequest('medical', 12, data).subscribe((res) => {
       expect(res).toEqual(mockResponse);
     });
 
     const req = httpTesting.expectOne(`${baseUrl}/patient-requests/12/undo/medical`);
     expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual(payload);
+    expect(req.request.body).toEqual(data);
     req.flush(mockResponse);
   });
 

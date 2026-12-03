@@ -1,20 +1,24 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { AbstractControl, AsyncValidatorFn, ValidationErrors } from '@angular/forms';
-import { Observable, catchError, map, of } from 'rxjs';
-import * as moment from 'moment';
+import { Observable } from 'rxjs';
 
 // Environments & Models
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api-response.model';
+import { PatientRequestTravel } from '../models/patient-request-travel.model';
 import { PatientRequest } from '../models/patient-request.model';
+import { TravelPassenger } from '../models/travel-passenger.model';
+import { TravelRoute } from '../models/travel-route.model';
 
-// Interfaces de apoio específicas do serviço
 export interface UnifiedPassengerOption {
   id: number;
   name: string;
   isPatient: boolean;
   typeLabel: string;
+}
+
+interface MomentLike {
+  format(pattern: string): string;
 }
 
 @Injectable({
@@ -25,9 +29,8 @@ export class PatientRequestTravelService {
   private readonly apiUrl = `${environment.apiTfdUrl}/travels`;
 
   // ==========================================
-  // 1. CONSULTAS E LISTAGENS PRINCIPAIS
+  // Consultas (GET)
   // ==========================================
-
   getPatientRequests(): Observable<PatientRequest[]> {
     return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests`);
   }
@@ -40,19 +43,26 @@ export class PatientRequestTravelService {
     return this.http.get<any>(`${this.apiUrl}/patient-cares/${patientCareId}/escorts`);
   }
 
-  // ==========================================
-  // 2. OPERAÇÕES DE VIAGENS (PATIENT-REQUEST-TRAVELS)
-  // ==========================================
-
-  getTravels(patientRequestId: number): Observable<any[]> {
-    return this.http.get<any[]>(`${this.apiUrl}/patient-requests/${patientRequestId}`);
+  getTravels(patientRequestId: number): Observable<PatientRequestTravel[]> {
+    return this.http.get<PatientRequestTravel[]>(`${this.apiUrl}/patient-requests/${patientRequestId}`);
   }
 
-  createTravel(patientRequestId: number, data: any): Observable<ApiResponse> {
+  getPassengers(travelId: number): Observable<TravelPassenger[]> {
+    return this.http.get<TravelPassenger[]>(`${this.apiUrl}/${travelId}/passengers`);
+  }
+
+  getRoutes(travelId: number): Observable<TravelRoute[]> {
+    return this.http.get<TravelRoute[]>(`${this.apiUrl}/${travelId}/routes`);
+  }
+
+  // ==========================================
+  // Operações de Escrita / CRUD
+  // ==========================================
+  createTravel(patientRequestId: number, data: PatientRequestTravel): Observable<ApiResponse> {
     return this.http.post<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}`, data);
   }
 
-  updateTravel(travelId: number, data: any): Observable<ApiResponse> {
+  updateTravel(travelId: number, data: PatientRequestTravel): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(`${this.apiUrl}/${travelId}`, data);
   }
 
@@ -60,23 +70,18 @@ export class PatientRequestTravelService {
     return this.http.delete<ApiResponse>(`${this.apiUrl}/${travelId}`);
   }
 
-  importTravels(data: any): Observable<ApiResponse> {
+  importTravels(data: Record<string, unknown>): Observable<ApiResponse> {
     return this.http.post<ApiResponse>(`${this.apiUrl}/import`, data);
   }
 
-  // ==========================================
-  // 3. OPERAÇÕES DE PASSAGEIROS (TRAVELS-PASSENGERS)
-  // ==========================================
-
-  getPassengers(travelId: number): Observable<any[]> {
-    return this.http.get<any[]>(`${this.apiUrl}/${travelId}/passengers`);
-  }
-
-  createPassenger(travelId: number, data: any): Observable<ApiResponse> {
+  createPassenger(
+    travelId: number,
+    data: TravelPassenger
+  ): Observable<ApiResponse> {
     return this.http.post<ApiResponse>(`${this.apiUrl}/${travelId}/passengers`, data);
   }
 
-  updatePassenger(passengerId: number, data: any): Observable<ApiResponse> {
+  updatePassenger(passengerId: number, data: TravelPassenger): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(`${this.apiUrl}/passengers/${passengerId}`, data);
   }
 
@@ -84,20 +89,18 @@ export class PatientRequestTravelService {
     return this.http.delete<ApiResponse>(`${this.apiUrl}/passengers/${passengerId}`);
   }
 
-  // ==========================================
-  // 4. OPERAÇÕES DE ROTAS (TRAVELS-ROUTES)
-  // ==========================================
-
-  getRoutes(travelId: number): Observable<any[]> {
-    return this.http.get<any[]>(`${this.apiUrl}/${travelId}/routes`);
+  createRoute(travelId: number, data: TravelRoute): Observable<ApiResponse> {
+    return this.http.post<ApiResponse>(
+      `${this.apiUrl}/${travelId}/routes`,
+      this.mountFormData(data)
+    );
   }
 
-  createRoute(travelId: number, data: any): Observable<ApiResponse> {
-    return this.http.post<ApiResponse>(`${this.apiUrl}/${travelId}/routes`, this.mountFormData(data));
-  }
-
-  updateRoute(routeId: number, data: any): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/routes/${routeId}`, this.mountFormData(data));
+  updateRoute(routeId: number, data: TravelRoute): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/routes/${routeId}`,
+      this.mountFormData(data)
+    );
   }
 
   deleteRoute(routeId: number): Observable<ApiResponse> {
@@ -105,59 +108,89 @@ export class PatientRequestTravelService {
   }
 
   // ==========================================
-  // 5. TRAMITAÇÕES, PROCESSAMENTOS E ACOMPANHANTES
+  // Tramitações, Ações de Estado e Movimentações
   // ==========================================
-
-  patientRequestEscorts(patientRequestId: number, data: any): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/escorts`, data);
-  }
-
-  undoPatientRequest(patientRequestId: number, data: Record<string, unknown>): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/undo`, data);
+  undoPatientRequest(
+    patientRequestId: number,
+    data: Record<string, unknown>
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/undo`,
+      data
+    );
   }
 
   finishBackPatientRequest(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/finish-back`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/finish-back`,
+      {}
+    );
   }
 
-  // ==========================================
-  // 6. AÇÕES DE ESTADO, MOVIMENTAÇÕES E ARQUIVAMENTO
-  // ==========================================
-
   archivePatientRequest(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/archive`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/archive`,
+      {}
+    );
   }
 
   haltedPatientRequest(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/halted`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/halted`,
+      {}
+    );
   }
 
   movePatientRequestFromArchive(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive`,
+      {}
+    );
   }
 
   movePatientRequestFromOthers(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others`,
+      {}
+    );
   }
 
   // ==========================================
-  // 7. VALIDADORES ASSÍNCRONOS & AUXILIARES
+  // Métodos Auxiliares Privados
   // ==========================================
-  private mountFormData(data: any): FormData {
+  private mountFormData(data: object, method?: 'PUT' | 'PATCH'): FormData {
     const formData = new FormData();
 
-    if (!data) return formData;
+    if (method) {
+      formData.append('_method', method);
+    }
 
-    for (const [key, value] of Object.entries(data)) {
+    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+      if (value === null || value === undefined) {
+        continue;
+      }
+
       if (value instanceof File || value instanceof Blob) {
-        formData.append(key, value, 'file');
-      } else if (moment.isMoment(value)) {
+        formData.append(key, value);
+      } else if (this.isMomentLike(value)) {
         formData.append(key, value.format('YYYY-MM-DD'));
-      } else if (value !== null && value !== undefined) {
+      } else if (value instanceof Date) {
+        formData.append(key, value.toISOString().split('T')[0]);
+      } else if (typeof value === 'boolean') {
+        formData.append(key, value ? '1' : '0');
+      } else {
         formData.append(key, String(value));
       }
     }
 
     return formData;
+  }
+
+  private isMomentLike(value: unknown): value is MomentLike {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      typeof (value as MomentLike).format === 'function'
+    );
   }
 }

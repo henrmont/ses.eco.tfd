@@ -1,203 +1,331 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { MatTableDataSource } from '@angular/material/table';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+// src/app/tfd/components/patient-request-travels/travel-passengers/travel-passengers.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TravelPassengersComponent } from './travel-passengers-component';
-import { TravelService } from '../../../services/travel-service';
-import { Passenger } from '../../../models/passenger';
+import {
+  TravelPassengersComponent,
+  TravelPassengersDialogData,
+} from './travel-passengers.component';
+import { Role } from '../../../../core/models/role.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
+import { TravelPassenger } from '../../../models/travel-passenger.model';
+import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+import { TravelPassengerCreateComponent } from '../travel-passenger-create/travel-passenger-create.component';
+import { TravelPassengerDeleteComponent } from '../travel-passenger-delete/travel-passenger-delete.component';
+import { TravelPassengerDetailComponent } from '../travel-passenger-detail/travel-passenger-detail.component';
+import { TravelPassengerUpdateComponent } from '../travel-passenger-update/travel-passenger-update.component';
 
-import { CreatePassengerComponent } from '../create-passenger-component/create-passenger-component';
-import { UpdatePassengerComponent } from '../update-passenger-component/update-passenger-component';
-import { DeletePassengerComponent } from '../delete-passenger-component/delete-passenger-component';
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+}
 
 describe('TravelPassengersComponent', () => {
   let component: TravelPassengersComponent;
   let fixture: ComponentFixture<TravelPassengersComponent>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
-  // Mocks das dependências
-  let travelServiceMock: any;
-  let dialogMock: any;
-  let dialogRefMock: any;
-
-  // Dados de entrada simulados via MAT_DIALOG_DATA
-  const mockDialogData = {
-    travel: {
-      id: 88
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let travelServiceMock: {
+    getPassengers: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
   };
 
-  // Massa de dados de passageiros simulados (Misturando Paciente e Acompanhante)
-  const mockPassengersResponse: any[] = [
+  const samplePassengers: TravelPassenger[] = [
     {
-      id: 10,
-      is_patient: true,
-      tariff: 150.00,
-      tax: 15.50,
-      patient: { name: 'Adailton Silva' }
-    },
+      id: 1,
+      tariff: 200,
+      tax: 50,
+      discount: 10, // (200 + 50) * 0.9 = 225
+    } as unknown as TravelPassenger,
     {
-      id: 11,
-      is_patient: false,
-      tariff: 200.00,
-      tax: 0.00,
-      escort: { name: 'Benedita Silva' }
-    }
+      id: 2,
+      tariff: 100,
+      tax: 0,
+      discount: 0, // 100
+    } as unknown as TravelPassenger,
   ];
 
-  beforeEach(async () => {
-    travelServiceMock = {
-      getPassengers: vi.fn().mockReturnValue(of(mockPassengersResponse))
-    };
+  const baseDialogData: TravelPassengersDialogData = {
+    travel: {
+      id: 33,
+    } as unknown as PatientRequestTravel,
+    roles: [
+      {
+        permissions: [{ name: 'passengers.create' }],
+      } as unknown as Role,
+    ],
+  };
 
-    dialogRefMock = {
-      afterClosed: vi.fn().mockReturnValue(of(true)) // Simula fechamento confirmando ação (true)
-    };
+  async function createComponent(
+    dialogData: TravelPassengersDialogData | null = baseDialogData,
+    options?: {
+      passengers?: TravelPassenger[];
+      dialogAfterClosedValue?: unknown;
+    }
+  ): Promise<void> {
+    if (options?.passengers !== undefined) {
+      travelServiceMock.getPassengers.mockReturnValue(of(options.passengers));
+    }
 
-    dialogMock = {
-      open: vi.fn().mockReturnValue(dialogRefMock)
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [TravelPassengersComponent]
-    })
-    .overrideComponent(TravelPassengersComponent, {
-      set: {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [TravelPassengersComponent],
         providers: [
-          { provide: TravelService, useValue: travelServiceMock },
-          { provide: MatDialog, useValue: dialogMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestTravelService, useValue: travelServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(TravelPassengersComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    const afterClosedValue = options?.dialogAfterClosedValue ?? undefined;
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedValue),
+    } as unknown as MatDialogRef<unknown>);
 
     fixture = TestBed.createComponent(TravelPassengersComponent);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
+    travelServiceMock = {
+      getPassengers: vi.fn(() => of(samplePassengers)),
+    };
+
+    messageServiceMock = {
+      showMessage: vi.fn(),
+    };
+
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  describe('Inicialização e Fluxo Reativo (Signals e Computed)', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
+  it('deve criar o componente, abrir BroadcastChannel, carregar passageiros e calcular totais', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
+    expect(travelServiceMock.getPassengers).toHaveBeenCalledTimes(1);
+    expect(travelServiceMock.getPassengers).toHaveBeenCalledWith(33);
+    expect(component['isLoading']()).toBe(false);
+    expect(component['travelId']()).toBe(33);
+
+    expect(component['mappedPassengers']()).toEqual([
+      expect.objectContaining({ id: 1, total: 225 }),
+      expect.objectContaining({ id: 2, total: 100 }),
+    ]);
+    expect(component['totalValue']()).toBe(325);
+    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['dataSource'].data).toEqual(component['mappedPassengers']());
+  });
+
+  it('deve tratar valores numéricos ausentes ou inválidos nos cálculos e footerColumns vazio sem passageiros', async () => {
+    await createComponent(baseDialogData, { passengers: [] });
+    expect(component['mappedPassengers']()).toEqual([]);
+    expect(component['totalValue']()).toBe(0);
+    expect(component['footerColumns']()).toEqual([]);
+
+    await createComponent(baseDialogData, {
+      passengers: [
+        {
+          id: 9,
+          tariff: undefined,
+          tax: null,
+          discount: 'abc',
+        } as unknown as TravelPassenger,
+      ],
     });
+    expect(component['mappedPassengers']()).toEqual([
+      expect.objectContaining({ id: 9, total: 0 }),
+    ]);
+    expect(component['totalValue']()).toBe(0);
+    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+  });
 
-    it('deve carregar a lista de passageiros e calcular os totais individuais e globais de forma reativa', () => {
-      fixture.detectChanges();
+  it('deve definir isLoading como false e não chamar getPassengers quando travelId estiver ausente', async () => {
+    travelServiceMock.getPassengers.mockClear();
 
-      // Verifica chamada correta do serviço usando o ID da viagem injetado
-      expect(travelServiceMock.getPassengers).toHaveBeenCalledWith(88);
+    await createComponent(null);
 
-      // Valida o sinal bruto atualizado
-      expect(component['passengersList']()).toEqual(mockPassengersResponse);
+    expect(travelServiceMock.getPassengers).not.toHaveBeenCalled();
+    expect(component['isLoading']()).toBe(false);
+    expect(component['travelId']()).toBeNull();
+    expect(component['passengersList']()).toEqual([]);
+  });
 
-      // Valida se o computed calculou o valor total global corretamente (150 + 15.50 + 200)
-      expect(component['totalValue']()).toBe(365.50);
+  it('deve gerenciar isLoading durante carregamento assíncrono de passageiros', async () => {
+    const pending$ = new Subject<TravelPassenger[]>();
+    travelServiceMock.getPassengers.mockReturnValue(pending$.asObservable());
 
-      // Valida se o computed do dataSource montou a estrutura ideal com o campo 'total' individual embutido
-      const computedDataSource = component['dataSource']();
-      expect(computedDataSource).toBeInstanceOf(MatTableDataSource);
-      expect(computedDataSource.data[0].total).toBe(165.50);
-      expect(computedDataSource.data[1].total).toBe(200.00);
+    await createComponent(baseDialogData);
+    expect(component['isLoading']()).toBe(true);
 
-      // O spinner deve ser desativado
-      expect(component['isLoading']()).toBe(false);
-    });
+    pending$.next(samplePassengers);
+    pending$.complete();
+    fixture.detectChanges();
 
-    it('deve desativar o spinner e interromper o fluxo caso o id da viagem esteja ausente (Guarda Preventiva)', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [TravelPassengersComponent] })
-        .overrideComponent(TravelPassengersComponent, {
-          set: {
-            providers: [
-              { provide: TravelService, useValue: travelServiceMock },
-              { provide: MatDialog, useValue: dialogMock },
-              { provide: MAT_DIALOG_DATA, useValue: { travel: { id: null } } }
-            ]
-          }
-        });
+    expect(component['isLoading']()).toBe(false);
+    expect(component['passengersList']()).toEqual(samplePassengers);
+  });
 
-      const localFixture = TestBed.createComponent(TravelPassengersComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+  it('deve limpar passengersList e exibir mensagem de erro ou fallback ao falhar getPassengers', async () => {
+    travelServiceMock.getPassengers.mockReturnValueOnce(
+      throwError(() => ({ error: { message: 'Falha ao buscar passageiros.' } }))
+    );
 
-      expect(travelServiceMock.getPassengers).not.toHaveBeenCalled();
-      expect(localComponent['isLoading']()).toBe(false);
-    });
+    await createComponent(baseDialogData);
+    expect(component['passengersList']()).toEqual([]);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha ao buscar passageiros.');
 
-    it('deve desligar o loading graciosamente mesmo se a API falhar', () => {
-      travelServiceMock.getPassengers.mockReturnValue(throwError(() => new Error('Erro de API')));
-      fixture.detectChanges();
+    travelServiceMock.getPassengers.mockReturnValueOnce(
+      throwError(() => new Error('Erro de rede'))
+    );
 
-      expect(component['isLoading']()).toBe(false);
-      expect(component['passengersList']()).toEqual([]);
+    await createComponent(baseDialogData);
+    expect(component['passengersList']()).toEqual([]);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      'Não foi possível carregar os passageiros da viagem.'
+    );
+  });
+
+  it('deve atualizar passageiros ao receber "update" no BroadcastChannel e fechar canal ao destruir', () => {
+    travelServiceMock.getPassengers.mockClear();
+    travelServiceMock.getPassengers.mockReturnValue(of(samplePassengers));
+
+    broadcastChannelMock.onmessage?.({ data: 'ignorar' } as MessageEvent<string>);
+    expect(travelServiceMock.getPassengers).not.toHaveBeenCalled();
+
+    broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+    expect(travelServiceMock.getPassengers).toHaveBeenCalledTimes(1);
+    expect(travelServiceMock.getPassengers).toHaveBeenCalledWith(33);
+
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('checkPermissions', () => {
+    it('deve retornar false quando a permissão existir e true quando não existir ou roles estiver vazio', async () => {
+      expect(component['checkPermissions']('passengers.create')).toBe(false);
+      expect(component['checkPermissions']('passengers.delete')).toBe(true);
+
+      await createComponent({
+        travel: { id: 33 } as unknown as PatientRequestTravel,
+      });
+      expect(component['checkPermissions']('passengers.create')).toBe(true);
     });
   });
 
-  describe('Abertura de Modais de Ação', () => {
-    const targetPassenger = { id: 10, is_patient: true, tariff: 100 } as Passenger;
-
-    beforeEach(() => {
-      fixture.detectChanges(); // Inicializa o estado base dos testes
-    });
-
-    it('deve abrir a modal CreatePassengerComponent e atualizar a grid se confirmada', () => {
-      travelServiceMock.getPassengers.mockClear();
-
-      component['createPassenger']();
-
-      expect(dialogMock.open).toHaveBeenCalledWith(CreatePassengerComponent, {
-        width: '600px',
-        disableClose: true,
-        autoFocus: false,
-        data: { travel: mockDialogData.travel }
+  describe('Abertura de dialogs de passageiros', () => {
+    it('deve abrir TravelPassengerCreateComponent com currentPassengers e atualizar quando retornar truthy', async () => {
+      await createComponent(baseDialogData, {
+        passengers: samplePassengers,
+        dialogAfterClosedValue: true,
       });
-
-      expect(travelServiceMock.getPassengers).toHaveBeenCalledWith(88);
-    });
-
-    it('deve abrir a modal UpdatePassengerComponent passando o registro alvo e atualizar a grid', () => {
       travelServiceMock.getPassengers.mockClear();
 
-      component['updatePassenger'](targetPassenger);
+      component['travelPassengerCreate']();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(UpdatePassengerComponent, {
-        width: '600px',
-        disableClose: true,
-        autoFocus: false,
-        data: { passenger: targetPassenger }
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        TravelPassengerCreateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: {
+            travel: baseDialogData.travel,
+            currentPassengers: component['dataSource'].data,
+          },
+        })
+      );
+      expect(travelServiceMock.getPassengers).toHaveBeenCalledWith(33);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+    });
+
+    it('não deve atualizar ou notificar canal quando dialog fechar sem resultado truthy', async () => {
+      await createComponent(baseDialogData, {
+        passengers: samplePassengers,
+        dialogAfterClosedValue: undefined,
       });
-
-      expect(travelServiceMock.getPassengers).toHaveBeenCalled();
-    });
-
-    it('deve abrir a modal DeletePassengerComponent em tamanho reduzido (400px)', () => {
       travelServiceMock.getPassengers.mockClear();
 
-      component['deletePassenger'](targetPassenger);
+      component['travelPassengerUpdate'](samplePassengers[0]);
 
-      expect(dialogMock.open).toHaveBeenCalledWith(DeletePassengerComponent, {
-        width: '400px',
-        disableClose: true,
-        autoFocus: false,
-        data: { passenger: targetPassenger }
-      });
-
-      expect(travelServiceMock.getPassengers).toHaveBeenCalled();
-    });
-
-    it('não deve recarregar os dados se as modais forem fechadas sem ação confirmada', () => {
-      dialogRefMock.afterClosed.mockReturnValue(of(false));
-      travelServiceMock.getPassengers.mockClear();
-
-      component['updatePassenger'](targetPassenger);
-
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        TravelPassengerUpdateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { passenger: samplePassengers[0] },
+        })
+      );
       expect(travelServiceMock.getPassengers).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('deve abrir dialogs de detalhe, atualização e remoção com parâmetros corretos', async () => {
+      await createComponent(baseDialogData, {
+        passengers: samplePassengers,
+        dialogAfterClosedValue: true,
+      });
+      travelServiceMock.getPassengers.mockClear();
+
+      component['travelPassengerDetail'](samplePassengers[0]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelPassengerDetailComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { passenger: samplePassengers[0] },
+        })
+      );
+      expect(travelServiceMock.getPassengers).not.toHaveBeenCalled();
+
+      component['travelPassengerUpdate'](samplePassengers[0]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelPassengerUpdateComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          data: { passenger: samplePassengers[0] },
+        })
+      );
+      expect(travelServiceMock.getPassengers).toHaveBeenCalledTimes(1);
+
+      component['travelPassengerDelete'](samplePassengers[1]);
+      expect(dialogOpenSpy).toHaveBeenLastCalledWith(
+        TravelPassengerDeleteComponent,
+        expect.objectContaining({
+          width: '400px',
+          height: 'auto',
+          data: { passenger: samplePassengers[1] },
+        })
+      );
+      expect(travelServiceMock.getPassengers).toHaveBeenCalledTimes(2);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
     });
   });
 });
