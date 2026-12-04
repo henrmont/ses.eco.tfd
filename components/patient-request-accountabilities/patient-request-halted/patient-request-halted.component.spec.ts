@@ -1,184 +1,186 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-accountabilities/patient-request-halted/patient-request-halted.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { HaltedPatientRequestComponent } from './halted-patient-request-component';
-import { AccountabilityService } from '../../../services/accountability-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestHaltedComponent,
+  PatientRequestHaltedDialogData,
+} from './patient-request-halted.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
-describe('HaltedPatientRequestComponent', () => {
-  let component: HaltedPatientRequestComponent;
-  let fixture: ComponentFixture<HaltedPatientRequestComponent>;
-  
-  let accountabilityServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  const mockDialogData = {
-    patient_request: {
-      id: 450,
-      is_accountability_bookmark: false,
-      report: {
-        patient_care: {
-          patient: {
-            name: 'Carlos Alberto'
-          }
-        }
-      }
-    }
+describe('PatientRequestHaltedComponent', () => {
+  let component: PatientRequestHaltedComponent;
+  let fixture: ComponentFixture<PatientRequestHaltedComponent>;
+
+  let broadcastChannelMock: MockBroadcastChannel;
+  let accountabilityServiceMock: {
+    haltedPatientRequest: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PatientRequestHaltedDialogData = {
+    patient_request: {
+      id: 55,
+    } as unknown as PatientRequest,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestHaltedDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestHaltedComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestHaltedComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestHaltedComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     accountabilityServiceMock = {
-      haltedPatientRequest: vi.fn()
+      haltedPatientRequest: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [HaltedPatientRequestComponent]
-    })
-    .overrideComponent(HaltedPatientRequestComponent, {
-      set: {
-        providers: [
-          { provide: AccountabilityService, useValue: accountabilityServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(HaltedPatientRequestComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  describe('Inicialização', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('deve inicializar com o estado de submissão desativado', () => {
-      fixture.detectChanges();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  describe('Fluxo de Submissão (onSubmit)', () => {
-    it('deve barrar a execução e exibir mensagem de erro se o id da solicitação não estiver presente', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [HaltedPatientRequestComponent] })
-        .overrideComponent(HaltedPatientRequestComponent, {
-          set: {
-            providers: [
-              { provide: AccountabilityService, useValue: accountabilityServiceMock },
-              { provide: MessageService, useValue: messageServiceMock },
-              { provide: MatDialogRef, useValue: dialogRefMock },
-              { provide: MAT_DIALOG_DATA, useValue: { patient_request: { id: null } } }
-            ]
-          }
-        });
+  it('deve criar o componente, abrir BroadcastChannel e iniciar isSubmitting como false', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
+    expect(component['isSubmitting']()).toBe(false);
+  });
 
-      const localFixture = TestBed.createComponent(HaltedPatientRequestComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
 
-      localComponent['onSubmit']();
+  describe('Sobrestamento da solicitação (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar haltedPatientRequest quando patientRequestId estiver ausente', async () => {
+      await createComponent(null);
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro: Identificador da solicitação não encontrado.');
+      component['onSubmit']();
+
       expect(accountabilityServiceMock.haltedPatientRequest).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador da solicitação inválido.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    // ==========================================
-    // 🎯 FLUXO A: MARCAR SOBRESTADO (is_accountability_bookmark: false)
-    // ==========================================
-    describe('Quando a ação for MARCAR SOBRESTADO (is_accountability_bookmark: false)', () => {
-      it('deve paralisar a solicitação com sucesso, exibir mensagem da API e fechar a modal retornando true', () => {
-        fixture.detectChanges();
-        const mockApiResponse = { message: 'Solicitação suspensa pela auditoria!' };
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(of(mockApiResponse));
+    it('deve gerenciar isSubmitting, evitar disparo duplicado, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.haltedPatientRequest.mockReturnValue(pending$.asObservable());
 
-        component['onSubmit']();
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        expect(component['isSubmitting']()).toBe(false);
-        expect(accountabilityServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação suspensa pela auditoria!');
-        expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-      });
+      expect(component['isSubmitting']()).toBe(true);
+      expect(accountabilityServiceMock.haltedPatientRequest).toHaveBeenCalledWith(55);
 
-      it('deve usar mensagem padrão de sucesso se a API retornar um objeto vazio', () => {
-        fixture.detectChanges();
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(of({}));
+      // Evita disparo duplicado enquanto já está enviando
+      component['onSubmit']();
+      expect(accountabilityServiceMock.haltedPatientRequest).toHaveBeenCalledTimes(1);
 
-        component['onSubmit']();
+      pending$.next({ message: 'Solicitação sobrestada!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
 
-        // 100% em português agora:
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Status da solicitação atualizado com sucesso!');
-      });
-
-      it('deve tratar falhas do servidor, exibir mensagem de erro da API e liberar o estado de submissão', () => {
-        fixture.detectChanges();
-        const mockApiError = { error: { message: 'Não é possível paralisar uma solicitação com prestações homologadas.' } };
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => mockApiError));
-
-        component['onSubmit']();
-
-        expect(accountabilityServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith(mockApiError.error.message);
-        expect(component['isSubmitting']()).toBe(false);
-        expect(dialogRefMock.close).not.toHaveBeenCalled();
-      });
-
-      it('deve usar mensagem de erro genérica se o servidor falhar sem retornar corpo de erro', () => {
-        fixture.detectChanges();
-        const rawError = { status: 500 };
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => rawError));
-
-        component['onSubmit']();
-
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro operacional ao tentar alterar o status da solicitação.');
-        expect(component['isSubmitting']()).toBe(false);
-      });
+      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação sobrestada!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    // ==========================================
-    // 🎯 FLUXO B: DESMARCAR SOBRESTADO (is_accountability_bookmark: true)
-    // ==========================================
-    describe('Quando a ação for DESMARCAR SOBRESTADO (is_accountability_bookmark: true)', () => {
-      beforeEach(() => {
-        // Altera o valor em tempo de execução contornando a restrição estrutural do objeto
-        Object.assign(component['data'].patient_request, { is_accountability_bookmark: true });
-      });
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      accountabilityServiceMock.haltedPatientRequest.mockReturnValue(of({} as ApiResponse));
 
-      it('deve executar a chamada de API normalmente repassando o ID da solicitação', () => {
-        fixture.detectChanges();
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(of({ message: 'Retornado ao fluxo normal.' }));
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        component['onSubmit']();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Status de sobrestamento atualizado!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
 
-        expect(accountabilityServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Retornado ao fluxo normal.');
-        expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-      });
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      accountabilityServiceMock.haltedPatientRequest.mockReturnValueOnce(
+        throwError(() => ({
+          error: { message: 'Solicitação não pode ser sobrestada neste status.' },
+        }))
+      );
 
-      it('deve reter o comportamento e resetar o sinal isSubmitting caso ocorra erro no fluxo de desmarcação', () => {
-        fixture.detectChanges();
-        accountabilityServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => ({ status: 400 })));
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        component['onSubmit']();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação não pode ser sobrestada neste status.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
 
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro operacional ao tentar alterar o status da solicitação.');
-        expect(component['isSubmitting']()).toBe(false);
-      });
+      accountabilityServiceMock.haltedPatientRequest.mockReturnValueOnce(
+        throwError(() => new Error('Falha de rede'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro operacional ao atualizar o sobrestamento.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

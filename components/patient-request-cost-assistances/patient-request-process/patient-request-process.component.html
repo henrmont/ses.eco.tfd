@@ -2,27 +2,27 @@
 
 <mat-dialog-content>
   <mat-stepper [linear]="false" class="stepper" #stepper>
-    
+
     <!-- ETAPA 1: SELEÇÃO DE PROFISSIONAL, AJUDA DE CUSTO E VIAGEM -->
     <mat-step [stepControl]="step1FormGroup">
       <ng-template matStepLabel>Profissional e Valores</ng-template>
 
       <form [formGroup]="step1FormGroup">
         <div class="stepper">
-          
+
           <!-- Linha 1: Seleção do Profissional -->
           <div class="line cols-1-col">
             <mat-form-field appearance="outline">
               <mat-label>Profissional para pagamento</mat-label>
-              <input 
-                type="text" 
-                matInput 
-                [formControl]="paymentProfessionalControl" 
-                [matAutocomplete]="autoProf" 
+              <input
+                type="text"
+                matInput
+                [formControl]="paymentProfessionalControl"
+                [matAutocomplete]="autoProf"
                 [readonly]="isReadOnly()"
                 placeholder="Selecione o profissional"
               />
-              
+
               @if (isLoadingProfessionals()) {
                 <mat-spinner matSuffix [diameter]="20" class="field-spinner"></mat-spinner>
               }
@@ -50,11 +50,11 @@
           <div class="line cols-1-col">
             <mat-form-field appearance="outline">
               <mat-label>Ajuda de custo</mat-label>
-              <input 
-                type="text" 
-                matInput 
-                [formControl]="costAssistanceControl" 
-                [matAutocomplete]="autoCost" 
+              <input
+                type="text"
+                matInput
+                [formControl]="costAssistanceControl"
+                [matAutocomplete]="autoCost"
                 [readonly]="isReadOnly()"
                 placeholder="Selecione a ajuda de custo"
               />
@@ -79,11 +79,11 @@
           <div class="line cols-1-col">
             <mat-form-field appearance="outline">
               <mat-label>Viagem / Passagem</mat-label>
-              <input 
-                type="text" 
-                matInput 
-                [formControl]="travelControl" 
-                [matAutocomplete]="autoTravel" 
+              <input
+                type="text"
+                matInput
+                [formControl]="travelControl"
+                [matAutocomplete]="autoTravel"
                 [readonly]="isReadOnly()"
                 placeholder="Selecione a viagem"
               />
@@ -113,7 +113,7 @@
       <ng-template matStepLabel>Anexos para Pagamento</ng-template>
 
       <div class="drag-drop-wrapper">
-        
+
         <!-- Lista de Arquivos Disponíveis (Origem) -->
         <div class="drag-column">
           <h3 class="column-title">
@@ -128,7 +128,7 @@
             [cdkDropListConnectedTo]="slotListIds()"
             (cdkDropListDropped)="dropToAvailable($event)"
             class="drop-zone available-zone">
-            
+
             @for (file of availableFiles(); track file.id) {
               <div class="drag-card" cdkDrag>
                 <mat-icon class="drag-handle">drag_indicator</mat-icon>
@@ -166,15 +166,15 @@
                   (cdkDropListDropped)="dropToSlot($event, i)"
                   class="drop-zone slot-zone"
                   [class.has-file]="slot.assignedFile.length > 0">
-                  
+
                   @for (file of slot.assignedFile; track file.id) {
                     <div class="drag-card assigned-card" cdkDrag [cdkDragDisabled]="true">
                       <mat-icon class="drag-handle">drag_indicator</mat-icon>
                       <span class="file-name" [title]="file.name">{{ file.name }}</span>
-                      <button 
-                        type="button" 
-                        mat-icon-button 
-                        color="warn" 
+                      <button
+                        type="button"
+                        mat-icon-button
+                        color="warn"
                         class="remove-btn"
                         (click)="removeFileFromSlot(i)"
                         [disabled]="isSubmitting()">
@@ -197,19 +197,19 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
-  <button 
-    mat-button 
-    type="button" 
-    [mat-dialog-close]="false" 
+  <button
+    mat-button
+    type="button"
+    [mat-dialog-close]="false"
     [disabled]="isSubmitting()">
     Cancelar
   </button>
-  
-  <button 
-    mat-flat-button 
-    color="primary" 
-    type="button" 
-    [disabled]="isFormInvalid()"
+
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="isFormInvalid"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {

@@ -1,16 +1,23 @@
 import { CommonModule } from '@angular/common';
-import { 
-  ChangeDetectionStrategy, 
-  Component, 
-  DestroyRef, 
-  OnInit, 
-  effect, 
-  inject, 
-  signal 
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  effect,
+  inject,
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize } from 'rxjs/operators';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
+import { finalize } from 'rxjs';
 
 // Angular Material e Módulos Externos
 import { MatButtonModule } from '@angular/material/button';
@@ -29,9 +36,11 @@ import { CostAssistanceDaily } from '../../../models/cost-assistance-daily.model
 import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  minAmount: 1,
+} as const;
 
 export type CostAssistanceDailyUpdateDialogData = {
   cost_assistance_daily?: CostAssistanceDaily;
@@ -56,17 +65,22 @@ interface ErrorMessage {
     MatSelectModule,
     MatIconModule,
     MatProgressSpinnerModule,
-    NgxMaskDirective
+    NgxMaskDirective,
   ],
   templateUrl: './cost-assistance-daily-update.component.html',
   styleUrl: './cost-assistance-daily-update.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CostAssistanceDailyUpdateComponent implements OnInit {
+export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<CostAssistanceDailyUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<CostAssistanceDailyUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<CostAssistanceDailyUpdateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
@@ -85,12 +99,12 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
-      { type: 'required', message: 'O tipo de diária é obrigatório.' }
+      { type: 'required', message: 'O tipo de diária é obrigatório.' },
     ],
     amount: [
       { type: 'required', message: 'A quantidade é obrigatória.' },
-      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' }
-    ]
+      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' },
+    ],
   };
 
   // ==========================================
@@ -100,7 +114,9 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
     effect(() => {
       const submitting = this.isSubmitting();
 
-      if (!this.updateCostAssistanceDailyForm) return;
+      if (!this.updateCostAssistanceDailyForm) {
+        return;
+      }
 
       if (submitting) {
         this.updateCostAssistanceDailyForm.disable({ emitEvent: false });
@@ -116,6 +132,10 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
     this.fetchDailyCosts();
+  }
+
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
   }
 
   // ==========================================
@@ -142,20 +162,24 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
 
     const payload = this.updateCostAssistanceDailyForm.getRawValue();
 
-    this.costAssistanceService.updateCostAssistanceDaily(dailyId, payload)
+    this.costAssistanceService
+      .updateCostAssistanceDaily(dailyId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Diária atualizada com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Diária atualizada com sucesso!'
+          );
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Ocorreu um erro ao atualizar a diária.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -167,7 +191,10 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
 
     this.updateCostAssistanceDailyForm = this.fb.group({
       daily_cost_id: [daily?.daily_cost_id ?? null, [Validators.required]],
-      amount: [daily?.amount ?? null, [Validators.required, Validators.min(1)]]
+      amount: [
+        daily?.amount ?? null,
+        [Validators.required, Validators.min(COMPONENT_CONFIG.minAmount)],
+      ],
     });
   }
 
@@ -175,19 +202,20 @@ export class CostAssistanceDailyUpdateComponent implements OnInit {
    * Busca as opções de tipos de diária disponíveis no sistema.
    */
   private fetchDailyCosts(): void {
-    this.costAssistanceService.getDailyCosts()
+    this.costAssistanceService
+      .getDailyCosts()
       .pipe(
         finalize(() => this.isLoadingOptions.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (response: DailyCost[] | { data?: DailyCost[] }) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.dailyCostsOptions.set(items);
         },
         error: () => {
           this.messageService.showMessage('Falha ao carregar as opções de diária.');
-        }
+        },
       });
   }
 }

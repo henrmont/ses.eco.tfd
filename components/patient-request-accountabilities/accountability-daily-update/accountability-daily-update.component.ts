@@ -1,16 +1,23 @@
 import { CommonModule } from '@angular/common';
-import { 
-  ChangeDetectionStrategy, 
-  Component, 
-  DestroyRef, 
-  OnInit, 
-  effect, 
-  inject, 
-  signal 
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  effect,
+  inject,
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize } from 'rxjs/operators';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
+import { finalize } from 'rxjs';
 
 // Angular Material e Módulos Externos
 import { MatButtonModule } from '@angular/material/button';
@@ -29,9 +36,11 @@ import { AccountabilityDaily } from '../../../models/accountability-daily.model'
 import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-accountabilities-channel',
+  updateEvent: 'update',
+  minAmount: 1,
+} as const;
 
 export type AccountabilityDailyUpdateDialogData = {
   accountability_daily?: AccountabilityDaily;
@@ -56,17 +65,22 @@ interface ErrorMessage {
     MatSelectModule,
     MatIconModule,
     MatProgressSpinnerModule,
-    NgxMaskDirective
+    NgxMaskDirective,
   ],
   templateUrl: './accountability-daily-update.component.html',
   styleUrl: './accountability-daily-update.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AccountabilityDailyUpdateComponent implements OnInit {
+export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly accountabilitiesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<AccountabilityDailyUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<AccountabilityDailyUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<AccountabilityDailyUpdateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly accountabilityService = inject(PatientRequestAccountabilityService);
@@ -85,12 +99,12 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
-      { type: 'required', message: 'O tipo de diária é obrigatório.' }
+      { type: 'required', message: 'O tipo de diária é obrigatório.' },
     ],
     amount: [
       { type: 'required', message: 'A quantidade é obrigatória.' },
-      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' }
-    ]
+      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' },
+    ],
   };
 
   // ==========================================
@@ -100,7 +114,9 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
     effect(() => {
       const submitting = this.isSubmitting();
 
-      if (!this.updateAccountabilityDailyForm) return;
+      if (!this.updateAccountabilityDailyForm) {
+        return;
+      }
 
       if (submitting) {
         this.updateAccountabilityDailyForm.disable({ emitEvent: false });
@@ -116,6 +132,10 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
     this.fetchDailyCosts();
+  }
+
+  ngOnDestroy(): void {
+    this.accountabilitiesChannel.close();
   }
 
   // ==========================================
@@ -142,20 +162,24 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
 
     const payload = this.updateAccountabilityDailyForm.getRawValue();
 
-    this.accountabilityService.updateAccountabilityDaily(dailyId, payload)
+    this.accountabilityService
+      .updateAccountabilityDaily(dailyId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Diária atualizada com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Diária atualizada com sucesso!'
+          );
+          this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Ocorreu um erro ao atualizar a diária.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -167,7 +191,10 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
 
     this.updateAccountabilityDailyForm = this.fb.group({
       daily_cost_id: [daily?.daily_cost_id ?? null, [Validators.required]],
-      amount: [daily?.amount ?? null, [Validators.required, Validators.min(1)]]
+      amount: [
+        daily?.amount ?? null,
+        [Validators.required, Validators.min(COMPONENT_CONFIG.minAmount)],
+      ],
     });
   }
 
@@ -175,19 +202,20 @@ export class AccountabilityDailyUpdateComponent implements OnInit {
    * Busca as opções de tipos de diária disponíveis no sistema.
    */
   private fetchDailyCosts(): void {
-    this.accountabilityService.getDailyCosts()
+    this.accountabilityService
+      .getDailyCosts()
       .pipe(
         finalize(() => this.isLoadingOptions.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (response: DailyCost[] | { data?: DailyCost[] }) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.dailyCostsOptions.set(items);
         },
         error: () => {
           this.messageService.showMessage('Falha ao carregar as opções de diária.');
-        }
+        },
       });
   }
 }

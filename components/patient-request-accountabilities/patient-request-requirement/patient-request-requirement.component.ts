@@ -15,7 +15,7 @@ export type PatientRequestRequirementDialogData = {
 
 interface RequirementItem {
   label: string;
-  fulfilled?: boolean;
+  fulfilled: boolean;
 }
 
 @Component({
@@ -25,34 +25,38 @@ interface RequirementItem {
     MatButtonModule,
     MatDialogModule,
     MatIconModule,
-    MatListModule
+    MatListModule,
   ],
   templateUrl: './patient-request-requirement.component.html',
   styleUrl: './patient-request-requirement.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestRequirementComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestRequirementDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
   // Computed Properties (Consolidação de Dados)
   // ==========================================
-  private readonly rawData = computed(() => this.data?.patient_request || null);
+  private readonly rawData = computed<PatientRequest | null>(
+    () => this.data?.patient_request ?? null
+  );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
     const request = this.rawData();
-    if (!request) return [];
+    if (!request) {
+      return [];
+    }
 
-    const items: RequirementItem[] = [
+    return [
       {
         label: 'Prestação de contas válida cadastrada',
-        fulfilled: request.accountability_status
+        fulfilled: Boolean(request.accountability_status),
       },
     ];
-
-    return items;
   });
 }

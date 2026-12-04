@@ -1,164 +1,215 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-accountabilities/patient-request-accountability-create/patient-request-accountability-create.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CreateAccountabilityComponent } from './create-accountability-component';
-import { AccountabilityService } from '../../../services/accountability-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestAccountabilityCreateComponent,
+  PatientRequestAccountabilityCreateDialogData,
+} from './patient-request-accountability-create.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
-describe('CreateAccountabilityComponent', () => {
-  let component: CreateAccountabilityComponent;
-  let fixture: ComponentFixture<CreateAccountabilityComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let accountabilityServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestAccountabilityCreateComponent', () => {
+  let component: PatientRequestAccountabilityCreateComponent;
+  let fixture: ComponentFixture<PatientRequestAccountabilityCreateComponent>;
 
-  const mockDialogData = {
-    patient_request: {
-      id: 550,
-      description: 'Solicitação de teste para Prestação de Contas'
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let accountabilityServiceMock: {
+    createAccountability: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PatientRequestAccountabilityCreateDialogData = {
+    patient_request: {
+      id: 55,
+    } as unknown as PatientRequest,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestAccountabilityCreateDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestAccountabilityCreateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestAccountabilityCreateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestAccountabilityCreateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     accountabilityServiceMock = {
-      createAccountability: vi.fn()
+      createAccountability: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [
-        CreateAccountabilityComponent
-      ],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: AccountabilityService, useValue: accountabilityServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .overrideComponent(CreateAccountabilityComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(CreateAccountabilityComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com sucesso e inicializar o formulário com os campos padrões vazios', () => {
-    fixture.detectChanges();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir BroadcastChannel e inicializar createAccountabilityForm inválido', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
+    expect(component['createAccountabilityForm']).toBeDefined();
+    expect(component['createAccountabilityForm'].invalid).toBe(true);
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['createAccountabilityForm']).toBeTruthy();
-    
-    expect(component['createAccountabilityForm'].get('name')?.value).toBeNull();
   });
 
-  describe('Fluxo de Submissão do Formulário de Prestação de Contas (onSubmit)', () => {
-    beforeEach(() => {
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Validação do formulário', () => {
+    it('deve exigir o campo name e validar formulário preenchido', () => {
+      const form = component['createAccountabilityForm'];
+      const nameControl = form.get('name');
+
+      expect(nameControl?.hasError('required')).toBe(true);
+      expect(form.valid).toBe(false);
+
+      nameControl?.setValue('Prestação 01');
+      expect(nameControl?.hasError('required')).toBe(false);
+      expect(form.valid).toBe(true);
+    });
+  });
+
+  describe('Envio do formulário (onSubmit)', () => {
+    it('não deve chamar createAccountability e deve marcar campos como tocados quando formulário for inválido', () => {
+      component['onSubmit']();
+
+      expect(accountabilityServiceMock.createAccountability).not.toHaveBeenCalled();
+      expect(component['createAccountabilityForm'].get('name')?.touched).toBe(true);
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+    });
+
+    it('não deve chamar createAccountability quando requestId estiver ausente', async () => {
+      await createComponent(null);
+      component['createAccountabilityForm'].patchValue({ name: 'Prestação Sem Request' });
+
+      component['onSubmit']();
+
+      expect(accountabilityServiceMock.createAccountability).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+    });
+
+    it('deve desabilitar o formulário enquanto envia, evitar disparo duplicado, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.createAccountability.mockReturnValue(pending$.asObservable());
+
+      component['createAccountabilityForm'].patchValue({ name: 'Prestação Inicial' });
+
+      component['onSubmit']();
       fixture.detectChanges();
-      
-      // 🛡️ Garante que o objeto data seja resetado para o estado íntegro original antes de cada teste
-      (component as any).data = {
-        patient_request: {
-          id: 550,
-          description: 'Solicitação de teste para Prestação de Contas'
-        }
-      };
-    });
 
-    it('deve ignorar chamadas subsequentes ao onSubmit se isSubmitting já for verdadeiro (proteção contra duplo clique)', () => {
-      component['createAccountabilityForm'].patchValue({
-        name: 'Prestação Concorrente'
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['createAccountabilityForm'].disabled).toBe(true);
+      expect(accountabilityServiceMock.createAccountability).toHaveBeenCalledWith(55, {
+        name: 'Prestação Inicial',
       });
 
-      // Força o estado de submissão ativo
-      component['isSubmitting'].set(true);
-
+      // Evita disparo duplicado enquanto já está enviando
       component['onSubmit']();
+      expect(accountabilityServiceMock.createAccountability).toHaveBeenCalledTimes(1);
 
-      // Garante que o serviço NÃO foi chamado porque a proteção de gatekeeper barrou o fluxo
-      expect(accountabilityServiceMock.createAccountability).not.toHaveBeenCalled();
-    });
-
-    it('deve barrar a submissão e marcar campos como tocados se o formulário estiver inválido (campos requeridos em branco)', () => {
-      expect(component['createAccountabilityForm'].invalid).toBe(true);
-
-      component['onSubmit']();
-
-      expect(accountabilityServiceMock.createAccountability).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
-
-    it('deve barrar a submissão se o ID da solicitação do paciente não existir nos dados da modal', () => {
-      // Modifica o estado do dado local com segurança para simular falha na checagem
-      (component as any).data = { patient_request: null };
-      component['createAccountabilityForm'].patchValue({ name: 'Prestação de Contas - Abril' });
-      
-      component['onSubmit']();
-
-      expect(accountabilityServiceMock.createAccountability).not.toHaveBeenCalled();
-    });
-
-    it('deve criar a prestação de contas com sucesso utilizando getRawValue, exibir mensagem e fechar a modal', () => {
-      component['createAccountabilityForm'].patchValue({
-        name: 'Prestação de Contas - Março'
-      });
-
-      accountabilityServiceMock.createAccountability.mockReturnValue(of({ message: 'Prestação de contas incluída com sucesso!' }));
-
-      component['onSubmit']();
+      pending$.next({ message: 'Prestação cadastrada!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(accountabilityServiceMock.createAccountability).toHaveBeenCalledWith(550, {
-        name: 'Prestação de Contas - Março'
-      });
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Prestação de contas incluída com sucesso!');
+      expect(component['createAccountabilityForm'].enabled).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Prestação cadastrada!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve tratar e expor erros amigáveis retornados pela API do servidor se o backend falhar', () => {
-      component['createAccountabilityForm'].patchValue({
-        name: 'Prestação Inválida'
-      });
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      accountabilityServiceMock.createAccountability.mockReturnValue(of({} as ApiResponse));
 
-      const mockApiError = { error: { message: 'Esta prestação de contas já foi cadastrada para esta solicitação.' } };
-      accountabilityServiceMock.createAccountability.mockReturnValue(throwError(() => mockApiError));
+      component['createAccountabilityForm'].patchValue({ name: 'Prestação Padrão' });
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Esta prestação de contas já foi cadastrada para esta solicitação.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Prestação de contas criada com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve acionar a string de fallback padrão quando o servidor retornar um erro genérico sem mensagem explícita', () => {
-      component['createAccountabilityForm'].patchValue({
-        name: 'Prestação com Erro Crítico'
-      });
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      component['createAccountabilityForm'].patchValue({ name: 'Prestação Erro' });
 
-      const mockRawError = { status: 500, statusText: 'Internal Server Error' };
-      accountabilityServiceMock.createAccountability.mockReturnValue(throwError(() => mockRawError));
+      accountabilityServiceMock.createAccountability.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Já existe prestação com este nome.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao criar a prestação de contas.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Já existe prestação com este nome.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['createAccountabilityForm'].enabled).toBe(true);
+
+      accountabilityServiceMock.createAccountability.mockReturnValueOnce(
+        throwError(() => new Error('Falha de rede'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao criar a prestação de contas.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

@@ -1,130 +1,205 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-cost-assistances/patient-request-move-from-history/patient-request-move-from-history.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MovePatientRequestFromHistoryComponent } from './move-patient-request-from-history-component';
-import { CostAssistanceService } from '../../../services/cost-assistance-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestMoveFromHistoryComponent,
+  PatientRequestMoveFromHistoryDialogData,
+} from './patient-request-move-from-history.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-describe('MovePatientRequestFromHistoryComponent', () => {
-  let component: MovePatientRequestFromHistoryComponent;
-  let fixture: ComponentFixture<MovePatientRequestFromHistoryComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let costAssistanceServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestMoveFromHistoryComponent', () => {
+  let component: PatientRequestMoveFromHistoryComponent;
+  let fixture: ComponentFixture<PatientRequestMoveFromHistoryComponent>;
 
-  const mockDialogData = {
+  let broadcastChannelMock: MockBroadcastChannel;
+  let costAssistanceServiceMock: {
+    movePatientRequestFromHistory: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
+  };
+
+  const baseDialogData: PatientRequestMoveFromHistoryDialogData = {
     patient_request: {
-      id: 880,
+      id: 33,
       report: {
         patient_care: {
           patient: {
-            name: 'Carlos Alberto'
-          }
-        }
-      }
-    }
+            name: 'João da Silva',
+          },
+        },
+      },
+    } as unknown as PatientRequest,
   };
 
+  async function createComponent(
+    dialogData: PatientRequestMoveFromHistoryDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestMoveFromHistoryComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestCostAssistanceService, useValue: costAssistanceServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestMoveFromHistoryComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestMoveFromHistoryComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     costAssistanceServiceMock = {
-      movePatientRequestFromHistory: vi.fn()
+      movePatientRequestFromHistory: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValue(
-      of({ message: 'Solicitação movimentada com sucesso!' })
-    );
-
-    await TestBed.configureTestingModule({
-      imports: [MovePatientRequestFromHistoryComponent],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(MovePatientRequestFromHistoryComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com o estado inicial de submissão desativado', () => {
-    fixture.detectChanges();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir o BroadcastChannel e expor patientName', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-cost-assistances-channel');
     expect(component['isSubmitting']()).toBe(false);
+    expect(component['patientName']()).toBe('João da Silva');
   });
 
-  describe('Fluxo de Execução - onSubmit()', () => {
-    
-    it('deve exibir mensagem de erro se o id do request não for informado', () => {
-      component['data'].patient_request.id = null;
+  it('deve retornar "Não informado" em patientName quando dados do paciente ou solicitação estiverem ausentes', async () => {
+    await createComponent({
+      patient_request: { id: 33 } as unknown as PatientRequest,
+    });
+    expect(component['patientName']()).toBe('Não informado');
+
+    await createComponent(null);
+    expect(component['patientName']()).toBe('Não informado');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Movimentação da solicitação a partir do histórico (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar movePatientRequestFromHistory quando patientRequestId estiver ausente', async () => {
+      await createComponent(null);
 
       component['onSubmit']();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Erro: Identificador da solicitação não encontrado.'
-      );
       expect(costAssistanceServiceMock.movePatientRequestFromHistory).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
-
-    it('deve movimentar a solicitação passando apenas o id correto e fechar a modal', () => {
-      component['data'].patient_request.id = 880;
-
-      component['onSubmit']();
-
-      expect(component['isSubmitting']()).toBe(true);
-      expect(costAssistanceServiceMock.movePatientRequestFromHistory).toHaveBeenCalledWith(880);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação movimentada com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve usar mensagem de fallback no sucesso se a API não retornar uma mensagem explícita', () => {
-      costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValue(of({}));
-      component['data'].patient_request.id = 880;
-
-      component['onSubmit']();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação movimentada com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve tratar erro estruturado enviado pela API e restaurar estado de submissão', () => {
-      component['data'].patient_request.id = 880;
-      costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValue(
-        throwError(() => ({ error: { message: 'Erro ao processar movimentação.' } }))
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador da solicitação inválido.'
       );
-
-      component['onSubmit']();
-
-      expect(costAssistanceServiceMock.movePatientRequestFromHistory).toHaveBeenCalledWith(880);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao processar movimentação.');
-      expect(component['isSubmitting']()).toBe(false);
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve usar mensagem de erro genérica de fallback se a API falhar sem retornar uma mensagem', () => {
-      component['data'].patient_request.id = 880;
+    it('deve gerenciar isSubmitting, notificar BroadcastChannel e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValue(pending$.asObservable());
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(true);
+      expect(costAssistanceServiceMock.movePatientRequestFromHistory).toHaveBeenCalledWith(33);
+
+      // Evita disparo duplicado enquanto já está enviando
+      component['onSubmit']();
+      expect(costAssistanceServiceMock.movePatientRequestFromHistory).toHaveBeenCalledTimes(1);
+
+      pending$.next({ message: 'Solicitação movida do histórico!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação movida do histórico!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
       costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValue(
-        throwError(() => ({ error: null }))
+        of({} as ApiResponse)
       );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao tentar movimentar a solicitação.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação movimentada com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Não foi possível movimentar a solicitação.' } }))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível movimentar a solicitação.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+
+      costAssistanceServiceMock.movePatientRequestFromHistory.mockReturnValueOnce(
+        throwError(() => new Error('Erro inesperado'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao tentar movimentar a solicitação.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

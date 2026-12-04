@@ -1,173 +1,247 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-cost-assistances/patient-request-undo/patient-request-undo.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideNativeDateAdapter } from '@angular/material/core';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { ChangeDetectorRef } from '@angular/core';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UndoPatientRequestComponent } from './undo-patient-request-component';
-import { CostAssistanceService } from '../../../services/cost-assistance-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestUndoComponent,
+  PatientRequestUndoDialogData,
+} from './patient-request-undo.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { Professionals } from '../../../enums/professionals';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-describe('UndoPatientRequestComponent', () => {
-  let component: UndoPatientRequestComponent;
-  let fixture: ComponentFixture<UndoPatientRequestComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let costAssistanceServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestUndoComponent', () => {
+  let component: PatientRequestUndoComponent;
+  let fixture: ComponentFixture<PatientRequestUndoComponent>;
 
-  const mockDialogData = {
-    type: 'social',
-    patient_request: {
-      id: 550,
-      owner_professional: { name: 'Dr. Roberto Cruz' },
-      medical_professional: { name: 'Dr. Adalberto Silva' },
-      social_professional: { name: 'Dra. Aline Souza' }
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let costAssistanceServiceMock: {
+    undoPatientRequest: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PatientRequestUndoDialogData = {
+    patient_request: {
+      id: 33,
+      report: {
+        patient_care: {
+          user: {
+            professional: { name: 'Ana Cadastro' },
+          },
+        },
+      },
+      owner_professional: { name: 'Bruno Admin' },
+      social_professional: { name: 'Carla Social' },
+      medical_professional: { name: 'Dr. Diego Médico' },
+      travel_professional: { name: 'Edu Passagem' },
+    } as unknown as PatientRequest,
+  };
+
+  function fillValidForm(): void {
+    component['undoForm'].setValue({
+      to: 'social',
+      reason: 'Documentação incompleta para prosseguir',
+    });
+  }
+
+  async function createComponent(
+    dialogData: PatientRequestUndoDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestUndoComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestCostAssistanceService, useValue: costAssistanceServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestUndoComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestUndoComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     costAssistanceServiceMock = {
-      undoPatientRequest: vi.fn()
+      undoPatientRequest: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    // Resposta padrão da Stream de devolução
-    costAssistanceServiceMock.undoPatientRequest.mockReturnValue(of({ message: 'Solicitação devolvida com sucesso!' }));
-
-    await TestBed.configureTestingModule({
-      imports: [
-        UndoPatientRequestComponent
-      ],
-      providers: [
-        provideNativeDateAdapter(),
-        provideAnimationsAsync('noop'),
-        { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
-        ChangeDetectorRef
-      ]
-    })
-    .overrideComponent(UndoPatientRequestComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(UndoPatientRequestComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com sucesso e inicializar o formulário reativo com campos vazios', () => {
-    fixture.detectChanges();
-    
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir BroadcastChannel, iniciar formulário inválido e montar destinationOptions', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-cost-assistances-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['tramitPatientRequestForm']).toBeTruthy();
-
-    const formValues = component['tramitPatientRequestForm'].value;
-    expect(formValues.reason).toBeNull();
-    expect(formValues.to).toBeNull();
+    expect(component['undoForm'].invalid).toBe(true);
+    expect(component['destinationOptions']()).toEqual([
+      { value: 'user', label: `${Professionals.CADASTRO} (Ana Cadastro)` },
+      { value: 'owner', label: `${Professionals.ADMINISTRATIVO} (Bruno Admin)` },
+      { value: 'social', label: `${Professionals.ASSISTENTE_SOCIAL} (Carla Social)` },
+      { value: 'medical', label: `${Professionals.MEDICO} (Dr. Diego Médico)` },
+      { value: 'travel', label: `${Professionals.PASSAGEM} (Edu Passagem)` },
+    ]);
   });
 
-  describe('Fluxo de Submissão e Retorno do Pedido (onSubmit)', () => {
-    beforeEach(() => {
+  it('deve retornar lista vazia em destinationOptions sem patient_request e usar "Não informado" quando profissionais faltarem', async () => {
+    await createComponent(null);
+    expect(component['destinationOptions']()).toEqual([]);
+
+    await createComponent({
+      patient_request: { id: 33 } as unknown as PatientRequest,
+    });
+    expect(component['destinationOptions']()).toEqual([
+      { value: 'user', label: `${Professionals.CADASTRO} (Não informado)` },
+      { value: 'owner', label: `${Professionals.ADMINISTRATIVO} (Não informado)` },
+      { value: 'social', label: `${Professionals.ASSISTENTE_SOCIAL} (Não informado)` },
+      { value: 'medical', label: `${Professionals.MEDICO} (Não informado)` },
+      { value: 'travel', label: `${Professionals.PASSAGEM} (Não informado)` },
+    ]);
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Devolução da solicitação (onSubmit)', () => {
+    it('não deve enviar e deve marcar campos como tocados quando undoForm for inválido', () => {
+      component['onSubmit']();
+
+      expect(costAssistanceServiceMock.undoPatientRequest).not.toHaveBeenCalled();
+      expect(component['undoForm'].get('to')?.touched).toBe(true);
+      expect(component['undoForm'].get('reason')?.touched).toBe(true);
+    });
+
+    it('deve exibir mensagem e não chamar undoPatientRequest quando requestId estiver ausente', async () => {
+      await createComponent(null);
+      fillValidForm();
+
+      component['onSubmit']();
+
+      expect(costAssistanceServiceMock.undoPatientRequest).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador da solicitação ou perfil inválido.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+    });
+
+    it('deve gerenciar isSubmitting e disabled do formulário, notificar BroadcastChannel e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.undoPatientRequest.mockReturnValue(pending$.asObservable());
+      fillValidForm();
+
+      component['onSubmit']();
       fixture.detectChanges();
 
-      // Limpa validações para isolamento perfeito de testes de submissão
-      const tramitForm = component['tramitPatientRequestForm'];
-      Object.keys(tramitForm.controls).forEach(key => {
-        const control = tramitForm.get(key);
-        control?.clearValidators();
-        control?.clearAsyncValidators();
-        control?.setErrors(null);
-        control?.updateValueAndValidity();
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['undoForm'].disabled).toBe(true);
+      expect(costAssistanceServiceMock.undoPatientRequest).toHaveBeenCalledWith(33, {
+        to: 'social',
+        reason: 'Documentação incompleta para prosseguir',
       });
 
-      Object.defineProperty(tramitForm, 'invalid', { get: () => !tramitForm.valid, configurable: true });
-      Object.defineProperty(tramitForm, 'valid', { get: () => !tramitForm.errors, configurable: true });
-    });
-
-    it('deve barrar a submissão marcando controles como touched se o formulário estiver inválido', () => {
-      component['tramitPatientRequestForm'].setErrors({ required: true });
-
+      // Evita disparo duplicado enquanto já está enviando
       component['onSubmit']();
-      
-      expect(component['tramitPatientRequestForm'].touched).toBe(true);
-      expect(costAssistanceServiceMock.undoPatientRequest).not.toHaveBeenCalled();
-    });
+      expect(costAssistanceServiceMock.undoPatientRequest).toHaveBeenCalledTimes(1);
 
-    it('deve barrar a submissão e exibir alerta se o ID da solicitação do paciente não existir nos dados da modal', () => {
-      component['data'].patient_request.id = null;
+      pending$.next({ message: 'Solicitação devolvida com sucesso!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
 
-      component['onSubmit']();
-      
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro: Identificador da solicitação não encontrado.');
-      expect(costAssistanceServiceMock.undoPatientRequest).not.toHaveBeenCalled();
-    });
-
-    it('deve retornar/desfazer a solicitação com sucesso utilizando getRawValue, exibir mensagem e fechar a modal', () => {
-      component['data'].patient_request.id = 550;
-      
-      component['tramitPatientRequestForm'].patchValue({
-        to: 'owner',
-        reason: 'Necessita de correções no relatório inicial.'
-      });
-
-      component['onSubmit']();
-
-      expect(component['isSubmitting']()).toBe(false); 
-      expect(costAssistanceServiceMock.undoPatientRequest).toHaveBeenCalledWith(
-        550,
-        component['tramitPatientRequestForm'].getRawValue()
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['undoForm'].enabled).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação devolvida com sucesso!'
       );
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação devolvida com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve lidar amigavelmente com falhas estruturadas do backend ao tentar retornar', () => {
-      component['data'].patient_request.id = 550;
-      component['tramitPatientRequestForm'].patchValue({ to: 'owner', reason: 'Erro de teste.' });
-      
-      const mockApiError = { error: { message: 'Não é possível retornar uma solicitação já finalizada.' } };
-      costAssistanceServiceMock.undoPatientRequest.mockReturnValue(throwError(() => mockApiError));
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      costAssistanceServiceMock.undoPatientRequest.mockReturnValue(of({} as ApiResponse));
+      fillValidForm();
 
       component['onSubmit']();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Não é possível retornar uma solicitação já finalizada.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
-  });
-
-  describe('Cobertura de Branches de Exceção e Casos de Borda', () => {
-    it('deve exibir mensagem genérica de erro caso o servidor falhe no onSubmit sem retornar uma mensagem estruturada', () => {
       fixture.detectChanges();
-      
-      const tramitForm = component['tramitPatientRequestForm'];
-      Object.defineProperty(tramitForm, 'invalid', { get: () => false, configurable: true });
 
-      const mockRawError = { status: 500, statusText: 'Internal Server Error' };
-      costAssistanceServiceMock.undoPatientRequest.mockReturnValue(throwError(() => mockRawError));
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação devolvida com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      fillValidForm();
+      costAssistanceServiceMock.undoPatientRequest.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Setor de destino indisponível.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao tentar desfazer/devolver a solicitação.');
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Setor de destino indisponível.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+
+      fillValidForm();
+      costAssistanceServiceMock.undoPatientRequest.mockReturnValueOnce(
+        throwError(() => new Error('Erro inesperado'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao tentar devolver a solicitação.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

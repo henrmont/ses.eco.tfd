@@ -1,11 +1,21 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
 // Angular Material & CDK
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -14,10 +24,10 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core, Models e Serviços
+import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 import { PatientRequest } from '../../../models/patient-request.model';
-import { Role } from '../../../../core/models/role.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
 // Modais do Contexto de Prestações de Contas
@@ -25,8 +35,13 @@ import { AccountabilityDailiesComponent } from '../accountability-dailies/accoun
 import { PatientRequestAccountabilityCreateComponent } from '../patient-request-accountability-create/patient-request-accountability-create.component';
 import { PatientRequestAccountabilityDeleteComponent } from '../patient-request-accountability-delete/patient-request-accountability-delete.component';
 import { PatientRequestAccountabilityDetailComponent } from '../patient-request-accountability-detail/patient-request-accountability-detail.component';
-import { PatientRequestAccountabilityUpdateComponent } from '../patient-request-accountability-update/patient-request-accountability-update.component';
 import { PatientRequestAccountabilityRequirementComponent } from '../patient-request-accountability-requirement/patient-request-accountability-requirement.component';
+import { PatientRequestAccountabilityUpdateComponent } from '../patient-request-accountability-update/patient-request-accountability-update.component';
+
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-accountabilities-channel',
+  updateEvent: 'update',
+} as const;
 
 export type PatientRequestAccountabilitiesDialogData = {
   patient_request?: PatientRequest;
@@ -37,6 +52,14 @@ export type PatientRequestAccountabilitiesDialogData = {
 export interface MappedAccountability extends PatientRequestAccountability {
   totalDailiesNum: number;
 }
+
+type BalanceResponse =
+  | number
+  | {
+      balance?: number | string;
+      total?: number | string;
+      value?: number | string;
+    };
 
 @Component({
   selector: 'app-patient-request-accountabilities',
@@ -50,22 +73,22 @@ export interface MappedAccountability extends PatientRequestAccountability {
     MatTableModule,
     MatIconModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-accountabilities.component.html',
   styleUrl: './patient-request-accountabilities.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestAccountabilitiesComponent implements OnInit {
-  // ==========================================
-  // Instância do Broadcast Channel
-  // ==========================================
-  private readonly accountabilitiesChannel = new BroadcastChannel('tfd-accountabilities-channel');
+export class PatientRequestAccountabilitiesComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly accountabilitiesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestAccountabilitiesDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestAccountabilitiesDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly accountabilityService = inject(PatientRequestAccountabilityService);
@@ -75,23 +98,34 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = ['name', 'created_at', 'dailies', 'status', 'actions'];
+  protected readonly displayedColumns: readonly string[] = [
+    'name',
+    'created_at',
+    'dailies',
+    'status',
+    'actions',
+  ];
   protected readonly accountabilitiesList = signal<PatientRequestAccountability[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly totalValue = signal<number>(0);
   protected readonly dataSource = new MatTableDataSource<PatientRequestAccountability>([]);
 
   // Somatório do total de diárias das prestações de contas
-  protected readonly totalAccountabilities = computed(() =>
-    this.accountabilitiesList().reduce((acc, item) => acc + (Number(item.total_dailies) || 0), 0)
+  protected readonly totalAccountabilities = computed<number>(() =>
+    this.accountabilitiesList().reduce(
+      (acc: number, item: PatientRequestAccountability) => acc + (Number(item.total_dailies) || 0),
+      0
+    )
   );
 
   // Avalia se existe alguma prestação de contas cadastrada sem diárias
-  protected readonly hasAccountabilityWithoutDailies = computed(() => {
+  protected readonly hasAccountabilityWithoutDailies = computed<boolean>(() => {
     const list = this.accountabilitiesList();
-    if (!list || list.length === 0) return false;
+    if (!list || list.length === 0) {
+      return false;
+    }
 
-    return list.some((item) => {
+    return list.some((item: PatientRequestAccountability) => {
       const totalDailies = Number(item.total_dailies) || 0;
       const dailiesArrayLength = Array.isArray(item.dailies) ? item.dailies.length : 0;
       return totalDailies === 0 && dailiesArrayLength === 0;
@@ -99,11 +133,22 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
   });
 
   // Define dinamicamente as colunas do rodapé
-  protected readonly footerColumns = computed(() =>
+  protected readonly footerColumns = computed<readonly string[]>(() =>
     this.accountabilitiesList().length > 0 ? this.displayedColumns : []
   );
 
-  private readonly requestId = computed(() => this.data?.patient_request?.id ?? null);
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+
+  // ==========================================
+  // Construtor
+  // ==========================================
+  constructor() {
+    effect(() => {
+      this.dataSource.data = this.accountabilitiesList();
+    });
+  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -113,12 +158,16 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
     this.fetchAccountabilities(true);
   }
 
+  ngOnDestroy(): void {
+    this.accountabilitiesChannel.close();
+  }
+
   // ==========================================
   // Avaliação de Permissões
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
     const roles = this.data?.roles || [];
-    return !roles.some((role) =>
+    return !roles.some((role: Role) =>
       role?.permissions?.some((p) => p?.name === permissionName)
     );
   }
@@ -127,29 +176,67 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected patientRequestAccountabilityCreate(): void {
-    this.openDialog(PatientRequestAccountabilityCreateComponent, {
-      patient_request: this.data?.patient_request
-    }, '500px');
+    this.openDialog(
+      PatientRequestAccountabilityCreateComponent,
+      { patient_request: this.data?.patient_request },
+      '500px'
+    );
   }
 
-  protected patientRequestAccountabilityDetail(accountability: PatientRequestAccountability): void {
-    this.openDialog(PatientRequestAccountabilityDetailComponent, { accountability }, '800px', 'auto', false);
+  protected patientRequestAccountabilityDetail(
+    accountability: PatientRequestAccountability
+  ): void {
+    this.openDialog(
+      PatientRequestAccountabilityDetailComponent,
+      { accountability },
+      '800px',
+      'auto',
+      false
+    );
   }
 
-  protected patientRequestAccountabilityUpdate(accountability: PatientRequestAccountability): void {
-    this.openDialog(PatientRequestAccountabilityUpdateComponent, { accountability }, '500px');
+  protected patientRequestAccountabilityUpdate(
+    accountability: PatientRequestAccountability
+  ): void {
+    this.openDialog(
+      PatientRequestAccountabilityUpdateComponent,
+      { accountability },
+      '500px'
+    );
   }
 
-  protected patientRequestAccountabilityDelete(accountability: PatientRequestAccountability): void {
-    this.openDialog(PatientRequestAccountabilityDeleteComponent, { accountability }, '400px', 'auto', true);
+  protected patientRequestAccountabilityDelete(
+    accountability: PatientRequestAccountability
+  ): void {
+    this.openDialog(
+      PatientRequestAccountabilityDeleteComponent,
+      { accountability },
+      '400px',
+      'auto',
+      true
+    );
   }
 
   protected accountabilityDailies(accountability: PatientRequestAccountability): void {
-    this.openDialog(AccountabilityDailiesComponent, { accountability, roles: this.data?.roles }, '1000px', 'auto', true);
+    this.openDialog(
+      AccountabilityDailiesComponent,
+      { accountability, roles: this.data?.roles },
+      '1000px',
+      'auto',
+      true
+    );
   }
 
-  protected patientRequestAccountabilityRequirement(accountability: PatientRequestAccountability): void {
-    this.openDialog(PatientRequestAccountabilityRequirementComponent, { accountability }, '500px', 'auto', true);
+  protected patientRequestAccountabilityRequirement(
+    accountability: PatientRequestAccountability
+  ): void {
+    this.openDialog(
+      PatientRequestAccountabilityRequirementComponent,
+      { accountability },
+      '500px',
+      'auto',
+      true
+    );
   }
 
   // ==========================================
@@ -169,57 +256,58 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
 
     this.fetchBalance();
 
-    this.accountabilityService.getAccountabilities(currentRequestId)
+    this.accountabilityService
+      .getAccountabilities(currentRequestId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (
+          response: PatientRequestAccountability[] | { data?: PatientRequestAccountability[] }
+        ) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.accountabilitiesList.set(items);
-          this.dataSource.data = items;
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           this.accountabilitiesList.set([]);
-          this.dataSource.data = [];
           const fallbackError = 'Não foi possível carregar as prestações de contas.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
   private fetchBalance(): void {
     const careId = this.data?.patient_request?.report?.patient_care?.id;
 
-    if (!careId) return;
+    if (!careId) {
+      return;
+    }
 
-    this.accountabilityService.getBalance(careId)
+    this.accountabilityService
+      .getBalance(careId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (response: any) => {
-          const balanceValue = typeof response === 'number'
-            ? response
-            : (response?.balance ?? response?.total ?? response?.value ?? 0);
+        next: (response: BalanceResponse) => {
+          const balanceValue =
+            typeof response === 'number'
+              ? response
+              : response?.balance ?? response?.total ?? response?.value ?? 0;
 
           this.totalValue.set(Number(balanceValue) || 0);
         },
         error: () => {
           this.totalValue.set(0);
-        }
+        },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.accountabilitiesChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchAccountabilities(false);
       }
     };
-
-    this.destroyRef.onDestroy(() => {
-      this.accountabilitiesChannel.close();
-    });
   }
 
   private openDialog<T>(
@@ -229,17 +317,18 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
     height = 'auto',
     requiresRefresh = true
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    })
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleAccountabilityChange();
         }
@@ -248,6 +337,6 @@ export class PatientRequestAccountabilitiesComponent implements OnInit {
 
   private handleAccountabilityChange(): void {
     this.fetchAccountabilities(false);
-    this.accountabilitiesChannel.postMessage('update');
+    this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

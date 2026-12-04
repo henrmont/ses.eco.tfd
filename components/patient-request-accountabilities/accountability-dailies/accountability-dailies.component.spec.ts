@@ -1,223 +1,317 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { MatTableDataSource } from '@angular/material/table';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+// src/app/tfd/components/patient-request-accountabilities/accountability-dailies/accountability-dailies.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AccountabilityDailiesComponent } from './accountability-dailies-component';
-import { AccountabilityService } from '../../../services/accountability-service';
-import { AccountabilityDaily } from '../../../models/accountability-daily';
+import {
+  AccountabilityDailiesComponent,
+  AccountabilityDailiesDialogData,
+} from './accountability-dailies.component';
+import { Role } from '../../../../core/models/role.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { AccountabilityDaily } from '../../../models/accountability-daily.model';
+import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
+import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
+import { AccountabilityDailyCreateComponent } from '../accountability-daily-create/accountability-daily-create.component';
+import { AccountabilityDailyDeleteComponent } from '../accountability-daily-delete/accountability-daily-delete.component';
+import { AccountabilityDailyUpdateComponent } from '../accountability-daily-update/accountability-daily-update.component';
 
-import { CreateAccountabilityDailyComponent } from '../create-accountability-daily-component/create-accountability-daily-component';
-import { UpdateAccountabilityDailyComponent } from '../update-accountability-daily-component/update-accountability-daily-component';
-import { DeleteAccountabilityDailyComponent } from '../delete-accountability-daily-component/delete-accountability-daily-component';
+class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('AccountabilityDailiesComponent', () => {
   let component: AccountabilityDailiesComponent;
   let fixture: ComponentFixture<AccountabilityDailiesComponent>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
-  // Mocks das dependências
-  let accountabilityServiceMock: any;
-  let dialogMock: any;
-  let dialogRefMock: any;
-
-  // Dados de entrada simulados via MAT_DIALOG_DATA incluindo árvore de permissões
-  const mockDialogData = {
-    accountability: {
-      id: 150
-    },
-    permissions: [
-      {
-        permissions: [
-          { name: 'EDITAR_DIARIA' },
-          { name: 'DELETAR_DIARIA' }
-        ]
-      }
-    ]
+  let broadcastChannelMock: MockBroadcastChannel;
+  let accountabilityServiceMock: {
+    getAccountabilityDailies: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
   };
 
-  // Massa de dados de diárias simuladas
-  const mockDailiesResponse: any[] = [
+  const sampleDailies: AccountabilityDaily[] = [
     {
       id: 1,
       amount: 2,
-      daily_cost: { name: 'Diária Completa', value: 120.00 }
-    },
+      daily_cost: { value: 150 },
+    } as unknown as AccountabilityDaily,
     {
       id: 2,
       amount: 3,
-      daily_cost: { name: 'Meia Diária', value: 60.00 }
-    }
+      daily_cost: { value: 100 },
+    } as unknown as AccountabilityDaily,
   ];
 
-  beforeEach(async () => {
-    accountabilityServiceMock = {
-      getAccountabilityDailies: vi.fn().mockReturnValue(of(mockDailiesResponse))
-    };
+  const baseDialogData: AccountabilityDailiesDialogData = {
+    accountability: { id: 77 } as unknown as PatientRequestAccountability,
+    roles: [
+      {
+        permissions: [{ name: 'create-accountability-daily' }],
+      } as unknown as Role,
+    ],
+  };
 
-    dialogRefMock = {
-      afterClosed: vi.fn().mockReturnValue(of(true)) // Simula fechamento confirmando ação (true)
-    };
+  async function createComponent(
+    dialogData: AccountabilityDailiesDialogData | null = baseDialogData,
+    options?: {
+      autoFetchDailies?: AccountabilityDaily[] | { data?: AccountabilityDaily[] };
+      dialogAfterClosedValue?: unknown;
+    }
+  ): Promise<void> {
+    if (options?.autoFetchDailies !== undefined) {
+      accountabilityServiceMock.getAccountabilityDailies.mockReturnValue(
+        of(options.autoFetchDailies)
+      );
+    }
 
-    dialogMock = {
-      open: vi.fn().mockReturnValue(dialogRefMock)
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [AccountabilityDailiesComponent]
-    })
-    .overrideComponent(AccountabilityDailiesComponent, {
-      set: {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [AccountabilityDailiesComponent],
         providers: [
-          { provide: AccountabilityService, useValue: accountabilityServiceMock },
-          { provide: MatDialog, useValue: dialogMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(AccountabilityDailiesComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    const afterClosedValue = options?.dialogAfterClosedValue ?? undefined;
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedValue),
+    } as unknown as MatDialogRef<unknown>);
 
     fixture = TestBed.createComponent(AccountabilityDailiesComponent);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
+    accountabilityServiceMock = {
+      getAccountabilityDailies: vi.fn(() => of(sampleDailies)),
+    };
+
+    messageServiceMock = {
+      showMessage: vi.fn(),
+    };
+
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  describe('Inicialização e Fluxo Reativo (Signals e Computed)', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
+  it('deve criar o componente, abrir BroadcastChannel, carregar diárias e calcular parciais, totais e dataSource', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
+    expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(77);
+    expect(component['isLoading']()).toBe(false);
+    expect(component['dailiesList']()).toEqual(sampleDailies);
 
-    it('deve carregar a lista de diárias e calcular subtotais e totais globais de forma reativa', () => {
-      fixture.detectChanges();
-
-      // Verifica chamada correta do serviço usando o ID da prestação de contas injetado
-      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(150);
-
-      // Valida o sinal bruto atualizado
-      expect(component['dailiesList']()).toEqual(mockDailiesResponse);
-
-      // Valida se o computed do total calculou o valor global de forma reativa ((2*120) + (3*60)) = 240 + 180
-      expect(component['totalValue']()).toBe(420.00);
-
-      // Valida se o computed do dataSource montou a estrutura com os parciais individuais recalculados
-      const computedDataSource = component['dataSource']();
-      expect(computedDataSource).toBeInstanceOf(MatTableDataSource);
-      expect(computedDataSource.data[0].partial).toBe(240.00);
-      expect(computedDataSource.data[1].partial).toBe(180.00);
-
-      // O spinner deve ser desativado
-      expect(component['isLoading']()).toBe(false);
-    });
-
-    it('deve desativar o spinner e interromper o fluxo caso o id do accountability esteja ausente (Guarda Preventiva)', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [AccountabilityDailiesComponent] })
-        .overrideComponent(AccountabilityDailiesComponent, {
-          set: {
-            providers: [
-              { provide: AccountabilityService, useValue: accountabilityServiceMock },
-              { provide: MatDialog, useValue: dialogMock },
-              { provide: MAT_DIALOG_DATA, useValue: { accountability: { id: null } } }
-            ]
-          }
-        });
-
-      const localFixture = TestBed.createComponent(AccountabilityDailiesComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
-
-      expect(accountabilityServiceMock.getAccountabilityDailies).not.toHaveBeenCalled();
-      expect(localComponent['isLoading']()).toBe(false);
-    });
-
-    it('deve desligar o loading graciosamente mesmo se a API falhar', () => {
-      accountabilityServiceMock.getAccountabilityDailies.mockReturnValue(throwError(() => new Error('Erro de API')));
-      fixture.detectChanges();
-
-      expect(component['isLoading']()).toBe(false);
-      expect(component['dailiesList']()).toEqual([]);
-    });
+    expect(component['mappedDailies']()).toEqual([
+      { ...sampleDailies[0], partial: 300 },
+      { ...sampleDailies[1], partial: 300 },
+    ]);
+    expect(component['totalValue']()).toBe(600);
+    expect(component['footerColumns']()).toEqual([
+      'name',
+      'value',
+      'amount',
+      'partial',
+      'actions',
+    ]);
+    expect(component['dataSource'].data).toEqual([
+      { ...sampleDailies[0], partial: 300 },
+      { ...sampleDailies[1], partial: 300 },
+    ]);
   });
 
-  describe('Validação da Árvore de Permissões', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
+  it('deve aceitar resposta envelopada { data }, tratar lista vazia e valores numéricos inválidos', async () => {
+    await createComponent(baseDialogData, {
+      autoFetchDailies: {
+        data: [
+          { id: 10, amount: null, daily_cost: { value: 200 } },
+          { id: 11, amount: 2, daily_cost: undefined },
+        ] as unknown as AccountabilityDaily[],
+      },
     });
 
-    it('deve retornar falso se a permissão avaliada existir dentro dos papéis (Bloqueia a restrição)', () => {
-      const hasRestriction = component['checkPermissions']('EDITAR_DIARIA');
-      expect(hasRestriction).toBe(false);
+    expect(component['mappedDailies']()[0].partial).toBe(0);
+    expect(component['mappedDailies']()[1].partial).toBe(0);
+    expect(component['totalValue']()).toBe(0);
+
+    await createComponent(baseDialogData, {
+      autoFetchDailies: [],
     });
 
-    it('deve retornar verdadeiro se a permissão fornecida não for localizada', () => {
-      const hasRestriction = component['checkPermissions']('PERMISSAO_INEXISTENTE');
-      expect(hasRestriction).toBe(true);
-    });
+    expect(component['footerColumns']()).toEqual([]);
+    expect(component['totalValue']()).toBe(0);
   });
 
-  describe('Abertura de Modais de Ação', () => {
-    const targetDaily = { id: 1, amount: 2, daily_cost: { value: 50 } } as AccountabilityDaily;
+  it('não deve chamar serviço e deve encerrar loading quando accountabilityId estiver ausente', async () => {
+    accountabilityServiceMock.getAccountabilityDailies.mockClear();
+    await createComponent(null);
 
-    beforeEach(() => {
-      fixture.detectChanges();
+    expect(accountabilityServiceMock.getAccountabilityDailies).not.toHaveBeenCalled();
+    expect(component['isLoading']()).toBe(false);
+    expect(component['dailiesList']()).toEqual([]);
+  });
+
+  it('deve gerenciar isLoading durante carregamento assíncrono de diárias', async () => {
+    const pending$ = new Subject<AccountabilityDaily[]>();
+    accountabilityServiceMock.getAccountabilityDailies.mockReturnValue(pending$.asObservable());
+
+    await createComponent(baseDialogData);
+    expect(component['isLoading']()).toBe(true);
+
+    pending$.next(sampleDailies);
+    pending$.complete();
+    fixture.detectChanges();
+
+    expect(component['isLoading']()).toBe(false);
+    expect(component['dailiesList']()).toEqual(sampleDailies);
+  });
+
+  it('deve limpar lista e exibir mensagem de erro ao falhar getAccountabilityDailies', async () => {
+    accountabilityServiceMock.getAccountabilityDailies.mockReturnValueOnce(
+      throwError(() => ({ error: { message: 'Falha específica na API.' } }))
+    );
+
+    await createComponent(baseDialogData);
+    expect(component['dailiesList']()).toEqual([]);
+    expect(component['isLoading']()).toBe(false);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha específica na API.');
+
+    accountabilityServiceMock.getAccountabilityDailies.mockReturnValueOnce(
+      throwError(() => new Error('Erro genérico'))
+    );
+
+    await createComponent(baseDialogData);
+    expect(component['dailiesList']()).toEqual([]);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      'Não foi possível carregar as diárias da prestação de contas.'
+    );
+  });
+
+  it('deve avaliar checkPermissions corretamente', async () => {
+    expect(component['checkPermissions']('create-accountability-daily')).toBe(false);
+    expect(component['checkPermissions']('delete-accountability-daily')).toBe(true);
+
+    await createComponent({
+      accountability: { id: 77 } as unknown as PatientRequestAccountability,
     });
+    expect(component['checkPermissions']('create-accountability-daily')).toBe(true);
+  });
 
-    it('deve abrir a modal CreateAccountabilityDailyComponent e atualizar a grid se confirmada', () => {
-      accountabilityServiceMock.getAccountabilityDailies.mockClear();
+  it('deve recarregar diárias ao receber mensagem "update" no BroadcastChannel e fechar canal ao destruir', () => {
+    accountabilityServiceMock.getAccountabilityDailies.mockClear();
 
-      component['createAccountabilityDaily']();
+    broadcastChannelMock.onmessage?.({ data: 'outro-evento' } as MessageEvent<string>);
+    expect(accountabilityServiceMock.getAccountabilityDailies).not.toHaveBeenCalled();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(CreateAccountabilityDailyComponent, {
-        width: '500px',
-        disableClose: true,
-        autoFocus: false,
-        data: { accountability: mockDialogData.accountability }
+    broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+    expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledTimes(1);
+    expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(77);
+
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Modais de criação, edição e exclusão de diárias', () => {
+    it('deve abrir AccountabilityDailyCreateComponent e atualizar lista + canal quando fechado com truthy', async () => {
+      await createComponent(baseDialogData, {
+        autoFetchDailies: sampleDailies,
+        dialogAfterClosedValue: true,
       });
-
-      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(150);
-    });
-
-    it('deve abrir a modal UpdateAccountabilityDailyComponent passando o registro alvo e atualizar a grid', () => {
       accountabilityServiceMock.getAccountabilityDailies.mockClear();
 
-      component['updateAccountabilityDaily'](targetDaily);
+      component['accountabilityDailyCreate']();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(UpdateAccountabilityDailyComponent, {
-        width: '500px',
-        disableClose: true,
-        autoFocus: false,
-        data: { accountability_daily: targetDaily }
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        AccountabilityDailyCreateComponent,
+        expect.objectContaining({
+          width: '500px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: { accountability: baseDialogData.accountability },
+        })
+      );
+
+      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(77);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+    });
+
+    it('deve abrir AccountabilityDailyUpdateComponent e não atualizar quando fechado com falsy', async () => {
+      await createComponent(baseDialogData, {
+        autoFetchDailies: sampleDailies,
+        dialogAfterClosedValue: false,
       });
-
-      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalled();
-    });
-
-    it('deve abrir a modal DeleteAccountabilityDailyComponent em tamanho reduzido (400px)', () => {
       accountabilityServiceMock.getAccountabilityDailies.mockClear();
+      broadcastChannelMock.postMessage.mockClear();
 
-      component['deleteAccountabilityDaily'](targetDaily);
+      component['accountabilityDailyUpdate'](sampleDailies[0]);
 
-      expect(dialogMock.open).toHaveBeenCalledWith(DeleteAccountabilityDailyComponent, {
-        width: '400px',
-        disableClose: true,
-        autoFocus: false,
-        data: { accountability_daily: targetDaily }
-      });
-
-      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalled();
-    });
-
-    it('não deve recarregar os dados do serviço se as modais forem fechadas sem ação confirmada', () => {
-      dialogRefMock.afterClosed.mockReturnValue(of(false));
-      accountabilityServiceMock.getAccountabilityDailies.mockClear();
-
-      component['updateAccountabilityDaily'](targetDaily);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        AccountabilityDailyUpdateComponent,
+        expect.objectContaining({
+          width: '500px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: { accountability_daily: sampleDailies[0] },
+        })
+      );
 
       expect(accountabilityServiceMock.getAccountabilityDailies).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('deve abrir AccountabilityDailyDeleteComponent com largura 400px e atualizar quando fechado com sucesso', async () => {
+      await createComponent(baseDialogData, {
+        autoFetchDailies: sampleDailies,
+        dialogAfterClosedValue: true,
+      });
+      accountabilityServiceMock.getAccountabilityDailies.mockClear();
+
+      component['accountabilityDailyDelete'](sampleDailies[1]);
+
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        AccountabilityDailyDeleteComponent,
+        expect.objectContaining({
+          width: '400px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: { accountability_daily: sampleDailies[1] },
+        })
+      );
+
+      expect(accountabilityServiceMock.getAccountabilityDailies).toHaveBeenCalledWith(77);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
     });
   });
 });

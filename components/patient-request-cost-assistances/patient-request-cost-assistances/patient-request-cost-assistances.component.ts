@@ -1,11 +1,21 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
 // Angular Material & CDK
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -14,10 +24,10 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core, Models e Serviços
+import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequest } from '../../../models/patient-request.model';
-import { Role } from '../../../../core/models/role.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
 // Modais do Contexto de Ajudas de Custo
@@ -25,8 +35,21 @@ import { CostAssistanceDailiesComponent } from '../cost-assistance-dailies/cost-
 import { PatientRequestCostAssistanceCreateComponent } from '../patient-request-cost-assistance-create/patient-request-cost-assistance-create.component';
 import { PatientRequestCostAssistanceDeleteComponent } from '../patient-request-cost-assistance-delete/patient-request-cost-assistance-delete.component';
 import { PatientRequestCostAssistanceDetailComponent } from '../patient-request-cost-assistance-detail/patient-request-cost-assistance-detail.component';
-import { PatientRequestCostAssistanceUpdateComponent } from '../patient-request-cost-assistance-update/patient-request-cost-assistance-update.component';
 import { PatientRequestCostAssistanceRequirementComponent } from '../patient-request-cost-assistance-requirement/patient-request-cost-assistance-requirement.component';
+import { PatientRequestCostAssistanceUpdateComponent } from '../patient-request-cost-assistance-update/patient-request-cost-assistance-update.component';
+import { Permission } from '../../../../core/models/permission.model';
+
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  initialType: 'Inicial',
+} as const;
+
+interface BalanceResponse {
+  balance?: number | string;
+  total?: number | string;
+  value?: number | string;
+}
 
 export type PatientRequestCostAssistancesDialogData = {
   patient_request?: PatientRequest;
@@ -50,22 +73,23 @@ export interface MappedCostAssistance extends PatientRequestCostAssistance {
     MatTableModule,
     MatIconModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-cost-assistances.component.html',
   styleUrl: './patient-request-cost-assistances.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestCostAssistancesComponent implements OnInit {
-  // ==========================================
-  // Instância do Broadcast Channel
-  // ==========================================
-  private readonly costAssistancesChannel = new BroadcastChannel('tfd-cost-assistances-channel');
+export class PatientRequestCostAssistancesComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestCostAssistancesDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestCostAssistancesDialogData | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
@@ -75,23 +99,35 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = ['name', 'type', 'created_at', 'dailies', 'status', 'actions'];
+  protected readonly displayedColumns: readonly string[] = [
+    'name',
+    'type',
+    'created_at',
+    'dailies',
+    'status',
+    'actions',
+  ];
   protected readonly costAssistancesList = signal<PatientRequestCostAssistance[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly totalValue = signal<number>(0);
   protected readonly dataSource = new MatTableDataSource<PatientRequestCostAssistance>([]);
 
   // Somatório do total de diárias das ajudas de custo
-  protected readonly totalCostAssistances = computed(() =>
-    this.costAssistancesList().reduce((acc, item) => acc + (Number(item.total_dailies) || 0), 0)
+  protected readonly totalCostAssistances = computed<number>(() =>
+    this.costAssistancesList().reduce(
+      (acc: number, item: PatientRequestCostAssistance) => acc + (Number(item.total_dailies) || 0),
+      0
+    )
   );
 
   // Avalia se existe alguma ajuda de custo cadastrada sem diárias
-  protected readonly hasCostAssistanceWithoutDailies = computed(() => {
+  protected readonly hasCostAssistanceWithoutDailies = computed<boolean>(() => {
     const list = this.costAssistancesList();
-    if (!list || list.length === 0) return false;
+    if (!list || list.length === 0) {
+      return false;
+    }
 
-    return list.some((item) => {
+    return list.some((item: PatientRequestCostAssistance) => {
       const totalDailies = Number(item.total_dailies) || 0;
       const dailiesArrayLength = Array.isArray(item.dailies) ? item.dailies.length : 0;
       return totalDailies === 0 && dailiesArrayLength === 0;
@@ -99,16 +135,29 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
   });
 
   // Define dinamicamente as colunas do rodapé
-  protected readonly footerColumns = computed(() =>
+  protected readonly footerColumns = computed<readonly string[]>(() =>
     this.costAssistancesList().length > 0 ? this.displayedColumns : []
   );
 
   // Verifica se existe ajuda de custo do tipo "Inicial"
-  protected readonly hasInitialCostAssistance = computed(() =>
-    this.costAssistancesList().some(item => item.type === 'Inicial')
+  protected readonly hasInitialCostAssistance = computed<boolean>(() =>
+    this.costAssistancesList().some(
+      (item: PatientRequestCostAssistance) => item.type === COMPONENT_CONFIG.initialType
+    )
   );
 
-  private readonly requestId = computed(() => this.data?.patient_request?.id ?? null);
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+
+  // ==========================================
+  // Construtor
+  // ==========================================
+  constructor() {
+    effect(() => {
+      this.dataSource.data = this.costAssistancesList();
+    });
+  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -118,13 +167,17 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
     this.fetchCostAssistances(true);
   }
 
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
+  }
+
   // ==========================================
   // Avaliação de Permissões
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
     const roles = this.data?.roles || [];
-    return !roles.some((role) =>
-      role?.permissions?.some((p) => p?.name === permissionName)
+    return !roles.some((role: Role) =>
+      role?.permissions?.some((p: Permission) => p?.name === permissionName)
     );
   }
 
@@ -132,32 +185,72 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected patientRequestCostAssistanceCreate(): void {
-    this.openDialog(PatientRequestCostAssistanceCreateComponent, {
-      patient_request: {
-        ...this.data?.patient_request,
-        has_initial_cost_assistance: this.hasInitialCostAssistance()
-      }
-    }, '800px');
+    this.openDialog(
+      PatientRequestCostAssistanceCreateComponent,
+      {
+        patient_request: {
+          ...this.data?.patient_request,
+          has_initial_cost_assistance: this.hasInitialCostAssistance(),
+        },
+      },
+      '800px'
+    );
   }
 
-  protected patientRequestCostAssistanceDetail(costAssistance: PatientRequestCostAssistance): void {
-    this.openDialog(PatientRequestCostAssistanceDetailComponent, { cost_assistance: costAssistance }, '800px', 'auto', false);
+  protected patientRequestCostAssistanceDetail(
+    costAssistance: PatientRequestCostAssistance
+  ): void {
+    this.openDialog(
+      PatientRequestCostAssistanceDetailComponent,
+      { cost_assistance: costAssistance },
+      '800px',
+      'auto',
+      false
+    );
   }
 
-  protected patientRequestCostAssistanceUpdate(costAssistance: PatientRequestCostAssistance): void {
-    this.openDialog(PatientRequestCostAssistanceUpdateComponent, { cost_assistance: costAssistance }, '800px');
+  protected patientRequestCostAssistanceUpdate(
+    costAssistance: PatientRequestCostAssistance
+  ): void {
+    this.openDialog(
+      PatientRequestCostAssistanceUpdateComponent,
+      { cost_assistance: costAssistance },
+      '800px'
+    );
   }
 
-  protected patientRequestCostAssistanceDelete(costAssistance: PatientRequestCostAssistance): void {
-    this.openDialog(PatientRequestCostAssistanceDeleteComponent, { cost_assistance: costAssistance }, '400px', 'auto', true);
+  protected patientRequestCostAssistanceDelete(
+    costAssistance: PatientRequestCostAssistance
+  ): void {
+    this.openDialog(
+      PatientRequestCostAssistanceDeleteComponent,
+      { cost_assistance: costAssistance },
+      '400px',
+      'auto',
+      true
+    );
   }
 
   protected costAssistanceDailies(costAssistance: PatientRequestCostAssistance): void {
-    this.openDialog(CostAssistanceDailiesComponent, { cost_assistance: costAssistance, roles: this.data?.roles }, '1000px', 'auto', true);
+    this.openDialog(
+      CostAssistanceDailiesComponent,
+      { cost_assistance: costAssistance, roles: this.data?.roles },
+      '1000px',
+      'auto',
+      true
+    );
   }
 
-  protected patientRequestCostAssistanceRequirement(costAssistance: PatientRequestCostAssistance): void {
-    this.openDialog(PatientRequestCostAssistanceRequirementComponent, { cost_assistance: costAssistance }, '500px', 'auto', true);
+  protected patientRequestCostAssistanceRequirement(
+    costAssistance: PatientRequestCostAssistance
+  ): void {
+    this.openDialog(
+      PatientRequestCostAssistanceRequirementComponent,
+      { cost_assistance: costAssistance },
+      '500px',
+      'auto',
+      true
+    );
   }
 
   // ==========================================
@@ -177,57 +270,60 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
 
     this.fetchBalance();
 
-    this.costAssistanceService.getCostAssistances(currentRequestId)
+    this.costAssistanceService
+      .getCostAssistances(currentRequestId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (
+          response:
+            | PatientRequestCostAssistance[]
+            | { data?: PatientRequestCostAssistance[] }
+        ) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.costAssistancesList.set(items);
-          this.dataSource.data = items;
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           this.costAssistancesList.set([]);
-          this.dataSource.data = [];
           const fallbackError = 'Não foi possível carregar as ajudas de custo.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
   private fetchBalance(): void {
     const careId = this.data?.patient_request?.report?.patient_care?.id;
 
-    if (!careId) return;
+    if (!careId) {
+      return;
+    }
 
-    this.costAssistanceService.getBalance(careId)
+    this.costAssistanceService
+      .getBalance(careId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (response: any) => {
-          const balanceValue = typeof response === 'number'
-            ? response
-            : (response?.balance ?? response?.total ?? response?.value ?? 0);
+        next: (response: number | BalanceResponse | null | undefined) => {
+          const balanceValue =
+            typeof response === 'number'
+              ? response
+              : response?.balance ?? response?.total ?? response?.value ?? 0;
 
           this.totalValue.set(Number(balanceValue) || 0);
         },
         error: () => {
           this.totalValue.set(0);
-        }
+        },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.costAssistancesChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchCostAssistances(false);
       }
     };
-
-    this.destroyRef.onDestroy(() => {
-      this.costAssistancesChannel.close();
-    });
   }
 
   private openDialog<T>(
@@ -237,17 +333,18 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
     height = 'auto',
     requiresRefresh = true
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    })
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleCostAssistanceChange();
         }
@@ -256,6 +353,6 @@ export class PatientRequestCostAssistancesComponent implements OnInit {
 
   private handleCostAssistanceChange(): void {
     this.fetchCostAssistances(false);
-    this.costAssistancesChannel.postMessage('update');
+    this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

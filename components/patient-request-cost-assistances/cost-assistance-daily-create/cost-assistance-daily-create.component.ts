@@ -3,13 +3,20 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnDestroy,
   OnInit,
   effect,
   inject,
-  signal
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { finalize } from 'rxjs';
 
 // Angular Material & Bibliotecas Externas
@@ -29,9 +36,11 @@ import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  minAmount: 1,
+} as const;
 
 export type CostAssistanceDailyCreateDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
@@ -56,17 +65,22 @@ interface ErrorMessage {
     MatSelectModule,
     MatIconModule,
     MatProgressSpinnerModule,
-    NgxMaskDirective
+    NgxMaskDirective,
   ],
   templateUrl: './cost-assistance-daily-create.component.html',
   styleUrl: './cost-assistance-daily-create.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CostAssistanceDailyCreateComponent implements OnInit {
+export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<CostAssistanceDailyCreateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<CostAssistanceDailyCreateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialogRef = inject(MatDialogRef<CostAssistanceDailyCreateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
@@ -85,12 +99,12 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
-      { type: 'required', message: 'O tipo de diária é obrigatório.' }
+      { type: 'required', message: 'O tipo de diária é obrigatório.' },
     ],
     amount: [
       { type: 'required', message: 'A quantidade é obrigatória.' },
-      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' }
-    ]
+      { type: 'min', message: 'A quantidade mínima deve ser igual a 1.' },
+    ],
   };
 
   // ==========================================
@@ -100,7 +114,9 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
     effect(() => {
       const submitting = this.isSubmitting();
 
-      if (!this.createCostAssistanceDailyForm) return;
+      if (!this.createCostAssistanceDailyForm) {
+        return;
+      }
 
       if (submitting) {
         this.createCostAssistanceDailyForm.disable({ emitEvent: false });
@@ -116,6 +132,10 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
     this.fetchDailyCosts();
+  }
+
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
   }
 
   // ==========================================
@@ -137,20 +157,24 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
 
     const payload = this.createCostAssistanceDailyForm.getRawValue();
 
-    this.costAssistanceService.createCostAssistanceDaily(costAssistanceId, payload)
+    this.costAssistanceService
+      .createCostAssistanceDaily(costAssistanceId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Diária adicionada com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Diária adicionada com sucesso!'
+          );
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Ocorreu um erro ao vincular a diária.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -160,7 +184,10 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
   private initForm(): void {
     this.createCostAssistanceDailyForm = this.fb.group({
       daily_cost_id: [null, [Validators.required]],
-      amount: [null, [Validators.required, Validators.min(1)]]
+      amount: [
+        null,
+        [Validators.required, Validators.min(COMPONENT_CONFIG.minAmount)],
+      ],
     });
   }
 
@@ -168,19 +195,20 @@ export class CostAssistanceDailyCreateComponent implements OnInit {
    * Busca as opções de tipos de diária disponíveis no sistema.
    */
   private fetchDailyCosts(): void {
-    this.costAssistanceService.getDailyCosts()
+    this.costAssistanceService
+      .getDailyCosts()
       .pipe(
         finalize(() => this.isLoadingOptions.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (response: DailyCost[] | { data?: DailyCost[] }) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.dailyCostsOptions.set(items);
         },
         error: () => {
           this.messageService.showMessage('Falha ao carregar as opções de diária.');
-        }
+        },
       });
   }
 }

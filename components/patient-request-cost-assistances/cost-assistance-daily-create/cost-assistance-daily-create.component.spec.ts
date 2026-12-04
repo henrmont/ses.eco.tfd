@@ -1,207 +1,272 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-cost-assistances/cost-assistance-daily-create/cost-assistance-daily-create.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CreateCostAssistanceDailyComponent } from './create-cost-assistance-daily-component';
-import { CostAssistanceService } from '../../../services/cost-assistance-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  CostAssistanceDailyCreateComponent,
+  CostAssistanceDailyCreateDialogData,
+} from './cost-assistance-daily-create.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { DailyCost } from '../../../models/daily-cost.model';
+import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
+import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-describe('CreateCostAssistanceDailyComponent', () => {
-  let component: CreateCostAssistanceDailyComponent;
-  let fixture: ComponentFixture<CreateCostAssistanceDailyComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let costAssistanceServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('CostAssistanceDailyCreateComponent', () => {
+  let component: CostAssistanceDailyCreateComponent;
+  let fixture: ComponentFixture<CostAssistanceDailyCreateComponent>;
 
-  const mockDialogData = {
-    cost_assistance: {
-      id: 770
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let costAssistanceServiceMock: {
+    getDailyCosts: ReturnType<typeof vi.fn>;
+    createCostAssistanceDaily: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
-  const mockDailyCostsResponse = [
-    { id: 10, name: 'Alimentação Integral', value: 80.00 },
-    { id: 11, name: 'Pernoite', value: 150.00 }
+  const sampleDailyCosts: DailyCost[] = [
+    { id: 1, name: 'Diária Completa', value: 150 } as unknown as DailyCost,
+    { id: 2, name: 'Meia Diária', value: 75 } as unknown as DailyCost,
   ];
 
+  const baseDialogData: CostAssistanceDailyCreateDialogData = {
+    cost_assistance: {
+      id: 45,
+    } as unknown as PatientRequestCostAssistance,
+  };
+
+  async function createComponent(
+    dialogData: CostAssistanceDailyCreateDialogData | null = baseDialogData,
+    options?: {
+      dailyCostsResponse?: DailyCost[] | { data?: DailyCost[] };
+    }
+  ): Promise<void> {
+    if (options?.dailyCostsResponse !== undefined) {
+      costAssistanceServiceMock.getDailyCosts.mockReturnValue(of(options.dailyCostsResponse));
+    }
+
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [CostAssistanceDailyCreateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestCostAssistanceService, useValue: costAssistanceServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(CostAssistanceDailyCreateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(CostAssistanceDailyCreateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     costAssistanceServiceMock = {
-      getDailyCosts: vi.fn().mockReturnValue(of(mockDailyCostsResponse)),
-      createCostAssistanceDaily: vi.fn()
+      getDailyCosts: vi.fn(() => of(sampleDailyCosts)),
+      createCostAssistanceDaily: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [
-        CreateCostAssistanceDailyComponent
-      ],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .overrideComponent(CreateCostAssistanceDailyComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(CreateCostAssistanceDailyComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente com sucesso, inicializar o formulário e carregar as opções de diárias', () => {
-    fixture.detectChanges(); // Aciona o ngOnInit e consequentemente o fetchDailyCosts()
-
+  it('deve criar o componente, abrir BroadcastChannel, inicializar formulário e carregar opções de diária', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-cost-assistances-channel');
+    expect(component['createCostAssistanceDailyForm']).toBeDefined();
     expect(component['isSubmitting']()).toBe(false);
     expect(component['isLoadingOptions']()).toBe(false);
-    expect(component['createCostAssistanceDailyForm']).toBeTruthy();
-    
-    // Valida inicialização limpa dos campos
-    expect(component['createCostAssistanceDailyForm'].get('daily_cost_id')?.value).toBeNull();
-    expect(component['createCostAssistanceDailyForm'].get('amount')?.value).toBeNull();
-
-    // Valida o preenchimento do signal de opções
-    expect(costAssistanceServiceMock.getDailyCosts).toHaveBeenCalled();
-    expect(component['dailyCostsOptions']()).toEqual(mockDailyCostsResponse);
+    expect(costAssistanceServiceMock.getDailyCosts).toHaveBeenCalledTimes(1);
+    expect(component['dailyCostsOptions']()).toEqual(sampleDailyCosts);
   });
 
-  it('deve disparar mensagem de aviso se a API de carregar as opções falhar na inicialização', () => {
-    costAssistanceServiceMock.getDailyCosts.mockReturnValue(throwError(() => new Error('Erro de Conexão')));
-    fixture.detectChanges();
-
-    expect(component['isLoadingOptions']()).toBe(false);
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha ao carregar as opções de diária.');
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Fluxo de Submissão do Formulário de Vínculo de Diária (onSubmit)', () => {
-    beforeEach(() => {
+  describe('Carregamento de opções de diária (fetchDailyCosts)', () => {
+    it('deve aceitar resposta encapsulada em { data } ao carregar opções', async () => {
+      await createComponent(baseDialogData, {
+        dailyCostsResponse: { data: [sampleDailyCosts[0]] },
+      });
+
+      expect(component['dailyCostsOptions']()).toEqual([sampleDailyCosts[0]]);
+      expect(component['isLoadingOptions']()).toBe(false);
+    });
+
+    it('deve gerenciar isLoadingOptions durante carregamento assíncrono e exibir erro ao falhar', async () => {
+      const pending$ = new Subject<DailyCost[]>();
+      costAssistanceServiceMock.getDailyCosts.mockReturnValueOnce(pending$.asObservable());
+
+      await createComponent(baseDialogData);
+      expect(component['isLoadingOptions']()).toBe(true);
+
+      pending$.next(sampleDailyCosts);
+      pending$.complete();
       fixture.detectChanges();
-      
-      // 🛡️ Garante que o objeto data seja resetado para o estado íntegro original antes de cada teste
-      (component as any).data = {
-        cost_assistance: {
-          id: 770
-        }
-      };
+      expect(component['isLoadingOptions']()).toBe(false);
+      expect(component['dailyCostsOptions']()).toEqual(sampleDailyCosts);
+
+      costAssistanceServiceMock.getDailyCosts.mockReturnValueOnce(
+        throwError(() => new Error('Falha ao buscar opções'))
+      );
+
+      await createComponent(baseDialogData);
+      expect(component['isLoadingOptions']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Falha ao carregar as opções de diária.'
+      );
     });
+  });
 
-    it('deve barrar a submissão e marcar campos se o formulário estiver inválido por falta de preenchimento', () => {
-      expect(component['createCostAssistanceDailyForm'].invalid).toBe(true);
+  describe('Validação do formulário', () => {
+    it('deve marcar campos obrigatórios e validar quantidade mínima igual a 1', () => {
+      const form = component['createCostAssistanceDailyForm'];
+      expect(form.valid).toBe(false);
 
+      form.patchValue({ daily_cost_id: 1, amount: 0 });
+      expect(form.get('amount')?.hasError('min')).toBe(true);
+      expect(form.valid).toBe(false);
+
+      form.patchValue({ daily_cost_id: 1, amount: 2 });
+      expect(form.valid).toBe(true);
+    });
+  });
+
+  describe('Envio do formulário (onSubmit)', () => {
+    it('não deve chamar createCostAssistanceDaily quando formulário for inválido ou costAssistanceId estiver ausente', async () => {
       component['onSubmit']();
-
       expect(costAssistanceServiceMock.createCostAssistanceDaily).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+      expect(component['createCostAssistanceDailyForm'].get('daily_cost_id')?.touched).toBe(true);
+      expect(component['createCostAssistanceDailyForm'].get('amount')?.touched).toBe(true);
 
-    it('deve barrar a submissão se a quantidade enviada for menor que 1 (validação customizada do min)', () => {
-      component['createCostAssistanceDailyForm'].patchValue({ daily_cost_id: 10, amount: 0 });
-      expect(component['createCostAssistanceDailyForm'].invalid).toBe(true);
-
-      component['onSubmit']();
-
-      expect(costAssistanceServiceMock.createCostAssistanceDaily).not.toHaveBeenCalled();
-    });
-
-    it('deve barrar a submissão se o ID da ajuda de custo não for localizado nos dados injetados na modal', () => {
-      // 1. Resetamos o TestBed especificamente para este teste para injetar o dado nulo na raiz
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        imports: [CreateCostAssistanceDailyComponent],
-        providers: [
-          { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: { cost_assistance: null } }
-        ]
-      });
-
-      // 2. Criamos uma nova fixture isolada para este cenário
-      const localFixture = TestBed.createComponent(CreateCostAssistanceDailyComponent);
-      const localComponent = localFixture.componentInstance;
-      
-      localFixture.detectChanges();
-
-      // 3. Forçamos o formulário a ser VÁLIDO para garantir que ele passaria se o ID existisse
-      localComponent['createCostAssistanceDailyForm'].patchValue({ daily_cost_id: 10, amount: 2 });
-
-      // 4. Dispara a submissão
-      localComponent['onSubmit']();
-
-      // 5. Valida se a trava de segurança barrou a chamada da API (o comportamento esperado é o return silencioso)
-      expect(costAssistanceServiceMock.createCostAssistanceDaily).not.toHaveBeenCalled();
-      expect(messageServiceMock.showMessage).not.toHaveBeenCalled(); // 👈 Corrigido: Não deve chamar mensagem nenhuma!
-    });
-
-    it('deve criar a diária com sucesso utilizando getRawValue, exibir mensagem de sucesso e fechar a modal', () => {
+      await createComponent(null);
       component['createCostAssistanceDailyForm'].patchValue({
-        daily_cost_id: 11,
-        amount: 3
+        daily_cost_id: 1,
+        amount: 2,
       });
+      component['onSubmit']();
+      expect(costAssistanceServiceMock.createCostAssistanceDaily).not.toHaveBeenCalled();
+    });
 
-      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValue(of({ message: 'Diária adicionada com sucesso!' }));
+    it('deve desabilitar o formulário enquanto envia, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValue(pending$.asObservable());
+
+      component['createCostAssistanceDailyForm'].patchValue({
+        daily_cost_id: 1,
+        amount: 3,
+      });
 
       component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['createCostAssistanceDailyForm'].disabled).toBe(true);
+      expect(costAssistanceServiceMock.createCostAssistanceDaily).toHaveBeenCalledWith(45, {
+        daily_cost_id: 1,
+        amount: 3,
+      });
+
+      // Evita disparo duplicado enquanto já está enviando
+      component['onSubmit']();
+      expect(costAssistanceServiceMock.createCostAssistanceDaily).toHaveBeenCalledTimes(1);
+
+      pending$.next({ message: 'Diária vinculada com sucesso!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(costAssistanceServiceMock.createCostAssistanceDaily).toHaveBeenCalledWith(770, {
-        daily_cost_id: 11,
-        amount: 3
-      });
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária adicionada com sucesso!');
+      expect(component['createCostAssistanceDailyForm'].enabled).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária vinculada com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve tratar e expor erros amigáveis retornados pela API se o backend recusar a requisição', () => {
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValue(of({} as ApiResponse));
+
       component['createCostAssistanceDailyForm'].patchValue({
-        daily_cost_id: 10,
-        amount: 1
+        daily_cost_id: 2,
+        amount: 1,
       });
 
-      const mockApiError = { error: { message: 'Não é permitido adicionar diárias duplicadas para esta mesma ajuda.' } };
-      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValue(throwError(() => mockApiError));
-
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Não é permitido adicionar diárias duplicadas para esta mesma ajuda.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária adicionada com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve acionar a string de fallback padrão quando o servidor retornar um erro genérico sem mensagem explícita', () => {
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
       component['createCostAssistanceDailyForm'].patchValue({
-        daily_cost_id: 11,
-        amount: 5
+        daily_cost_id: 1,
+        amount: 2,
       });
 
-      const mockRawError = { status: 400, statusText: 'Bad Request' };
-      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValue(throwError(() => mockRawError));
+      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Diária já cadastrada para esta ajuda.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao vincular a diária.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Diária já cadastrada para esta ajuda.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['createCostAssistanceDailyForm'].enabled).toBe(true);
+
+      costAssistanceServiceMock.createCostAssistanceDaily.mockReturnValueOnce(
+        throwError(() => new Error('Falha inesperada'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao vincular a diária.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

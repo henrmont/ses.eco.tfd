@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -13,6 +13,11 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+} as const;
+
 export type PatientRequestFinishBackDialogData = {
   patient_request?: PatientRequest;
   back_to_cost_assistance?: string;
@@ -24,17 +29,22 @@ export type PatientRequestFinishBackDialogData = {
   imports: [
     MatButtonModule,
     MatDialogModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-finish-back.component.html',
   styleUrl: './patient-request-finish-back.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestFinishBackComponent {
+export class PatientRequestFinishBackComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestFinishBackDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestFinishBackDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PatientRequestFinishBackComponent>);
@@ -46,10 +56,20 @@ export class PatientRequestFinishBackComponent {
   protected readonly isSubmitting = signal<boolean>(false);
 
   // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
+  }
+
+  // ==========================================
   // Getters para Facilitação do Template
   // ==========================================
   protected get backToCostAssistance(): string {
-    return this.data?.patient_request?.back_to_cost_assistance || 'Informação de retorno não disponível.';
+    return (
+      this.data?.patient_request?.back_to_cost_assistance ||
+      'Informação de retorno não disponível.'
+    );
   }
 
   // ==========================================
@@ -63,22 +83,30 @@ export class PatientRequestFinishBackComponent {
       return;
     }
 
+    if (this.isSubmitting()) {
+      return;
+    }
+
     this.isSubmitting.set(true);
 
-    this.costAssistanceService.finishBackPatientRequest(requestId)
+    this.costAssistanceService
+      .finishBackPatientRequest(requestId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Retorno da solicitação finalizado com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Retorno da solicitação finalizado com sucesso!'
+          );
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Erro ao tentar finalizar o retorno da solicitação.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 }

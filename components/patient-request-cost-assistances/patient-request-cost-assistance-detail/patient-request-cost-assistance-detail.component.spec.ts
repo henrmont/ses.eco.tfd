@@ -1,114 +1,132 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-cost-assistances/patient-request-cost-assistance-detail/patient-request-cost-assistance-detail.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ShowCostAssistanceComponent } from './show-cost-assistance-component';
+import {
+  PatientRequestCostAssistanceDetailComponent,
+  PatientRequestCostAssistanceDetailDialogData,
+} from './patient-request-cost-assistance-detail.component';
+import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 
-describe('ShowCostAssistanceComponent', () => {
-  let component: ShowCostAssistanceComponent;
-  let fixture: ComponentFixture<ShowCostAssistanceComponent>;
+describe('PatientRequestCostAssistanceDetailComponent', () => {
+  let component: PatientRequestCostAssistanceDetailComponent;
+  let fixture: ComponentFixture<PatientRequestCostAssistanceDetailComponent>;
 
-  // Massa de dados fake simulando os dados injetados na modal
-  const mockDialogData = {
+  const baseDialogData: PatientRequestCostAssistanceDetailDialogData = {
     cost_assistance: {
-      id: 120,
-      name: 'Ajuda de Custo para Tratamento fora do Domicílio',
-      type: 'TFD',
-      created_at: '2026-07-02T00:00:00.000Z',
-      total_dailies: 450.00,
-      cost_assistance_dailies: [
-        {
-          id: 1,
-          amount: 3,
-          daily_cost: {
-            name: 'Diária Alimentação Completa',
-            value: 150.00
-          }
-        }
-      ]
-    }
+      id: 77,
+      name: 'Ajuda de Custo Inicial',
+      passenger: {
+        is_patient: true,
+        patient: { name: 'João Paciente' },
+      },
+    } as unknown as PatientRequestCostAssistance,
   };
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [ShowCostAssistanceComponent]
-    })
-    // 🚀 Isolando os providers diretamente no escopo do componente com OnPush
-    .overrideComponent(ShowCostAssistanceComponent, {
-      set: {
+  async function createComponent(
+    dialogData: PatientRequestCostAssistanceDetailDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestCostAssistanceDetailComponent],
         providers: [
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestCostAssistanceDetailComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
 
-    fixture = TestBed.createComponent(ShowCostAssistanceComponent);
+    fixture = TestBed.createComponent(PatientRequestCostAssistanceDetailComponent);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await createComponent();
   });
 
-  describe('Inicialização e Mapeamento de Dados', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
-    });
-
-    it('deve injetar e expor os dados da ajuda de custo corretamente via MAT_DIALOG_DATA', () => {
-      fixture.detectChanges();
-      
-      expect(component['data']).toBeDefined();
-      expect(component['data']?.cost_assistance?.id).toBe(120);
-      expect(component['data']?.cost_assistance?.name).toBe('Ajuda de Custo para Tratamento fora do Domicílio');
-      expect(component['data']?.cost_assistance?.cost_assistance_dailies.length).toBe(1);
-    });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  describe('Comportamento Defensivo do Template (Safe Navigation)', () => {
-    it('deve inicializar sem quebrar a renderização caso o objeto cost_assistance venha nulo ou indefinido', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [ShowCostAssistanceComponent] })
-        .overrideComponent(ShowCostAssistanceComponent, {
-          set: {
-            providers: [
-              { provide: MAT_DIALOG_DATA, useValue: { cost_assistance: null } }
-            ]
-          }
-        });
+  it('deve criar o componente e expor dados do passageiro quando for paciente', () => {
+    expect(component).toBeTruthy();
+    expect(component['data']).toEqual(baseDialogData);
+    expect(component['passengerName']).toBe('João Paciente');
+    expect(component['passengerTypeLabel']).toBe('Paciente');
+  });
 
-      const localFixture = TestBed.createComponent(ShowCostAssistanceComponent);
-      const localComponent = localFixture.componentInstance;
-      
-      expect(() => localFixture.detectChanges()).not.toThrow();
-      expect(localComponent['data']?.cost_assistance).toBeNull();
+  it('deve usar o próprio passengerRelation como entidade de fallback quando is_patient for true e patient estiver ausente', async () => {
+    await createComponent({
+      cost_assistance: {
+        id: 78,
+        passenger: {
+          is_patient: true,
+          full_name: 'Carlos da Silva',
+        },
+      } as unknown as PatientRequestCostAssistance,
     });
 
-    it('deve renderizar a linha vazia (@empty) no template quando não houver diárias vinculadas', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [ShowCostAssistanceComponent] })
-        .overrideComponent(ShowCostAssistanceComponent, {
-          set: {
-            providers: [
-              { 
-                provide: MAT_DIALOG_DATA, 
-                useValue: { 
-                  cost_assistance: { 
-                    ...mockDialogData.cost_assistance, 
-                    cost_assistance_dailies: [] 
-                  } 
-                } 
-              }
-            ]
-          }
-        });
+    expect(component['passengerName']).toBe('Carlos da Silva');
+    expect(component['passengerTypeLabel']).toBe('Paciente');
+  });
 
-      const localFixture = TestBed.createComponent(ShowCostAssistanceComponent);
-      localFixture.detectChanges();
-      
-      const compiled = localFixture.nativeElement as HTMLElement;
-      const emptyRow = compiled.querySelector('.empty-row');
-      
-      expect(emptyRow).toBeTruthy();
-      expect(emptyRow?.textContent?.trim()).toBe('Nenhuma diária vinculada à ajuda de custo.');
+  it('deve expor dados do acompanhante usando name ou full_name quando is_patient for false', async () => {
+    await createComponent({
+      cost_assistance: {
+        id: 79,
+        passenger: {
+          is_patient: false,
+          escort: { name: 'Ana Acompanhante' },
+        },
+      } as unknown as PatientRequestCostAssistance,
     });
+
+    expect(component['passengerName']).toBe('Ana Acompanhante');
+    expect(component['passengerTypeLabel']).toBe('Acompanhante');
+
+    await createComponent({
+      cost_assistance: {
+        id: 80,
+        passenger: {
+          is_patient: false,
+          escort: { full_name: 'Bruno Acompanhante' },
+        },
+      } as unknown as PatientRequestCostAssistance,
+    });
+
+    expect(component['passengerName']).toBe('Bruno Acompanhante');
+    expect(component['passengerTypeLabel']).toBe('Acompanhante');
+  });
+
+  it('deve retornar "Não informado" e null quando passenger ou cost_assistance estiverem ausentes', async () => {
+    await createComponent({
+      cost_assistance: {
+        id: 81,
+        passenger: {
+          is_patient: false,
+          escort: {},
+        },
+      } as unknown as PatientRequestCostAssistance,
+    });
+
+    expect(component['passengerName']).toBe('Não informado');
+    expect(component['passengerTypeLabel']).toBe('Acompanhante');
+
+    await createComponent({
+      cost_assistance: { id: 82 } as unknown as PatientRequestCostAssistance,
+    });
+
+    expect(component['passengerName']).toBe('Não informado');
+    expect(component['passengerTypeLabel']).toBeNull();
+
+    await createComponent(null);
+
+    expect(component['passengerName']).toBe('Não informado');
+    expect(component['passengerTypeLabel']).toBeNull();
   });
 });

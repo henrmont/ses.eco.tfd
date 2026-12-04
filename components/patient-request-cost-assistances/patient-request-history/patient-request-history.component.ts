@@ -1,26 +1,57 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
 import { saveAs } from 'file-saver';
+import { finalize } from 'rxjs';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatCardModule } from '@angular/material/card';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatCardModule } from '@angular/material/card';
 
-// Modelos, Serviços e Componentes Relacionados
-import { PatientRequest } from '../../../models/patient-request.model';
-import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
-import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
+// Core, Services & Models
+import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
+import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
+
+// Modais e Componentes Relacionados
+import { PatientRequestOpinionDetailComponent } from '../../patient-request-opinions/patient-request-opinion-detail/patient-request-opinion-detail.component';
 import { PatientRequestDetailComponent } from '../../patient-requests/patient-request-detail/patient-request-detail.component';
 import { PatientRequestMoveFromHistoryComponent } from '../patient-request-move-from-history/patient-request-move-from-history.component';
-import { PatientRequestOpinionDetailComponent } from '../../patient-request-opinions/patient-request-opinion-detail/patient-request-opinion-detail.component';
+
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  storageContext: 'tfd',
+} as const;
+
+export type PatientRequestHistoryDialogData = {
+  patient_request?: PatientRequest;
+};
+
+interface DialogDimensions {
+  width?: string;
+  height?: string;
+}
+
+interface DownloadArchiveResponse {
+  archive?: Blob | string;
+}
 
 @Component({
   selector: 'app-patient-request-history',
@@ -33,27 +64,108 @@ import { PatientRequestOpinionDetailComponent } from '../../patient-request-opin
     MatTooltipModule,
     MatProgressSpinnerModule,
     MatExpansionModule,
-    MatCardModule
+    MatCardModule,
   ],
   templateUrl: './patient-request-history.component.html',
   styleUrl: './patient-request-history.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestHistoryComponent implements OnInit {
-  // Injeções de dependência modernas via inject()
-  protected readonly data = inject(MAT_DIALOG_DATA);
+export class PatientRequestHistoryComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
+  // ==========================================
+  // Injeção de Dependências
+  // ==========================================
+  protected readonly data = inject<PatientRequestHistoryDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialog = inject(MatDialog);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
   private readonly storageService = inject(StorageService);
+  private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
-  // Propriedades reativas expostas para o Template via Signals
+  // ==========================================
+  // Propriedades e Estado Reativo
+  // ==========================================
   protected readonly isLoading = signal<boolean>(true);
   protected readonly patient_requests = signal<PatientRequest[]>([]);
 
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
   ngOnInit(): void {
     this.getHistoryPatientRequests();
   }
+
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
+  }
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
+  protected download(archiveId: number | null | undefined, name: string): void {
+    if (!archiveId) {
+      return;
+    }
+
+    this.storageService
+      .download(COMPONENT_CONFIG.storageContext, archiveId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response: DownloadArchiveResponse) => {
+          if (response?.archive) {
+            saveAs(response.archive, name);
+          }
+        },
+        error: (err: { error?: { message?: string } }) => {
+          const fallbackError = 'Não foi possível baixar o arquivo.';
+          this.messageService.showMessage(err?.error?.message || fallbackError);
+        },
+      });
+  }
+
+  protected clickEvent(event: MouseEvent): void {
+    event.stopPropagation();
+  }
+
+  protected showPatientRequest(patientRequest: PatientRequest): void {
+    this.openDialog(
+      PatientRequestDetailComponent,
+      { patient_request: patientRequest },
+      { width: '1000px', height: 'auto' }
+    );
+  }
+
+  protected showOpinion(opinion: PatientRequestOpinion): void {
+    this.openDialog(PatientRequestOpinionDetailComponent, { opinion });
+  }
+
+  protected movePatientRequestFromHistory(patientRequest: PatientRequest): void {
+    this.openDialog<
+      PatientRequestMoveFromHistoryComponent,
+      { patient_request: PatientRequest },
+      boolean
+    >(
+      PatientRequestMoveFromHistoryComponent,
+      { patient_request: patientRequest },
+      { width: '400px', height: 'auto' }
+    )
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((result: boolean | undefined) => {
+        if (result) {
+          this.getHistoryPatientRequests();
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+        }
+      });
+  }
+
+  // ==========================================
+  // Métodos Privados / Auxiliares
+  // ==========================================
 
   /**
    * Busca o histórico de requisições de forma reativa e segura.
@@ -69,68 +181,39 @@ export class PatientRequestHistoryComponent implements OnInit {
 
     this.isLoading.set(true);
 
-    this.costAssistanceService.getHistoryPatientRequests(reportId, requestId)
+    this.costAssistanceService
+      .getHistoryPatientRequests(reportId, requestId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response) => {
-          this.patient_requests.set(response || []);
+        next: (response: PatientRequest[] | { data?: PatientRequest[] }) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
+          this.patient_requests.set(items);
         },
-        error: () => {}
+        error: (err: { error?: { message?: string } }) => {
+          this.patient_requests.set([]);
+          const fallbackError = 'Não foi possível carregar o histórico de solicitações.';
+          this.messageService.showMessage(err?.error?.message || fallbackError);
+        },
       });
   }
 
   /**
-   * Centraliza a abertura de modais com tipagem genérica básica para reutilização limpa.
+   * Centraliza a abertura de modais com tipagem genérica para reutilização limpa.
    */
-  private openDialog(component: any, data: any, options: { width?: string; height?: string } = {}): any {
-    return this.dialog.open(component, {
+  private openDialog<T, D = Record<string, unknown>, R = unknown>(
+    component: ComponentType<T>,
+    data: D,
+    options: DialogDimensions = {}
+  ): MatDialogRef<T, R> {
+    return this.dialog.open<T, D, R>(component, {
       width: options.width || '1200px',
       height: options.height || '700px',
       disableClose: true,
       autoFocus: false,
-      data
+      data,
     });
-  }
-
-  // Métodos de ação disparados pelo template HTML (Modificadores Protected)
-  protected download(archiveId: number | null | undefined, name: string): void {
-    if (!archiveId) return;
-
-    this.storageService.download('tfd',archiveId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response) => {
-          if (response?.archive) {
-            saveAs(response.archive, name);
-          }
-        },
-        error: () => {}
-      });
-  }
-
-  protected clickEvent(event: MouseEvent): void {
-    event.stopPropagation();
-  }
-
-  protected showPatientRequest(patient_request: PatientRequest): void {
-    this.openDialog(PatientRequestDetailComponent, { patient_request }, { width: '1000px', height: 'auto' });
-  }
-
-  protected showOpinion(opinion: PatientRequestOpinion): void {
-    this.openDialog(PatientRequestOpinionDetailComponent, { opinion });
-  }
-
-  protected movePatientRequestFromHistory(patient_request: PatientRequest): void {
-    this.openDialog(PatientRequestMoveFromHistoryComponent, { patient_request }, { width: '400px', height: 'auto' })
-      .afterClosed()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result: any) => {
-        if (result) {
-          this.getHistoryPatientRequests();
-        }
-      });
   }
 }

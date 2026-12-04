@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -13,9 +21,10 @@ import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-accountabilities-channel',
+  updateEvent: 'update',
+} as const;
 
 export type AccountabilityDailyDeleteDialogData = {
   accountability_daily?: AccountabilityDaily;
@@ -25,23 +34,27 @@ export type AccountabilityDailyDeleteDialogData = {
   selector: 'app-accountability-daily-delete',
   standalone: true,
   imports: [
-    MatDialogModule, 
-    MatButtonModule, 
-    MatProgressSpinnerModule
+    MatDialogModule,
+    MatButtonModule,
+    MatProgressSpinnerModule,
   ],
   templateUrl: './accountability-daily-delete.component.html',
   styleUrl: './accountability-daily-delete.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AccountabilityDailyDeleteComponent {
+export class AccountabilityDailyDeleteComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly accountabilitiesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<AccountabilityDailyDeleteDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<AccountabilityDailyDeleteDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly accountabilityService = inject(PatientRequestAccountabilityService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<AccountabilityDailyDeleteComponent>);
-  private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
@@ -49,11 +62,15 @@ export class AccountabilityDailyDeleteComponent {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly dailyName = computed<string>(
+    () => this.data?.accountability_daily?.daily_cost?.name ?? 'Não informado'
+  );
+
   // ==========================================
-  // Getters / Helpers de Exibição
+  // Ciclo de Vida (Hooks)
   // ==========================================
-  protected get dailyName(): string {
-    return this.data?.accountability_daily?.daily_cost?.name ?? 'Não informado';
+  ngOnDestroy(): void {
+    this.accountabilitiesChannel.close();
   }
 
   // ==========================================
@@ -72,25 +89,26 @@ export class AccountabilityDailyDeleteComponent {
     }
 
     this.isSubmitting.set(true);
-    this.cdr.markForCheck();
 
-    this.accountabilityService.deleteAccountabilityDaily(dailyId)
+    this.accountabilityService
+      .deleteAccountabilityDaily(dailyId)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-          this.cdr.markForCheck();
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Diária removida com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Diária removida com sucesso!'
+          );
+          this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = err?.error?.message || 'Ocorreu um erro ao tentar remover a diária.';
+        error: (err: { error?: { message?: string } }) => {
+          const fallbackError =
+            err?.error?.message || 'Ocorreu um erro ao tentar remover a diária.';
           this.messageService.showMessage(fallbackError);
-        }
+        },
       });
   }
 }

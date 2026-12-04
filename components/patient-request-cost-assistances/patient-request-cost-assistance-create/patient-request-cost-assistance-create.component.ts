@@ -3,14 +3,21 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnDestroy,
   OnInit,
   computed,
   effect,
   inject,
-  signal
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormBuilder,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { finalize } from 'rxjs';
 
 // Angular Material
@@ -28,9 +35,12 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  initialLabel: 'Inicial',
+  complementLabel: 'Complemento',
+} as const;
 
 export interface UnifiedPassengerOption {
   id: number;
@@ -48,6 +58,12 @@ interface ErrorMessage {
   message: string;
 }
 
+interface PassengerEntityWithFullName {
+  id?: number;
+  name?: string;
+  full_name?: string;
+}
+
 @Component({
   selector: 'app-patient-request-cost-assistance-create',
   standalone: true,
@@ -61,17 +77,23 @@ interface ErrorMessage {
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
-    MatIconModule
+    MatIconModule,
   ],
   templateUrl: './patient-request-cost-assistance-create.component.html',
   styleUrl: './patient-request-cost-assistance-create.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestCostAssistanceCreateComponent implements OnInit {
+export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestCostAssistanceCreateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestCostAssistanceCreateDialogData | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
   private readonly dialogRef = inject(MatDialogRef<PatientRequestCostAssistanceCreateComponent>);
   private readonly fb = inject(FormBuilder);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
@@ -85,16 +107,18 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
 
   // Signal para guardar o estado de has_initial_cost_assistance vindo da requisição
   protected readonly hasInitialCostAssistance = signal<boolean>(
-    !!this.data?.patient_request?.has_initial_cost_assistance
+    Boolean(this.data?.patient_request?.has_initial_cost_assistance)
   );
 
   /**
    * Computed que reavalia automaticamente o tipo sempre que
    * `hasInitialCostAssistance` for modificado.
    */
-  protected readonly costAssistanceType = computed(() => {
-    return this.hasInitialCostAssistance() ? 'Complemento' : 'Inicial';
-  });
+  protected readonly costAssistanceType = computed<string>(() =>
+    this.hasInitialCostAssistance()
+      ? COMPONENT_CONFIG.complementLabel
+      : COMPONENT_CONFIG.initialLabel
+  );
 
   protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
   protected readonly isSubmitting = signal<boolean>(false);
@@ -102,15 +126,15 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
-      { type: 'required', message: 'O nome da ajuda de custo é obrigatório.' }
+      { type: 'required', message: 'O nome da ajuda de custo é obrigatório.' },
     ],
     type: [
-      { type: 'required', message: 'O tipo da ajuda de custo é obrigatório.' }
+      { type: 'required', message: 'O tipo da ajuda de custo é obrigatório.' },
     ],
     passenger_id: [],
     bank: [],
     agency: [],
-    account: []
+    account: [],
   };
 
   // ==========================================
@@ -121,7 +145,9 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
       const submitting = this.isSubmitting();
       const currentType = this.costAssistanceType();
 
-      if (!this.createCostAssistanceForm) return;
+      if (!this.createCostAssistanceForm) {
+        return;
+      }
 
       if (submitting) {
         this.createCostAssistanceForm.disable({ emitEvent: false });
@@ -140,6 +166,10 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
   ngOnInit(): void {
     this.initForm();
     this.extractPassengers();
+  }
+
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
   }
 
   // ==========================================
@@ -161,22 +191,25 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
 
     const payload = this.createCostAssistanceForm.getRawValue();
 
-    this.costAssistanceService.createCostAssistance(requestId, payload)
+    this.costAssistanceService
+      .createCostAssistance(requestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Ajuda de custo criada com sucesso!');
-          // Atualiza a flag reativa local para 'true' caso precise refletir a criação de uma Inicial
+          this.messageService.showMessage(
+            response?.message || 'Ajuda de custo criada com sucesso!'
+          );
           this.hasInitialCostAssistance.set(true);
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Ocorreu um erro ao criar a ajuda de custo.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -190,7 +223,7 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
       passenger_id: [null],
       bank: [null],
       agency: [null],
-      account: [null]
+      account: [null],
     });
   }
 
@@ -206,18 +239,20 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit {
       const passengers = travel?.passengers || [];
 
       for (const item of passengers) {
-        const isPatient = !!item?.is_patient;
-        const entity = isPatient ? (item?.patient || item) : item?.escort;
+        const isPatient = Boolean(item?.is_patient);
+        const entity = (
+          isPatient ? item?.patient || item : item?.escort
+        ) as PassengerEntityWithFullName | undefined;
 
-        if (entity?.id) {
+        if (entity?.id && typeof item.id === 'number') {
           const mapKey = `${isPatient ? 'patient' : 'escort'}-${entity.id}`;
 
           if (!mapPassengers.has(mapKey)) {
             mapPassengers.set(mapKey, {
               id: item.id,
-              name: entity.name || (entity as any).full_name || `Passageiro ${entity.id}`,
+              name: entity.name || entity.full_name || `Passageiro ${entity.id}`,
               isPatient,
-              typeLabel: isPatient ? 'Paciente' : 'Acompanhante'
+              typeLabel: isPatient ? 'Paciente' : 'Acompanhante',
             });
           }
         }

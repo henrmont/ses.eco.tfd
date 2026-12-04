@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-// Material Modules
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -13,9 +13,10 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+} as const;
 
 export type PatientRequestCostAssistanceDeleteDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
@@ -25,29 +26,41 @@ export type PatientRequestCostAssistanceDeleteDialogData = {
   selector: 'app-patient-request-cost-assistance-delete',
   standalone: true,
   imports: [
-    MatDialogModule, 
-    MatButtonModule, 
-    MatProgressSpinnerModule
+    MatDialogModule,
+    MatButtonModule,
+    MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-cost-assistance-delete.component.html',
   styleUrl: './patient-request-cost-assistance-delete.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestCostAssistanceDeleteComponent {
+export class PatientRequestCostAssistanceDeleteComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestCostAssistanceDeleteDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestCostAssistanceDeleteDialogData | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PatientRequestCostAssistanceDeleteComponent>);
-  private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
   // Estados Reativos via Signals
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
+
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
+  }
 
   // ==========================================
   // Getters / Helpers de Exibição
@@ -72,25 +85,26 @@ export class PatientRequestCostAssistanceDeleteComponent {
     }
 
     this.isSubmitting.set(true);
-    this.cdr.markForCheck();
 
-    this.costAssistanceService.deleteCostAssistance(costAssistanceId)
+    this.costAssistanceService
+      .deleteCostAssistance(costAssistanceId)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-          this.cdr.markForCheck();
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Ajuda de custo removida com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Ajuda de custo removida com sucesso!'
+          );
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = err?.error?.message || 'Ocorreu um erro ao tentar remover a ajuda de custo.';
+        error: (err: { error?: { message?: string } }) => {
+          const fallbackError =
+            err?.error?.message || 'Ocorreu um erro ao tentar remover a ajuda de custo.';
           this.messageService.showMessage(fallbackError);
-        }
+        },
       });
   }
 }

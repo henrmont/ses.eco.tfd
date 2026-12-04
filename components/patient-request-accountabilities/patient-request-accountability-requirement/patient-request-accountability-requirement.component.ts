@@ -25,44 +25,43 @@ interface RequirementItem {
     MatButtonModule,
     MatDialogModule,
     MatIconModule,
-    MatListModule
+    MatListModule,
   ],
   templateUrl: './patient-request-accountability-requirement.component.html',
   styleUrl: './patient-request-accountability-requirement.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestAccountabilityRequirementComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestAccountabilityRequirementDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestAccountabilityRequirementDialogData | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
 
   // ==========================================
   // Computed Properties (Consolidação de Dados)
   // ==========================================
-  private readonly rawData = computed(() => this.data?.accountability || null);
+  private readonly rawData = computed<PatientRequestAccountability | null>(
+    () => this.data?.accountability ?? null
+  );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
     const accountability = this.rawData();
-    if (!accountability) return [];
+    if (!accountability) {
+      return [];
+    }
 
-    const items: RequirementItem[] = [
+    const hasDailies =
+      Array.isArray(accountability.accountability_dailies) &&
+      accountability.accountability_dailies.length > 0;
+
+    return [
       {
         label: 'Diárias cadastradas',
-        fulfilled: accountability.accountability_dailies != null && accountability.accountability_dailies.length > 0
+        fulfilled: hasDailies,
       },
     ];
-
-    return items;
   });
-
-  // ==========================================
-  // Métodos Auxiliares Privados
-  // ==========================================
-  private hasValue(value?: unknown): boolean {
-    if (value == null) return false;
-    if (typeof value === 'string') return value.trim() !== '';
-    if (typeof value === 'number') return !isNaN(value);
-    return true;
-  }
 }

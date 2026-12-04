@@ -1,155 +1,271 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/patient-request-cost-assistances/patient-request-cost-assistance-create/patient-request-cost-assistance-create.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CreateCostAssistanceComponent } from './create-cost-assistance-component';
-import { CostAssistanceService } from '../../../services/cost-assistance-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PatientRequestCostAssistanceCreateComponent,
+  PatientRequestCostAssistanceCreateDialogData,
+} from './patient-request-cost-assistance-create.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-describe('CreateCostAssistanceComponent', () => {
-  let component: CreateCostAssistanceComponent;
-  let fixture: ComponentFixture<CreateCostAssistanceComponent>;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  let costAssistanceServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+describe('PatientRequestCostAssistanceCreateComponent', () => {
+  let component: PatientRequestCostAssistanceCreateComponent;
+  let fixture: ComponentFixture<PatientRequestCostAssistanceCreateComponent>;
 
-  const mockDialogData = {
-    patient_request: {
-      id: 550,
-      description: 'Solicitação de teste para Ajuda de Custo'
-    }
+  let broadcastChannelMock: MockBroadcastChannel;
+  let costAssistanceServiceMock: {
+    createCostAssistance: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PatientRequestCostAssistanceCreateDialogData = {
+    patient_request: {
+      id: 33,
+      has_initial_cost_assistance: false,
+      travels: [
+        {
+          passengers: [
+            {
+              id: 501,
+              is_patient: true,
+              patient: { id: 10, name: 'João Paciente' },
+            },
+            {
+              id: 502,
+              is_patient: false,
+              escort: { id: 20, full_name: 'Maria Acompanhante' },
+            },
+            {
+              id: 503,
+              is_patient: true,
+              patient: { id: 10, name: 'João Paciente Duplicado' },
+            },
+            {
+              id: 504,
+              is_patient: false,
+              escort: { id: 21 },
+            },
+          ],
+        },
+      ],
+    } as unknown as PatientRequest,
+  };
+
+  async function createComponent(
+    dialogData: PatientRequestCostAssistanceCreateDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestCostAssistanceCreateComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PatientRequestCostAssistanceService, useValue: costAssistanceServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientRequestCostAssistanceCreateComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PatientRequestCostAssistanceCreateComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     costAssistanceServiceMock = {
-      createCostAssistance: vi.fn()
+      createCostAssistance: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [
-        CreateCostAssistanceComponent
-      ],
-      providers: [
-        provideAnimationsAsync('noop'),
-        { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-        { provide: MessageService, useValue: messageServiceMock },
-        { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-      ]
-    })
-    .overrideComponent(CreateCostAssistanceComponent, {
-      set: {
-        providers: [
-          { provide: MatDialogRef, useValue: dialogRefMock }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(CreateCostAssistanceComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  it('deve criar o componente com sucesso e inicializar o formulário com os campos padrões vazios', () => {
-    fixture.detectChanges();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir BroadcastChannel, inicializar formulário e extrair passageiros únicos', () => {
     expect(component).toBeTruthy();
-    expect(component['isSubmitting']()).toBe(false);
-    expect(component['createCostAssistanceForm']).toBeTruthy();
-    
-    expect(component['createCostAssistanceForm'].get('name')?.value).toBeNull();
-    expect(component['createCostAssistanceForm'].get('type')?.value).toBeNull();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-cost-assistances-channel');
+    expect(component['createCostAssistanceForm']).toBeDefined();
+    expect(component['hasInitialCostAssistance']()).toBe(false);
+    expect(component['costAssistanceType']()).toBe('Inicial');
+    expect(component['createCostAssistanceForm'].get('type')?.value).toBe('Inicial');
+    expect(component['createCostAssistanceForm'].get('type')?.disabled).toBe(true);
+    expect(component['passengersOptions']()).toEqual([
+      {
+        id: 501,
+        name: 'João Paciente',
+        isPatient: true,
+        typeLabel: 'Paciente',
+      },
+      {
+        id: 502,
+        name: 'Maria Acompanhante',
+        isPatient: false,
+        typeLabel: 'Acompanhante',
+      },
+      {
+        id: 504,
+        name: 'Passageiro 21',
+        isPatient: false,
+        typeLabel: 'Acompanhante',
+      },
+    ]);
   });
 
-  describe('Fluxo de Submissão do Formulário de Ajuda de Custo (onSubmit)', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
-      
-      // 🛡️ Garante que o objeto data seja resetado para o estado íntegro original antes de cada teste
-      (component as any).data = {
-        patient_request: {
-          id: 550,
-          description: 'Solicitação de teste para Ajuda de Custo'
-        }
-      };
+  it('deve definir tipo como "Complemento" quando has_initial_cost_assistance for verdadeiro', async () => {
+    await createComponent({
+      patient_request: {
+        id: 33,
+        has_initial_cost_assistance: true,
+        travels: [],
+      } as unknown as PatientRequest,
     });
 
-    it('deve barrar a submissão e marcar campos como tocados se o formulário estiver inválido (campos requeridos em branco)', () => {
-      expect(component['createCostAssistanceForm'].invalid).toBe(true);
+    expect(component['hasInitialCostAssistance']()).toBe(true);
+    expect(component['costAssistanceType']()).toBe('Complemento');
+    expect(component['createCostAssistanceForm'].get('type')?.value).toBe('Complemento');
+    expect(component['passengersOptions']()).toEqual([]);
+  });
 
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Envio do formulário (onSubmit)', () => {
+    it('não deve chamar createCostAssistance quando formulário for inválido ou requestId estiver ausente', async () => {
       component['onSubmit']();
-
       expect(costAssistanceServiceMock.createCostAssistance).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-    });
+      expect(component['createCostAssistanceForm'].get('name')?.touched).toBe(true);
 
-    it('deve barrar a submissão se o ID da solicitação do paciente não existir nos dados da modal', () => {
-      // Modifica o estado do dado local com segurança para simular falha na checagem
-      (component as any).data = { patient_request: null };
-      component['createCostAssistanceForm'].patchValue({ name: 'Auxílio Alimentação', type: 'Alimentação' });
-      
+      await createComponent(null);
+      component['createCostAssistanceForm'].patchValue({ name: 'Ajuda Inicial' });
       component['onSubmit']();
-
       expect(costAssistanceServiceMock.createCostAssistance).not.toHaveBeenCalled();
     });
 
-    it('deve criar a ajuda de custo com sucesso utilizando getRawValue, exibir mensagem e fechar a modal', () => {
+    it('deve desabilitar formulário durante envio, enviar getRawValue, atualizar estado, notificar canal e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.createCostAssistance.mockReturnValue(pending$.asObservable());
+
       component['createCostAssistanceForm'].patchValue({
-        name: 'Auxílio Transporte Urbano',
-        type: 'Transporte'
+        name: 'Ajuda de Custo 01',
+        passenger_id: 501,
+        bank: 'Banco do Brasil',
+        agency: '1234-5',
+        account: '98765-4',
       });
-
-      costAssistanceServiceMock.createCostAssistance.mockReturnValue(of({ message: 'Ajuda de custo incluída com sucesso!' }));
 
       component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(true);
+      expect(component['createCostAssistanceForm'].disabled).toBe(true);
+      expect(costAssistanceServiceMock.createCostAssistance).toHaveBeenCalledWith(33, {
+        name: 'Ajuda de Custo 01',
+        type: 'Inicial',
+        passenger_id: 501,
+        bank: 'Banco do Brasil',
+        agency: '1234-5',
+        account: '98765-4',
+      });
+
+      // Evita disparo duplicado enquanto já está enviando
+      component['onSubmit']();
+      expect(costAssistanceServiceMock.createCostAssistance).toHaveBeenCalledTimes(1);
+
+      pending$.next({ message: 'Ajuda cadastrada!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(costAssistanceServiceMock.createCostAssistance).toHaveBeenCalledWith(550, {
-        name: 'Auxílio Transporte Urbano',
-        type: 'Transporte'
-      });
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda de custo incluída com sucesso!');
+      expect(component['hasInitialCostAssistance']()).toBe(true);
+      expect(component['costAssistanceType']()).toBe('Complemento');
+      expect(component['createCostAssistanceForm'].enabled).toBe(true);
+      expect(component['createCostAssistanceForm'].get('type')?.disabled).toBe(true);
+      expect(component['createCostAssistanceForm'].get('type')?.value).toBe('Complemento');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda cadastrada!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve tratar e expor erros amigáveis retornados pela API do servidor se o backend falhar', () => {
-      component['createCostAssistanceForm'].patchValue({
-        name: 'Auxílio Inválido',
-        type: 'Outros'
-      });
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      costAssistanceServiceMock.createCostAssistance.mockReturnValue(of({} as ApiResponse));
 
-      const mockApiError = { error: { message: 'Este tipo de ajuda de custo já foi cadastrado para esta solicitação.' } };
-      costAssistanceServiceMock.createCostAssistance.mockReturnValue(throwError(() => mockApiError));
-
+      component['createCostAssistanceForm'].patchValue({ name: 'Ajuda Padrão' });
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Este tipo de ajuda de custo já foi cadastrado para esta solicitação.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ajuda de custo criada com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve acionar a string de fallback padrão quando o servidor retornar um erro genérico sem mensagem explícita', () => {
-      component['createCostAssistanceForm'].patchValue({
-        name: 'Auxílio Hospedagem',
-        type: 'Hospedagem'
-      });
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      component['createCostAssistanceForm'].patchValue({ name: 'Ajuda com Erro' });
 
-      const mockRawError = { status: 500, statusText: 'Internal Server Error' };
-      costAssistanceServiceMock.createCostAssistance.mockReturnValue(throwError(() => mockRawError));
+      costAssistanceServiceMock.createCostAssistance.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Já existe ajuda de custo ativa.' } }))
+      );
 
       component['onSubmit']();
+      fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro ao criar a ajuda de custo.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Já existe ajuda de custo ativa.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+
+      costAssistanceServiceMock.createCostAssistance.mockReturnValueOnce(
+        throwError(() => new Error('Erro inesperado'))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro ao criar a ajuda de custo.'
+      );
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

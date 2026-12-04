@@ -1,9 +1,27 @@
-import { AsyncPipe, CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, Injector, OnInit, computed, effect, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { STEPPER_GLOBAL_OPTIONS } from '@angular/cdk/stepper';
 import { CdkDragDrop, DragDropModule, moveItemInArray, transferArrayItem } from '@angular/cdk/drag-drop';
+import { STEPPER_GLOBAL_OPTIONS } from '@angular/cdk/stepper';
+import { CommonModule } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  FormBuilder,
+  FormControl,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { Observable, finalize, map, startWith } from 'rxjs';
 
 // Angular Material
@@ -17,23 +35,33 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatStepperModule } from '@angular/material/stepper';
 
-// Core, Models e Serviços
+// Core, Enums, Models e Serviços
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-import { PatientRequestAttachment } from '../../../models/patient-request-attachment.model';
-import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
-import { PatientRequest } from '../../../models/patient-request.model';
 import { TravelCompany } from '../../../enums/travel-company';
+import { PatientRequestAttachment } from '../../../models/patient-request-attachment.model';
+import { PatientRequest } from '../../../models/patient-request.model';
+import {
+  PatientRequestCostAssistanceService,
+  ProcessCostAssistanceToPaymentPayload,
+} from '../../../services/patient-request-cost-assistance.service';
 
-export type PatientRequestProcessCostAssistanceDialogData = {
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-cost-assistances-channel',
+  updateEvent: 'update',
+  availableListId: 'available-files-list',
+  maxAutocompleteOptions: 10,
+} as const;
+
+export interface PatientRequestProcessCostAssistanceDialogData {
   patient_request?: PatientRequest & {
-    payment_professional?: any;
-    cost_assistance?: any;
-    travel?: any;
+    payment_professional?: PaymentProfessionalOption | null;
+    cost_assistance?: CostAssistanceOption | null;
+    travel?: TravelOption | null;
   };
-  cost_assistances?: any[];
-  travels?: any[];
-};
+  cost_assistances?: CostAssistanceOption[];
+  travels?: TravelOption[];
+}
 
 export interface FixedSlot {
   key: string;
@@ -42,12 +70,51 @@ export interface FixedSlot {
   assignedFile: PatientRequestAttachment[];
 }
 
+interface ErrorMessage {
+  type: string;
+  message: string;
+}
+
+interface PaymentProfessionalOption {
+  id: number;
+  name?: string;
+  requests_count?: number;
+}
+
+interface CostAssistanceOption {
+  id: number;
+  description?: string;
+  name?: string;
+  value?: number | string;
+  status?: boolean;
+}
+
+interface TravelOption {
+  id: number;
+  origin?: string;
+  departure_location?: string;
+  destination?: string;
+  arrival_location?: string;
+  company?: string;
+  airline?: string;
+  travel_company?: string;
+  departure_date?: string;
+  travel_date?: string;
+  date?: string;
+  status?: boolean;
+}
+
+type AutocompleteValue =
+  | string
+  | PaymentProfessionalOption
+  | null;
+type FilterOptionType = 'professional' | 'cost' | 'travel';
+
 @Component({
   selector: 'app-patient-request-process',
   standalone: true,
   imports: [
     CommonModule,
-    AsyncPipe,
     FormsModule,
     ReactiveFormsModule,
     DragDropModule,
@@ -59,27 +126,32 @@ export interface FixedSlot {
     MatAutocompleteModule,
     MatProgressSpinnerModule,
     MatChipsModule,
-    MatIconModule
+    MatIconModule,
   ],
   providers: [
-    { provide: STEPPER_GLOBAL_OPTIONS, useValue: { showError: true } }
+    { provide: STEPPER_GLOBAL_OPTIONS, useValue: { showError: true } },
   ],
   templateUrl: './patient-request-process.component.html',
   styleUrl: './patient-request-process.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PatientRequestProcessComponent implements OnInit {
+export class PatientRequestProcessComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly costAssistancesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PatientRequestProcessCostAssistanceDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientRequestProcessCostAssistanceDialogData | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
   private readonly fb = inject(FormBuilder);
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PatientRequestProcessComponent>);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly injector = inject(Injector);
 
   // ==========================================
   // Propriedades e Estado Reativo
@@ -89,9 +161,9 @@ export class PatientRequestProcessComponent implements OnInit {
   protected tramitPatientRequestForm!: FormGroup;
 
   // Form Controls específicos para Autocomplete UI
-  protected paymentProfessionalControl = new FormControl<string | any>('');
-  protected costAssistanceControl = new FormControl<string | any>('');
-  protected travelControl = new FormControl<string | any>('');
+  protected readonly paymentProfessionalControl = new FormControl<AutocompleteValue>('');
+  protected readonly costAssistanceControl = new FormControl<AutocompleteValue>('');
+  protected readonly travelControl = new FormControl<AutocompleteValue>('');
 
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingProfessionals = signal<boolean>(false);
@@ -100,53 +172,72 @@ export class PatientRequestProcessComponent implements OnInit {
   // Drag & Drop e Slots
   protected readonly availableFiles = signal<PatientRequestAttachment[]>([]);
   protected readonly fixedSlots = signal<FixedSlot[]>([
-    { key: 'cost_assistance_request', title: 'Requerimento de ajuda de custo', required: true, assignedFile: [] },
-    { key: 'medical_declaration', title: 'Declaração médica', required: false, assignedFile: [] },
-    { key: 'bank_statement', title: 'Comprovante bancário', required: true, assignedFile: [] },
-    { key: 'registration_status', title: 'Situação cadastral', required: true, assignedFile: [] }
+    {
+      key: 'cost_assistance_request',
+      title: 'Requerimento de ajuda de custo',
+      required: true,
+      assignedFile: [],
+    },
+    {
+      key: 'medical_declaration',
+      title: 'Declaração médica',
+      required: false,
+      assignedFile: [],
+    },
+    {
+      key: 'bank_statement',
+      title: 'Comprovante bancário',
+      required: true,
+      assignedFile: [],
+    },
+    {
+      key: 'registration_status',
+      title: 'Situação cadastral',
+      required: true,
+      assignedFile: [],
+    },
   ]);
 
-  protected readonly areSlotsValid = computed(() => {
-    return this.fixedSlots().every(
-      slot => !slot.required || slot.assignedFile.length > 0
-    );
-  });
+  protected readonly areSlotsValid = computed<boolean>(() =>
+    this.fixedSlots().every((slot: FixedSlot) => !slot.required || slot.assignedFile.length > 0)
+  );
 
-  protected readonly availableListId = 'available-files-list';
-  protected readonly slotListIds = computed(() => this.fixedSlots().map((_, index) => `slot-${index}`));
+  protected readonly availableListId = COMPONENT_CONFIG.availableListId;
+  protected readonly slotListIds = computed<string[]>(() =>
+    this.fixedSlots().map((_, index: number) => `slot-${index}`)
+  );
 
-  // Mensagens de Erro por Controle
-  protected readonly errorMessages: Record<string, Array<{ type: string; message: string }>> = {
+  // Mapeamento de Mensagens de Erro Tipado
+  protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     payment_professional_id: [
-      { type: 'required', message: 'A seleção do profissional é obrigatória.' }
+      { type: 'required', message: 'A seleção do profissional é obrigatória.' },
     ],
     cost_assistance_id: [
-      { type: 'required', message: 'A seleção da ajuda de custo é obrigatória.' }
+      { type: 'required', message: 'A seleção da ajuda de custo é obrigatória.' },
     ],
     travel_id: [
-      { type: 'required', message: 'A seleção da viagem é obrigatória.' }
-    ]
+      { type: 'required', message: 'A seleção da viagem é obrigatória.' },
+    ],
   };
 
   // Autocomplete e Observables
-  private paymentProfessionalOptions: any[] = [];
-  protected filteredPaymentProfessionalOptions!: Observable<any[]>;
+  private paymentProfessionalOptions: PaymentProfessionalOption[] = [];
+  protected filteredPaymentProfessionalOptions!: Observable<PaymentProfessionalOption[]>;
 
-  private costAssistanceOptions: any[] = [];
-  protected filteredCostAssistanceOptions!: Observable<any[]>;
+  private costAssistanceOptions: CostAssistanceOption[] = [];
+  protected filteredCostAssistanceOptions!: Observable<CostAssistanceOption[]>;
 
-  private travelOptions: any[] = [];
-  protected filteredTravelOptions!: Observable<any[]>;
+  private travelOptions: TravelOption[] = [];
+  protected filteredTravelOptions!: Observable<TravelOption[]>;
 
   // ==========================================
   // Construtor
   // ==========================================
   constructor() {
     effect(() => {
-      const loading = this.isLoadingProfessionals();
-      const submitting = this.isSubmitting();
+      const disabled = this.isLoadingProfessionals() || this.isSubmitting();
 
-      if (loading || submitting) {
+      if (disabled) {
         this.step1FormGroup?.disable({ emitEvent: false });
         this.step2FormGroup?.disable({ emitEvent: false });
         this.paymentProfessionalControl.disable({ emitEvent: false });
@@ -174,105 +265,150 @@ export class PatientRequestProcessComponent implements OnInit {
     this.patchInitialValues();
   }
 
+  ngOnDestroy(): void {
+    this.costAssistancesChannel.close();
+  }
+
+  // ==========================================
+  // Getters para Facilitação do Template
+  // ==========================================
+  protected get isFormInvalid(): boolean {
+    return (
+      this.tramitPatientRequestForm.invalid ||
+      !this.areSlotsValid() ||
+      this.isSubmitting() ||
+      this.isLoadingProfessionals()
+    );
+  }
+
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected displayPaymentProfessional(professional: any): string {
-    return professional?.name || '';
-  }
+  protected displayPaymentProfessional = (professional: AutocompleteValue): string => {
+    if (!professional || typeof professional === 'string') {
+      return professional || '';
+    }
+    return professional.name || '';
+  };
 
-  protected displayCostAssistance(item: any): string {
-    if (!item) return '';
-    return item.description ? `${item.description} R$ ${item.value || '0,00'}` : (item.name || '');
-  }
+  protected displayCostAssistance = (item: AutocompleteValue): string => {
+    if (!item || typeof item === 'string') {
+      return item || '';
+    }
+    const cost = item as CostAssistanceOption;
+    if (cost.description) {
+      return `${cost.description} R$ ${cost.value ?? '0,00'}`;
+    }
+    return cost.name || '';
+  };
 
-  protected displayTravel = (item: any): string => {
-    if (!item) return '';
-    if (typeof item === 'string') return item;
+  protected displayTravel = (item: AutocompleteValue): string => {
+    if (!item) {
+      return '';
+    }
+    if (typeof item === 'string') {
+      return item;
+    }
 
-    const origin = item.origin || item.departure_location || '';
-    const destination = item.destination || item.arrival_location || '';
-    
-    const rawCompany = item.company || item.airline || item.travel_company || '';
+    const travel = item as TravelOption;
+    const origin = travel.origin || travel.departure_location || '';
+    const destination = travel.destination || travel.arrival_location || '';
+    const rawCompany = travel.company || travel.airline || travel.travel_company || '';
     const company = this.getCompanyLabel(rawCompany);
-
-    const rawDate = item.departure_date || item.travel_date || item.date || '';
+    const rawDate = travel.departure_date || travel.travel_date || travel.date || '';
     const departureDate = this.formatDepartureDate(rawDate);
 
     return `TRECHO: (${origin}-${destination}) / COMPANHIA ÁEREA: ${company} / DATA DA VIAGEM: ${departureDate}`;
   };
 
-  protected setPaymentProfessional(option: any): void {
-    if (option) {
-      this.paymentProfessionalControl.setValue(option, { emitEvent: false });
-      this.step1FormGroup.patchValue({ payment_professional_id: option.id ?? null });
-      this.step1FormGroup.get('payment_professional_id')?.markAsTouched();
-      this.cdr.markForCheck();
+  protected setPaymentProfessional(option: PaymentProfessionalOption | null): void {
+    if (!option) {
+      return;
     }
+
+    this.paymentProfessionalControl.setValue(option, { emitEvent: false });
+    this.step1FormGroup.patchValue({ payment_professional_id: option.id ?? null });
+    this.step1FormGroup.get('payment_professional_id')?.markAsTouched();
+    this.cdr.markForCheck();
   }
 
-  protected setCostAssistance(option: any): void {
-    if (option) {
-      this.costAssistanceControl.setValue(option, { emitEvent: false });
-      this.step1FormGroup.patchValue({ cost_assistance_id: option.id ?? null });
-      this.step1FormGroup.get('cost_assistance_id')?.markAsTouched();
-      this.cdr.markForCheck();
+  protected setCostAssistance(option: CostAssistanceOption | null): void {
+    if (!option) {
+      return;
     }
+
+    this.costAssistanceControl.setValue(option, { emitEvent: false });
+    this.step1FormGroup.patchValue({ cost_assistance_id: option.id ?? null });
+    this.step1FormGroup.get('cost_assistance_id')?.markAsTouched();
+    this.cdr.markForCheck();
   }
 
-  protected setTravel(option: any): void {
-    if (option) {
-      this.travelControl.setValue(option, { emitEvent: false });
-      this.step1FormGroup.patchValue({ travel_id: option.id ?? null });
-      this.step1FormGroup.get('travel_id')?.markAsTouched();
-      this.cdr.markForCheck();
+  protected setTravel(option: TravelOption | null): void {
+    if (!option) {
+      return;
     }
-  }
 
-  protected isFormInvalid(): boolean {
-    return this.tramitPatientRequestForm.invalid || !this.areSlotsValid() || this.isSubmitting() || this.isLoadingProfessionals();
+    this.travelControl.setValue(option, { emitEvent: false });
+    this.step1FormGroup.patchValue({ travel_id: option.id ?? null });
+    this.step1FormGroup.get('travel_id')?.markAsTouched();
+    this.cdr.markForCheck();
   }
 
   protected onSubmit(): void {
-    if (this.isFormInvalid()) {
+    if (this.isFormInvalid) {
       this.tramitPatientRequestForm.markAllAsTouched();
       this.step1FormGroup.markAllAsTouched();
       return;
     }
 
-    const requestId = this.data?.patient_request?.id;
+    if (this.isSubmitting()) {
+      return;
+    }
 
+    const requestId = this.data?.patient_request?.id;
     if (!requestId) {
       this.messageService.showMessage('Identificador da solicitação não encontrado.');
       return;
     }
 
+    const paymentProfessionalId = Number(this.step1FormGroup.value.payment_professional_id);
+    if (!paymentProfessionalId) {
+      this.messageService.showMessage('A seleção do profissional é obrigatória.');
+      return;
+    }
+
     this.isSubmitting.set(true);
 
-    const payload = {
-      payment_professional_id: this.step1FormGroup.value.payment_professional_id,
-      cost_assistance_id: this.step1FormGroup.value.cost_assistance_id,
-      travel_id: this.step1FormGroup.value.travel_id,
-      attachments: this.fixedSlots().map(slot => ({
-        slot_key: slot.key,
-        id: slot.assignedFile[0]?.id || null
-      }))
+    const attachments = this.fixedSlots()
+      .map((slot: FixedSlot) => slot.assignedFile[0]?.id)
+      .filter((id: number | undefined): id is number => typeof id === 'number')
+      .map((id: number) => ({ id }));
+
+    const payload: ProcessCostAssistanceToPaymentPayload = {
+      payment_professional_id: paymentProfessionalId,
+      cost_assistance_id: this.step1FormGroup.value.cost_assistance_id ?? null,
+      travel_id: this.step1FormGroup.value.travel_id ?? null,
+      attachments,
     };
 
-    this.costAssistanceService.processPatientRequestToPayment(requestId, payload)
+    this.costAssistanceService
+      .processPatientRequestToPayment(requestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Solicitação processada para pagamento com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Solicitação processada para pagamento com sucesso!'
+          );
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Erro ao tentar processar a solicitação para pagamento.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
@@ -293,8 +429,11 @@ export class PatientRequestProcessComponent implements OnInit {
     this.validateSlots();
   }
 
-  protected isSlotAvailable = (drag: any, drop: any): boolean => {
-    return drop.data && drop.data.length === 0;
+  protected isSlotAvailable = (
+    _drag: unknown,
+    drop: { data?: PatientRequestAttachment[] }
+  ): boolean => {
+    return Array.isArray(drop?.data) && drop.data.length === 0;
   };
 
   protected dropToSlot(event: CdkDragDrop<PatientRequestAttachment[]>, slotIndex: number): void {
@@ -322,7 +461,7 @@ export class PatientRequestProcessComponent implements OnInit {
     if (targetSlot.assignedFile.length > 0) {
       const removedFile = targetSlot.assignedFile.pop();
       if (removedFile) {
-        this.availableFiles.update(files => [...files, removedFile]);
+        this.availableFiles.update((files: PatientRequestAttachment[]) => [...files, removedFile]);
       }
     }
 
@@ -337,14 +476,14 @@ export class PatientRequestProcessComponent implements OnInit {
     this.step1FormGroup = this.fb.group({
       payment_professional_id: [null, [Validators.required]],
       cost_assistance_id: [null, [Validators.required]],
-      travel_id: [null, [Validators.required]]
+      travel_id: [null, [Validators.required]],
     });
 
     this.step2FormGroup = this.fb.group({});
 
     this.tramitPatientRequestForm = this.fb.group({
       step1: this.step1FormGroup,
-      step2: this.step2FormGroup
+      step2: this.step2FormGroup,
     });
 
     this.configureFilters();
@@ -357,18 +496,26 @@ export class PatientRequestProcessComponent implements OnInit {
   }
 
   private loadCostAssistanceOptions(): void {
-    const rawCostAssistances = this.data?.patient_request?.cost_assistances || this.data?.cost_assistances || [];
-    this.costAssistanceOptions = rawCostAssistances.filter((item: any) => item?.status === true);
+    const rawCostAssistances: CostAssistanceOption[] =
+      this.data?.patient_request?.cost_assistances || this.data?.cost_assistances || [];
+    this.costAssistanceOptions = rawCostAssistances.filter(
+      (item: CostAssistanceOption) => Boolean(item && item.status === true)
+    );
   }
 
   private loadTravelOptions(): void {
-    const rawTravels = this.data?.patient_request?.travels || this.data?.travels || [];
-    this.travelOptions = rawTravels.filter((item: any) => item?.status === true);
+    const rawTravels: TravelOption[] =
+      this.data?.patient_request?.travels || this.data?.travels || [];
+    this.travelOptions = rawTravels.filter(
+      (item: TravelOption) => Boolean(item && item.status === true)
+    );
   }
 
   private patchInitialValues(): void {
     const req = this.data?.patient_request;
-    if (!req) return;
+    if (!req) {
+      return;
+    }
 
     if (req.payment_professional) {
       this.setPaymentProfessional(req.payment_professional);
@@ -384,7 +531,8 @@ export class PatientRequestProcessComponent implements OnInit {
   private fetchPaymentProfessionals(): void {
     this.isLoadingProfessionals.set(true);
 
-    this.costAssistanceService.getPaymentProfessionals()
+    this.costAssistanceService
+      .getPaymentProfessionals()
       .pipe(
         finalize(() => {
           this.isLoadingProfessionals.set(false);
@@ -393,8 +541,16 @@ export class PatientRequestProcessComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          if (response && Array.isArray(response.payment_professionals)) {
+        next: (
+          response:
+            | PaymentProfessionalOption[]
+            | { payment_professionals?: PaymentProfessionalOption[] }
+        ) => {
+          if (
+            response &&
+            !Array.isArray(response) &&
+            Array.isArray(response.payment_professionals)
+          ) {
             this.paymentProfessionalOptions = response.payment_professionals;
           } else if (Array.isArray(response)) {
             this.paymentProfessionalOptions = response;
@@ -403,89 +559,100 @@ export class PatientRequestProcessComponent implements OnInit {
           }
 
           this.isReadOnly.set(false);
-
-          // Força a atualização do autocomplete
           this.paymentProfessionalControl.updateValueAndValidity({ emitEvent: true });
 
           const initialProf = this.data?.patient_request?.payment_professional;
           if (initialProf) {
-            const matched = this.paymentProfessionalOptions.find(p => p.id === initialProf.id);
+            const matched = this.paymentProfessionalOptions.find(
+              (p: PaymentProfessionalOption) => p.id === initialProf.id
+            );
             this.setPaymentProfessional(matched || initialProf);
           }
 
           this.cdr.markForCheck();
         },
-        error: () => {
+        error: (err: { error?: { message?: string } }) => {
           this.isReadOnly.set(true);
           this.paymentProfessionalOptions = [];
+          this.messageService.showMessage(
+            err?.error?.message || 'Não foi possível carregar os profissionais.'
+          );
           this.cdr.markForCheck();
-        }
+        },
       });
   }
 
   private configureFilters(): void {
     this.filteredPaymentProfessionalOptions = this.paymentProfessionalControl.valueChanges.pipe(
-      startWith(''),
-      map(value => {
-        const term = typeof value === 'string' ? value : value?.name || '';
-        return term ? this._filterOptions(term, this.paymentProfessionalOptions, 'professional') : this.paymentProfessionalOptions.slice(0, 10);
+      startWith<AutocompleteValue>(''),
+      map((value: AutocompleteValue) => {
+        const term =
+          typeof value === 'string' ? value : (value as PaymentProfessionalOption | null)?.name || '';
+        return term
+          ? this.filterOptions(term, this.paymentProfessionalOptions, 'professional')
+          : this.paymentProfessionalOptions.slice(0, COMPONENT_CONFIG.maxAutocompleteOptions);
       }),
       takeUntilDestroyed(this.destroyRef)
     );
 
     this.filteredCostAssistanceOptions = this.costAssistanceControl.valueChanges.pipe(
-      startWith(''),
-      map(value => {
+      startWith<AutocompleteValue>(''),
+      map((value: AutocompleteValue) => {
         const term = typeof value === 'string' ? value : this.displayCostAssistance(value);
-        return term ? this._filterOptions(term, this.costAssistanceOptions, 'cost') : this.costAssistanceOptions.slice(0, 10);
+        return term
+          ? this.filterOptions(term, this.costAssistanceOptions, 'cost')
+          : this.costAssistanceOptions.slice(0, COMPONENT_CONFIG.maxAutocompleteOptions);
       }),
       takeUntilDestroyed(this.destroyRef)
     );
 
     this.filteredTravelOptions = this.travelControl.valueChanges.pipe(
-      startWith(''),
-      map(value => {
+      startWith<AutocompleteValue>(''),
+      map((value: AutocompleteValue) => {
         const term = typeof value === 'string' ? value : this.displayTravel(value);
-        return term ? this._filterOptions(term, this.travelOptions, 'travel') : this.travelOptions.slice(0, 10);
+        return term
+          ? this.filterOptions(term, this.travelOptions, 'travel')
+          : this.travelOptions.slice(0, COMPONENT_CONFIG.maxAutocompleteOptions);
       }),
       takeUntilDestroyed(this.destroyRef)
     );
 
-    this.paymentProfessionalControl.valueChanges
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(val => {
-        const id = typeof val === 'object' && val !== null ? val.id : null;
-        this.step1FormGroup.get('payment_professional_id')?.setValue(id);
-        this.step1FormGroup.get('payment_professional_id')?.markAsTouched();
-      });
+    this.bindControlToFormField(this.paymentProfessionalControl, 'payment_professional_id');
+    this.bindControlToFormField(this.costAssistanceControl, 'cost_assistance_id');
+    this.bindControlToFormField(this.travelControl, 'travel_id');
+  }
 
-    this.costAssistanceControl.valueChanges
+  private bindControlToFormField(
+    control: FormControl<AutocompleteValue>,
+    fieldName: 'payment_professional_id' | 'cost_assistance_id' | 'travel_id'
+  ): void {
+    control.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(val => {
-        const id = typeof val === 'object' && val !== null ? val.id : null;
-        this.step1FormGroup.get('cost_assistance_id')?.setValue(id);
-        this.step1FormGroup.get('cost_assistance_id')?.markAsTouched();
-      });
-
-    this.travelControl.valueChanges
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(val => {
-        const id = typeof val === 'object' && val !== null ? val.id : null;
-        this.step1FormGroup.get('travel_id')?.setValue(id);
-        this.step1FormGroup.get('travel_id')?.markAsTouched();
+      .subscribe((val: AutocompleteValue) => {
+        const id =
+          typeof val === 'object' && val !== null && 'id' in val ? (val as { id: number }).id : null;
+        const formControl = this.step1FormGroup.get(fieldName);
+        formControl?.setValue(id);
+        formControl?.markAsTouched();
       });
   }
 
-  private _filterOptions(searchTerm: string, options: any[], type: 'professional' | 'cost' | 'travel'): any[] {
+  private filterOptions<T extends PaymentProfessionalOption | CostAssistanceOption | TravelOption>(
+    searchTerm: string,
+    options: T[],
+    type: FilterOptionType
+  ): T[] {
     if (!searchTerm) {
-      return options.slice(0, 10);
+      return options.slice(0, COMPONENT_CONFIG.maxAutocompleteOptions);
     }
+
     const filterValue = searchTerm.toLowerCase().trim();
+
     return options
-      .filter(option => {
+      .filter((option: T) => {
         let text = '';
         if (type === 'professional') {
-          text = option.name || '';
+          text = (option as PaymentProfessionalOption).name || '';
         } else if (type === 'cost') {
           text = this.displayCostAssistance(option);
         } else if (type === 'travel') {
@@ -493,13 +660,11 @@ export class PatientRequestProcessComponent implements OnInit {
         }
         return text.toLowerCase().includes(filterValue);
       })
-      .slice(0, 10);
+      .slice(0, COMPONENT_CONFIG.maxAutocompleteOptions);
   }
 
   private validateSlots(): void {
-    const isValid = this.areSlotsValid();
-
-    if (!isValid) {
+    if (!this.areSlotsValid()) {
       this.step2FormGroup.setErrors({ incompleteSlots: true });
     } else {
       this.step2FormGroup.setErrors(null);
@@ -507,7 +672,9 @@ export class PatientRequestProcessComponent implements OnInit {
   }
 
   private getCompanyLabel(companyValue: string): string {
-    if (!companyValue) return '';
+    if (!companyValue) {
+      return '';
+    }
 
     const upperValue = companyValue.trim().toUpperCase();
 
@@ -523,8 +690,10 @@ export class PatientRequestProcessComponent implements OnInit {
     return companyValue;
   }
 
-  private formatDepartureDate(dateVal: any): string {
-    if (!dateVal) return '';
+  private formatDepartureDate(dateVal: unknown): string {
+    if (!dateVal) {
+      return '';
+    }
 
     if (
       typeof dateVal === 'string' &&
@@ -533,8 +702,8 @@ export class PatientRequestProcessComponent implements OnInit {
       return dateVal;
     }
 
-    const dateObj = new Date(dateVal);
-    if (!isNaN(dateObj.getTime())) {
+    const dateObj = new Date(dateVal as string | number | Date);
+    if (!Number.isNaN(dateObj.getTime())) {
       const userOffset = dateObj.getTimezoneOffset() * 60000;
       const adjustedDate = new Date(dateObj.getTime() + userOffset);
 

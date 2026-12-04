@@ -5,10 +5,10 @@ import { Observable } from 'rxjs';
 // Environments & Models
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api-response.model';
-import { PatientRequest } from '../models/patient-request.model';
-import { PatientRequestAccountability } from '../models/patient-request-accountability.model';
 import { AccountabilityDaily } from '../models/accountability-daily.model';
 import { DailyCost } from '../models/daily-cost.model';
+import { PatientRequestAccountability } from '../models/patient-request-accountability.model';
+import { PatientRequest } from '../models/patient-request.model';
 
 @Injectable({
   providedIn: 'root',
@@ -18,9 +18,8 @@ export class PatientRequestAccountabilityService {
   private readonly apiUrl = `${environment.apiTfdUrl}/accountabilities`;
 
   // ==========================================
-  // 1. CONSULTAS E LISTAGENS PRINCIPAIS
+  // Consultas (GET)
   // ==========================================
-
   getPatientRequests(): Observable<PatientRequest[]> {
     return this.http.get<PatientRequest[]>(`${this.apiUrl}/patient-requests`);
   }
@@ -33,19 +32,37 @@ export class PatientRequestAccountabilityService {
     return this.http.get<number>(`${this.apiUrl}/patient-cares/${patientCareId}/balance`);
   }
 
-  // ==========================================
-  // 2. OPERAÇÕES DE PRESTAÇÃO DE CONTAS (ACCOUNTABILITIES)
-  // ==========================================
-
   getAccountabilities(patientRequestId: number): Observable<PatientRequestAccountability[]> {
-    return this.http.get<PatientRequestAccountability[]>(`${this.apiUrl}/patient-requests/${patientRequestId}`);
+    return this.http.get<PatientRequestAccountability[]>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}`
+    );
   }
 
-  createAccountability(patientRequestId: number, data: PatientRequestAccountability): Observable<ApiResponse> {
-    return this.http.post<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}`, data);
+  getAccountabilityDailies(accountabilityId: number): Observable<AccountabilityDaily[]> {
+    return this.http.get<AccountabilityDaily[]>(`${this.apiUrl}/${accountabilityId}/dailies`);
   }
 
-  updateAccountability(accountabilityId: number, data: PatientRequestAccountability): Observable<ApiResponse> {
+  getDailyCosts(): Observable<DailyCost[]> {
+    return this.http.get<DailyCost[]>(`${this.apiUrl}/daily-costs`);
+  }
+
+  // ==========================================
+  // Operações de Escrita / CRUD
+  // ==========================================
+  createAccountability(
+    patientRequestId: number,
+    data: PatientRequestAccountability
+  ): Observable<ApiResponse> {
+    return this.http.post<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}`,
+      data
+    );
+  }
+
+  updateAccountability(
+    accountabilityId: number,
+    data: PatientRequestAccountability
+  ): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(`${this.apiUrl}/${accountabilityId}`, data);
   }
 
@@ -53,20 +70,21 @@ export class PatientRequestAccountabilityService {
     return this.http.delete<ApiResponse>(`${this.apiUrl}/${accountabilityId}`);
   }
 
-  // ==========================================
-  // 3. OPERAÇÕES DE DIÁRIAS (ACCOUNTABILITY-DAILIES)
-  // ==========================================
-
-  getAccountabilityDailies(accountabilityId: number): Observable<AccountabilityDaily[]> {
-    return this.http.get<AccountabilityDaily[]>(`${this.apiUrl}/${accountabilityId}/dailies`);
-  }
-
-  createAccountabilityDaily(accountabilityId: number, data: AccountabilityDaily): Observable<ApiResponse> {
+  createAccountabilityDaily(
+    accountabilityId: number,
+    data: AccountabilityDaily
+  ): Observable<ApiResponse> {
     return this.http.post<ApiResponse>(`${this.apiUrl}/${accountabilityId}/dailies`, data);
   }
 
-  updateAccountabilityDaily(accountabilityDailyId: number, data: AccountabilityDaily): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/dailies/${accountabilityDailyId}`, data);
+  updateAccountabilityDaily(
+    accountabilityDailyId: number,
+    data: AccountabilityDaily
+  ): Observable<ApiResponse> {
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/dailies/${accountabilityDailyId}`,
+      data
+    );
   }
 
   deleteAccountabilityDaily(accountabilityDailyId: number): Observable<ApiResponse> {
@@ -74,30 +92,33 @@ export class PatientRequestAccountabilityService {
   }
 
   // ==========================================
-  // 4. AÇÕES DE ESTADO, MOVIMENTAÇÕES E ARQUIVAMENTO
+  // Tramitações, Ações de Estado e Movimentações
   // ==========================================
-
   haltedPatientRequest(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/halted`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/halted`,
+      {}
+    );
   }
 
   archivePatientRequest(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/archive`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/archive`,
+      {}
+    );
   }
 
   movePatientRequestFromArchive(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive`, {});
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-archive`,
+      {}
+    );
   }
 
   movePatientRequestFromOthers(patientRequestId: number): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others`, {});
-  }
-
-  // ==========================================
-  // 5. CONSULTAS AUXILIARES
-  // ==========================================
-
-  getDailyCosts(): Observable<DailyCost[]> {
-    return this.http.get<DailyCost[]>(`${this.apiUrl}/daily-costs`);
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/move-from-others`,
+      {}
+    );
   }
 }

@@ -1,321 +1,412 @@
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { MatDialog } from '@angular/material/dialog';
-import { MatSort } from '@angular/material/sort';
-import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
-import { AccountabilityService } from '../../services/accountability-service';
-import { provideEnvironmentNgxMask } from 'ngx-mask';
-import { NO_ERRORS_SCHEMA } from '@angular/core';
+// src/app/tfd/pages/patient-request-accountabilities-page/patient-request-accountabilities.page.spec.ts
+import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatPaginator } from '@angular/material/paginator';
+import { provideRouter } from '@angular/router';
+import { Observable, Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// 1. Estrutura de espionagem para isolar o barramento global do BroadcastChannel de prestação de contas
-const broadcastChannelMock = {
-  postMessage: vi.fn(),
-  close: vi.fn()
-};
+import { PatientRequestAccountabilitiesPage } from './patient-request-accountabilities.page';
+import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
+import { PatientRequestAccountabilitiesComponent } from '../../components/patient-request-accountabilities/patient-request-accountabilities/patient-request-accountabilities.component';
+import { PatientRequestArchiveComponent } from '../../components/patient-request-accountabilities/patient-request-archive/patient-request-archive.component';
+import { PatientRequestHaltedComponent } from '../../components/patient-request-accountabilities/patient-request-halted/patient-request-halted.component';
+import { PatientRequestMoveFromOthersComponent } from '../../components/patient-request-accountabilities/patient-request-move-from-others/patient-request-move-from-others.component';
+import { PatientRequestRequirementComponent } from '../../components/patient-request-accountabilities/patient-request-requirement/patient-request-requirement.component';
+import { PatientRequestFinishBackComponent } from '../../components/patient-request-cost-assistances/patient-request-finish-back/patient-request-finish-back.component';
+import { PatientRequestAttachmentsComponent } from '../../components/patient-requests/patient-request-attachments/patient-request-attachments.component';
+import { PatientRequestDetailComponent } from '../../components/patient-requests/patient-request-detail/patient-request-detail.component';
+import { PatientRequest } from '../../models/patient-request.model';
+import { TfdUser } from '../../models/user.model';
+import { AuthService } from '../../services/auth.service';
+import { PatientRequestAccountabilityService } from '../../services/patient-request-accountability.service';
 
-let canalCallback: any = null;
-
-// Stub do canal antes de carregar o componente para evitar vazamento de memória e interações colaterais
-vi.stubGlobal('BroadcastChannel', class {
+class MockBroadcastChannel {
   name: string;
+  onmessage: ((ev: MessageEvent<string>) => void) | null = null;
+  postMessage = vi.fn();
+  close = vi.fn();
+
   constructor(name: string) {
     this.name = name;
   }
-  set onmessage(callback: any) {
-    canalCallback = callback;
-  }
-  get onmessage() {
-    return canalCallback;
-  }
-  postMessage(message: any) {
-    broadcastChannelMock.postMessage(message);
-    if (canalCallback) {
-      canalCallback({ data: message });
-    }
-  }
-  close() {
-    broadcastChannelMock.close();
-  }
-});
+}
 
-describe('AccountabilitiesPage', () => {
-  let component: any;
-  let fixture: ComponentFixture<any>;
-  
-  let mockAccountabilityService: any;
-  let mockActivatedRoute: any;
-  let dialogSpy: any;
+describe('PatientRequestAccountabilitiesPage', () => {
+  let fixture: ComponentFixture<PatientRequestAccountabilitiesPage>;
+  let component: PatientRequestAccountabilitiesPage;
 
-  // Massa de dados configurada estritamente com as chaves lógicas de Prestação de Contas
-  const mockAccountabilityRequestsResponse = [
+  let channelMock: MockBroadcastChannel;
+  let currentUserSignal: ReturnType<typeof signal<TfdUser | null>>;
+  let getPatientRequestsMock: ReturnType<typeof vi.fn>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
+  let loadingCloseMock: ReturnType<typeof vi.fn>;
+  let afterClosed$: Subject<unknown>;
+
+  const longPatientName = 'Maria Fernanda de Albuquerque Vasconcelos Cavalcanti';
+  const truncatedLongName = `${longPatientName.slice(0, 32)} ...${longPatientName.slice(-5)}`;
+
+  const sampleRoles = [
+    {
+      permissions: [
+        { name: 'tfd/prestacoes listar' },
+        { name: 'prestacoes emitir' },
+        { name: '' },
+      ],
+    },
+    {},
+  ];
+
+  const sampleUser = {
+    id: 1,
+    roles: sampleRoles,
+  } as unknown as TfdUser;
+
+  const sampleRequests = [
     {
       id: 1,
-      type: 'TFD - Prestação de Contas Alimentação',
-      consultation_date: '2026-06-15',
-      status: 'Pendente',
-      accountability: {}, 
-      is_accountability_finished: false, // (accountability && !is_accountability_finished) -> Entra em: Minha Caixa
-      is_accountability_bookmark: false,
-      accountability_status: true,
-      report: { patient_care: { patient: { name: 'João Prestação Caixa', cns: '111111111111111' } } }
+      accountability: { id: 10 },
+      medical_status: true,
+      social_status: true,
+      owner_professional: { name: 'Responsável Prestação' },
+      report: {
+        patient_care: {
+          patient: {
+            name: longPatientName,
+            cns: '123456789012345',
+          },
+        },
+      },
     },
     {
       id: 2,
-      type: 'TFD - Prestação de Contas Hospedagem',
-      consultation_date: '2026-06-20',
-      status: 'Finalizado',
-      accountability: {}, 
-      is_accountability_finished: true, // (is_accountability_finished) -> Entra em: Finalizadas
-      accountability_professional: { name: 'Profissional Auditor' },
-      report: { patient_care: { patient: { name: 'Maria Prestação Finalizada', cns: '222222222222222' } } }
+      accountability: null,
+      medical_status: true,
+      social_status: false,
+      owner_professional: { name: 'Helena Cristina Almeida' },
+      report: {
+        patient_care: {
+          patient: {
+            name: 'João Silva',
+            cns: '987654321098765',
+          },
+        },
+      },
     },
     {
       id: 3,
-      type: 'TFD - Tratamento Fora do Domicílio',
-      consultation_date: '2026-07-02',
-      accountability: null, 
-      is_accountability_finished: false, // (!accountability && !is_accountability_finished) -> Entra em: Outras Caixas
-      accountability_professional: { name: 'Outro Profissional' },
-      report: { patient_care: { patient: { name: 'Carlos Outra Caixa Prestação', cns: '333333333333333' } } }
-    }
-  ];
+      accountability: undefined,
+      medical_status: false,
+      social_status: false,
+      owner_professional: { name: 'Coordenação' },
+      report: {},
+    },
+    {
+      id: 4,
+      accountability: { id: 12 },
+      medical_status: false,
+      social_status: true,
+      owner_professional: { name: 'Beatriz' },
+      report: {
+        patient_care: {
+          patient: {
+            name: 'Ana',
+          },
+        },
+      },
+    },
+  ] as unknown as PatientRequest[];
 
-  beforeEach(async () => {
-    vi.clearAllMocks();
-    canalCallback = null;
+  async function initPage(
+    requestsStream$: Observable<PatientRequest[] | null> = of(sampleRequests),
+    userValue: TfdUser | null = sampleUser
+  ): Promise<void> {
+    fixture?.destroy();
+    vi.restoreAllMocks();
 
-    mockAccountabilityService = {
-      getPatientRequests: vi.fn().mockReturnValue(of(mockAccountabilityRequestsResponse))
-    };
+    loadingCloseMock = vi.fn();
+    afterClosed$ = new Subject<unknown>();
 
-    mockActivatedRoute = {
-      parent: {
-        parent: {
-          snapshot: {
-            data: {
-              user: {
-                id: 10,
-                roles: [
-                  { 
-                    permissions: [
-                      { name: 'tfd/solicitação anexos' }, 
-                      { name: 'tfd/ajuda de custo atualizar' },
-                      { name: 'tfd/solicitação listar' }
-                    ] 
-                  }
-                ]
-              }
-            }
-          }
-        }
+    channelMock = new MockBroadcastChannel('tfd-accountabilities-channel');
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelMock;
+      })
+    );
+
+    currentUserSignal = signal<TfdUser | null>(userValue);
+    getPatientRequestsMock = vi.fn(() => requestsStream$);
+
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientRequestAccountabilitiesPage],
+        providers: [
+          provideRouter([]),
+          {
+            provide: PatientRequestAccountabilityService,
+            useValue: { getPatientRequests: getPatientRequestsMock },
+          },
+          { provide: AuthService, useValue: { currentUser: currentUserSignal } },
+        ],
+      })
+      .overrideComponent(PatientRequestAccountabilitiesPage, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockImplementation(((comp: unknown) => {
+      if (comp === LoadingComponent) {
+        return { close: loadingCloseMock } as unknown as MatDialogRef<unknown>;
       }
-    };
+      return {
+        afterClosed: () => afterClosed$.asObservable(),
+      } as unknown as MatDialogRef<unknown>;
+    }) as never);
 
-    // Import dinâmico do componente standalone
-    const { AccountabilitiesPage } = await import('./accountabilities-page');
-
-    await TestBed.configureTestingModule({
-      imports: [AccountabilitiesPage],
-      providers: [
-        { provide: AccountabilityService, useValue: mockAccountabilityService },
-        { provide: ActivatedRoute, useValue: mockActivatedRoute },
-        provideEnvironmentNgxMask()
-      ],
-      schemas: [NO_ERRORS_SCHEMA]
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(AccountabilitiesPage);
+    fixture = TestBed.createComponent(PatientRequestAccountabilitiesPage);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
 
-    // Intercepta e espiona o MatDialog injetado no escopo do componente
-    const realDialog = fixture.debugElement.injector.get(MatDialog);
-    dialogSpy = vi.spyOn(realDialog, 'open').mockReturnValue({
-      close: vi.fn(),
-      afterClosed: vi.fn().mockReturnValue(of(true)),
-      componentInstance: {}
-    } as any);
-
-    // Provê um mock do MatSort para satisfazer a viewChild reativa obrigatória
-    const mockSortInstance = new MatSort();
-    vi.spyOn(component, 'sort').mockReturnValue(mockSortInstance);
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
   afterEach(() => {
     fixture?.destroy();
-    TestBed.resetTestingModule();
+    afterClosed$?.complete();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  // --- BLOCO 1: INICIALIZAÇÃO E TRIAGEM DE SINAIS (COMPUTED SIGNALS) ---
-  describe('Inicialização', () => {
-    it('deve criar o componente com sucesso', () => {
-      expect(component).toBeTruthy();
+  it('deve inicializar canal, carregar e separar solicitações de prestação de contas (owner e others) com loading e fechar canal ao destruir', async () => {
+    await initPage();
+
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
+    expect(getPatientRequestsMock).toHaveBeenCalledTimes(1);
+    expect(dialogOpenSpy).toHaveBeenCalledWith(LoadingComponent, {
+      height: '200px',
+      disableClose: true,
+      autoFocus: false,
     });
+    expect(loadingCloseMock).toHaveBeenCalledTimes(1);
 
-    it('deve buscar e separar as requisições de prestação de contas corretamente através dos computeds', () => {
-      fixture.detectChanges(); // Dispara ngOnInit e ativa a busca
+    expect(component['ownerDataSource'].data).toEqual([
+      expect.objectContaining({
+        id: 1,
+        name: truncatedLongName,
+        cns: '123456789012345',
+      }),
+      expect.objectContaining({
+        id: 4,
+        name: 'Ana',
+        cns: '-',
+      }),
+    ]);
 
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1);
+    expect(component['othersDataSource'].data).toEqual([
+      expect.objectContaining({
+        id: 2,
+        name: 'João Silva',
+        cns: '987654321098765',
+        responsible: 'Helena Almeida',
+      }),
+      expect.objectContaining({
+        id: 3,
+        name: '-',
+        cns: '-',
+        responsible: 'Coordenação',
+      }),
+    ]);
 
-      // Aba 1: Minha Caixa (owner)
-      const ownerData = component['ownerDataSource']().data;
-      expect(ownerData.length).toBe(1);
-      expect(ownerData[0].name).toBe('João Prestação Caixa');
-
-      // Aba 2: Finalizadas (finish)
-      const finishData = component['finishDataSource']().data;
-      expect(finishData.length).toBe(1);
-      expect(finishData[0].name).toBe('Maria Prestação Finalizada');
-
-      // Aba 3: Outras Caixas (others)
-      const othersData = component['othersDataSource']().data;
-      expect(othersData.length).toBe(1);
-      expect(othersData[0].name).toBe('Carlos Outra Caixa Prestação');
-    });
-
-    it('deve fechar a conexão do BroadcastChannel no encerramento (ngOnDestroy)', () => {
-      fixture.detectChanges();
-      component.ngOnDestroy();
-      expect(broadcastChannelMock.close).toHaveBeenCalled();
-    });
+    fixture.destroy();
+    expect(loadingCloseMock).toHaveBeenCalledTimes(2);
+    expect(channelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  // --- BLOCO 2: REATIVIDADE DOS FILTROS LOCALIZADOS ---
-  describe('Filtros das Tabelas', () => {
-    beforeEach(() => {
-      fixture.detectChanges();
-    });
+  it('deve recarregar solicitações sem loading ao receber "update" no BroadcastChannel', async () => {
+    await initPage();
+    getPatientRequestsMock.mockClear();
+    dialogOpenSpy.mockClear();
+    getPatientRequestsMock.mockImplementation(() => of([sampleRequests[0]]));
 
-    it('deve formatar e injetar o filtro local na listagem de Minha Caixa', () => {
-      const mockEvent = { target: { value: '  JOÃO   ' } } as unknown as Event;
-      component['applyOwnerFilter'](mockEvent);
-      expect(component['ownerDataSource']().filter).toBe('joão');
-    });
+    channelMock.onmessage?.({ data: 'ignorar' } as MessageEvent<string>);
+    expect(getPatientRequestsMock).not.toHaveBeenCalled();
 
-    it('deve formatar e injetar o filtro local na listagem de Finalizadas', () => {
-      const mockEvent = { target: { value: 'MARIA' } } as unknown as Event;
-      component['applyFinishFilter'](mockEvent);
-      expect(component['finishDataSource']().filter).toBe('maria');
-    });
-
-    it('deve formatar e injetar o filtro local na listagem de Outras Caixas', () => {
-      const mockEvent = { target: { value: 'Carlos' } } as unknown as Event;
-      component['applyOthersFilter'](mockEvent);
-      expect(component['othersDataSource']().filter).toBe('carlos');
-    });
+    channelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+    expect(getPatientRequestsMock).toHaveBeenCalledTimes(1);
+    expect(dialogOpenSpy).not.toHaveBeenCalled();
+    expect(component['ownerDataSource'].data).toHaveLength(1);
+    expect(component['othersDataSource'].data).toHaveLength(0);
   });
 
-  // --- BLOCO 3: SEGURANÇA E INVERSÃO DE PERMISSÕES ---
-  describe('Controle de Permissões e Status', () => {
-    it('deve retornar FALSE (Habilitado) se o usuário carregar o papel mapeado', () => {
-      fixture.detectChanges();
-      const disabledState = component['checkPermissions']('tfd/ajuda de custo atualizar');
-      expect(disabledState).toBe(false);
-    });
+  it('deve manter ownerDataSource e othersDataSource vazios quando getPatientRequests retornar null ou falhar', async () => {
+    await initPage(of(null));
+    expect(component['ownerDataSource'].data).toEqual([]);
+    expect(component['othersDataSource'].data).toEqual([]);
 
-    it('deve retornar TRUE (Desabilitado) se o usuário NÃO possuir a permissão mapeada', () => {
-      fixture.detectChanges();
-      const disabledState = component['checkPermissions']('permissao/inexistente_tfd');
-      expect(disabledState).toBe(true);
-    });
-
-    it('deve validar o status se houver parecer médico e parecer social simultâneos', () => {
-      expect(component['checkStatus']({ medical_status: true, social_status: true })).toBe(true);
-      expect(component['checkStatus']({ medical_status: false, social_status: true })).toBe(false);
-    });
+    await initPage(throwError(() => new Error('Falha na API')));
+    expect(component['ownerDataSource'].data).toEqual([]);
+    expect(component['othersDataSource'].data).toEqual([]);
   });
 
-  // --- BLOCO 4: INTERAÇÃO DE MODAIS INTERATIVAS (COM REFRESH E BROADCAST) ---
-  describe('Ações de Modais Interativas (Com Atualização e Sincronismo)', () => {
-    beforeEach(() => {
-      mockAccountabilityService.getPatientRequests.mockClear();
-      broadcastChannelMock.postMessage.mockClear();
-    });
+  it('deve filtrar owner e others, chamar firstPage nos paginators, avaliar permissões e status', async () => {
+    await initPage();
 
-    it('deve disparar abertura de modal e ecoar alteração de fluxo para "haltedPatientRequest"', async () => {
-      fixture.detectChanges(); 
-      component['haltedPatientRequest'](mockAccountabilityRequestsResponse[0]);
-      
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(3); 
-    });
+    const ownerPaginatorMock = {
+      firstPage: vi.fn(),
+      page: of(),
+      _change: of(),
+      initialized: of(),
+    } as unknown as MatPaginator;
 
-    it('deve disparar abertura de modal e ecoar alteração de fluxo para "accountabilities"', async () => {
-      fixture.detectChanges(); 
-      component['accountabilities'](mockAccountabilityRequestsResponse[0]);
-      
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(3); 
-    });
+    const othersPaginatorMock = {
+      firstPage: vi.fn(),
+      page: of(),
+      _change: of(),
+      initialized: of(),
+    } as unknown as MatPaginator;
 
-    it('deve disparar abertura de modal e ecoar alteração de fluxo para "finishPatientRequestAccountability"', async () => {
-      fixture.detectChanges();
-      component['finishPatientRequestAccountability'](mockAccountabilityRequestsResponse[0]);
-      
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(3);
-    });
+    component['ownerDataSource'].paginator = ownerPaginatorMock;
+    component['othersDataSource'].paginator = othersPaginatorMock;
 
-    it('deve disparar abertura de modal e ecoar alteração de fluxo para "movePatientRequestFromFinished"', async () => {
-      fixture.detectChanges();
-      component['movePatientRequestFromFinished'](mockAccountabilityRequestsResponse[1]);
-      
-      await Promise.resolve();
-      // O método está como escopo futuro no componente (openDialog comentado), logo mantém o fluxo passivo inicial
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1);
-    });
+    component['applyOwnerFilter']({
+      target: { value: '  MARIA FERNANDA  ' },
+    } as unknown as Event);
 
-    it('deve disparar abertura de modal e ecoar alteração de fluxo para "movePatientRequestFromOthers"', async () => {
-      fixture.detectChanges();
-      component['movePatientRequestFromOthers'](mockAccountabilityRequestsResponse[2]);
-      
-      await Promise.resolve();
-      // O método está como escopo futuro no componente (openDialog comentado), logo mantém o fluxo passivo inicial
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1);
-    });
+    component['applyOthersFilter']({
+      target: { value: '  JOÃO SILVA  ' },
+    } as unknown as Event);
+
+    expect(component['ownerDataSource'].filter).toBe('maria fernanda');
+    expect(component['othersDataSource'].filter).toBe('joão silva');
+    expect(ownerPaginatorMock.firstPage).toHaveBeenCalledTimes(1);
+    expect(othersPaginatorMock.firstPage).toHaveBeenCalledTimes(1);
+
+    expect(component['checkPermissions']('prestacoes listar')).toBe(false);
+    expect(component['checkPermissions']('prestacoes emitir')).toBe(false);
+    expect(component['checkPermissions']('prestacoes excluir')).toBe(true);
+
+    expect(component['checkStatus'](sampleRequests[0])).toBe(true);
+    expect(component['checkStatus'](sampleRequests[1])).toBe(false);
+
+    currentUserSignal.set({ id: 1, roles: [] } as unknown as TfdUser);
+    expect(component['checkPermissions']('prestacoes listar')).toBe(true);
   });
 
-  // --- BLOCO 5: INTERAÇÃO DE MODAIS PASSIVAS (APENAS LEITURA / VISUALIZAÇÃO) ---
-  describe('Ações de Modais Passivas (Apenas Leitura/Visualização)', () => {
-    beforeEach(() => {
-      mockAccountabilityService.getPatientRequests.mockClear();
-      broadcastChannelMock.postMessage.mockClear();
+  describe('Ações da tabela', () => {
+    const targetRequest = sampleRequests[0];
+
+    beforeEach(async () => {
+      await initPage();
+      getPatientRequestsMock.mockClear();
+      channelMock.postMessage.mockClear();
     });
 
-    it('deve abrir detalhes do fluxo sem recarregar ou emitir broadcast em "showPatientRequest"', async () => {
-      fixture.detectChanges();
-      component['showPatientRequest'](mockAccountabilityRequestsResponse[0]);
+    it('deve abrir modais sem refresh (detail, attachments) e não atualizar ao fechar', () => {
+      component['patientRequestDetail'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestDetailComponent,
+        expect.objectContaining({
+          width: '1000px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
+          data: { patient_request: targetRequest },
+        })
+      );
 
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1); 
+      component['patientRequestAttachments'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestAttachmentsComponent,
+        expect.objectContaining({
+          width: '600px',
+          height: 'auto',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      afterClosed$.next(true);
+      afterClosed$.complete();
+
+      expect(getPatientRequestsMock).not.toHaveBeenCalled();
+      expect(channelMock.postMessage).not.toHaveBeenCalled();
     });
 
-    it('deve abrir anexos sem recarregar ou emitir broadcast em "patientRequestAttachments"', async () => {
-      fixture.detectChanges();
-      component['patientRequestAttachments'](mockAccountabilityRequestsResponse[0]);
+    it('deve abrir modais com refresh e atualizar ao confirmar', () => {
+      component['patientRequestAccountabilities'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestAccountabilitiesComponent,
+        expect.objectContaining({
+          width: '1000px',
+          data: { patient_request: targetRequest, roles: sampleRoles },
+        })
+      );
 
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1);
+      component['patientRequestArchive'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestArchiveComponent,
+        expect.objectContaining({
+          width: '400px',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      component['patientRequestHalted'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestHaltedComponent,
+        expect.objectContaining({
+          width: '400px',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      component['patientRequestFinishBack'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestFinishBackComponent,
+        expect.objectContaining({
+          width: '400px',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      component['patientRequestMoveFromOthers'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestMoveFromOthersComponent,
+        expect.objectContaining({
+          width: '400px',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      component['patientRequestRequirement'](targetRequest);
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientRequestRequirementComponent,
+        expect.objectContaining({
+          width: '500px',
+          data: { patient_request: targetRequest },
+        })
+      );
+
+      afterClosed$.next(true);
+      afterClosed$.complete();
+
+      expect(getPatientRequestsMock).toHaveBeenCalledTimes(6);
+      expect(channelMock.postMessage).toHaveBeenCalledTimes(6);
+      expect(channelMock.postMessage).toHaveBeenCalledWith('update');
     });
 
-    it('deve abrir visualização de mensagem de retorno sem recarregar ou emitir broadcast em "undoMessage"', async () => {
-      fixture.detectChanges();
-      component['undoMessage']('Mensagem de erro de documentação');
+    it('não deve atualizar quando modal com refresh for cancelado', () => {
+      component['patientRequestAccountabilities'](targetRequest);
+      afterClosed$.next(false);
+      afterClosed$.complete();
 
-      await Promise.resolve();
-      expect(dialogSpy).toHaveBeenCalled();
-      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
-      expect(mockAccountabilityService.getPatientRequests).toHaveBeenCalledTimes(1);
+      expect(getPatientRequestsMock).not.toHaveBeenCalled();
+      expect(channelMock.postMessage).not.toHaveBeenCalled();
     });
   });
 });

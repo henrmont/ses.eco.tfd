@@ -1,7 +1,17 @@
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -14,10 +24,10 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core, Models e Serviços
+import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
-import { Role } from '../../../../core/models/role.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
 // Modais do Contexto de Diárias da Prestação de Contas
@@ -25,9 +35,10 @@ import { AccountabilityDailyCreateComponent } from '../accountability-daily-crea
 import { AccountabilityDailyDeleteComponent } from '../accountability-daily-delete/accountability-daily-delete.component';
 import { AccountabilityDailyUpdateComponent } from '../accountability-daily-update/accountability-daily-update.component';
 
-// ============================================================================
-// Tipos e Interfaces
-// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-accountabilities-channel',
+  updateEvent: 'update',
+} as const;
 
 export type AccountabilityDailiesDialogData = {
   accountability?: PatientRequestAccountability;
@@ -50,22 +61,22 @@ export interface MappedAccountabilityDaily extends AccountabilityDaily {
     MatTableModule,
     MatIconModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './accountability-dailies.component.html',
   styleUrl: './accountability-dailies.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AccountabilityDailiesComponent implements OnInit {
-  // ==========================================
-  // Instância do Broadcast Channel
-  // ==========================================
-  private readonly accountabilitiesChannel = new BroadcastChannel('tfd-accountabilities-channel');
+export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly accountabilitiesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<AccountabilityDailiesDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<AccountabilityDailiesDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly accountabilityService = inject(PatientRequestAccountabilityService);
@@ -75,30 +86,44 @@ export class AccountabilityDailiesComponent implements OnInit {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = ['name', 'value', 'amount', 'partial', 'actions'];
+  protected readonly displayedColumns: readonly string[] = [
+    'name',
+    'value',
+    'amount',
+    'partial',
+    'actions',
+  ];
   protected readonly dailiesList = signal<AccountabilityDaily[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly dataSource = new MatTableDataSource<MappedAccountabilityDaily>([]);
 
-  // Mapeia a lista adicionando o valor computado 'partial' (subtotal) individual
   protected readonly mappedDailies = computed<MappedAccountabilityDaily[]>(() =>
-    this.dailiesList().map(item => ({
+    this.dailiesList().map((item: AccountabilityDaily) => ({
       ...item,
-      partial: (Number(item.amount) || 0) * (Number(item.daily_cost?.value) || 0)
+      partial: (Number(item.amount) || 0) * (Number(item.daily_cost?.value) || 0),
     }))
   );
 
-  // Define dinamicamente as colunas do rodapé
-  protected readonly footerColumns = computed(() =>
+  protected readonly footerColumns = computed<readonly string[]>(() =>
     this.dailiesList().length > 0 ? this.displayedColumns : []
   );
 
-  // Calcula o valor total global somando todos os parciais
-  protected readonly totalValue = computed(() =>
-    this.mappedDailies().reduce((acc, item) => acc + item.partial, 0)
+  protected readonly totalValue = computed<number>(() =>
+    this.mappedDailies().reduce((acc: number, item: MappedAccountabilityDaily) => acc + item.partial, 0)
   );
 
-  private readonly accountabilityId = computed(() => this.data?.accountability?.id ?? null);
+  private readonly accountabilityId = computed<number | null>(
+    () => this.data?.accountability?.id ?? null
+  );
+
+  // ==========================================
+  // Construtor
+  // ==========================================
+  constructor() {
+    effect(() => {
+      this.dataSource.data = this.mappedDailies();
+    });
+  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -108,12 +133,16 @@ export class AccountabilityDailiesComponent implements OnInit {
     this.fetchAccountabilityDailies(true);
   }
 
+  ngOnDestroy(): void {
+    this.accountabilitiesChannel.close();
+  }
+
   // ==========================================
   // Avaliação de Permissões
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
     const roles = this.data?.roles || [];
-    return !roles.some((role) =>
+    return !roles.some((role: Role) =>
       role?.permissions?.some((p) => p?.name === permissionName)
     );
   }
@@ -122,15 +151,27 @@ export class AccountabilityDailiesComponent implements OnInit {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected accountabilityDailyCreate(): void {
-    this.openDialog(AccountabilityDailyCreateComponent, { accountability: this.data?.accountability }, '500px');
+    this.openDialog(
+      AccountabilityDailyCreateComponent,
+      { accountability: this.data?.accountability },
+      '500px'
+    );
   }
 
   protected accountabilityDailyUpdate(accountabilityDaily: AccountabilityDaily): void {
-    this.openDialog(AccountabilityDailyUpdateComponent, { accountability_daily: accountabilityDaily }, '500px');
+    this.openDialog(
+      AccountabilityDailyUpdateComponent,
+      { accountability_daily: accountabilityDaily },
+      '500px'
+    );
   }
 
   protected accountabilityDailyDelete(accountabilityDaily: AccountabilityDaily): void {
-    this.openDialog(AccountabilityDailyDeleteComponent, { accountability_daily: accountabilityDaily }, '400px');
+    this.openDialog(
+      AccountabilityDailyDeleteComponent,
+      { accountability_daily: accountabilityDaily },
+      '400px'
+    );
   }
 
   // ==========================================
@@ -148,36 +189,31 @@ export class AccountabilityDailiesComponent implements OnInit {
       this.isLoading.set(true);
     }
 
-    this.accountabilityService.getAccountabilityDailies(currentAccountabilityId)
+    this.accountabilityService
+      .getAccountabilityDailies(currentAccountabilityId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const items = Array.isArray(response) ? response : (response?.data || []);
+        next: (response: AccountabilityDaily[] | { data?: AccountabilityDaily[] }) => {
+          const items = Array.isArray(response) ? response : response?.data || [];
           this.dailiesList.set(items);
-          this.dataSource.data = this.mappedDailies();
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           this.dailiesList.set([]);
-          this.dataSource.data = [];
           const fallbackError = 'Não foi possível carregar as diárias da prestação de contas.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.accountabilitiesChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchAccountabilityDailies(false);
       }
     };
-
-    this.destroyRef.onDestroy(() => {
-      this.accountabilitiesChannel.close();
-    });
   }
 
   private openDialog<T>(
@@ -187,17 +223,18 @@ export class AccountabilityDailiesComponent implements OnInit {
     height = 'auto',
     requiresRefresh = true
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    })
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleDailyChange();
         }
@@ -206,6 +243,6 @@ export class AccountabilityDailiesComponent implements OnInit {
 
   private handleDailyChange(): void {
     this.fetchAccountabilityDailies(false);
-    this.accountabilitiesChannel.postMessage('update');
+    this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }
