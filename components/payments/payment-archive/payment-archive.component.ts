@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -7,13 +15,16 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-// Core & Models
+// Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { Payment } from '../../../models/payment.model';
-
-// Services
 import { PaymentService } from '../../../services/payment.service';
+
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-payments-channel',
+  updateEvent: 'update',
+} as const;
 
 export type PaymentArchiveDialogData = {
   payment?: Payment;
@@ -25,17 +36,22 @@ export type PaymentArchiveDialogData = {
   imports: [
     MatButtonModule,
     MatDialogModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './payment-archive.component.html',
   styleUrl: './payment-archive.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PaymentArchiveComponent {
+export class PaymentArchiveComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly paymentsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PaymentArchiveDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PaymentArchiveDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly paymentService = inject(PaymentService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PaymentArchiveComponent>);
@@ -47,11 +63,18 @@ export class PaymentArchiveComponent {
   protected readonly isSubmitting = signal<boolean>(false);
 
   // ==========================================
-  // Getters para Facilitação do Template
+  // Ciclo de Vida (Hooks)
   // ==========================================
-  protected get patientName(): string {
-    return this.data?.payment?.patient_request?.report?.patient_care?.patient?.name || 'Não informado';
+  ngOnDestroy(): void {
+    this.paymentsChannel.close();
   }
+
+  // ==========================================
+  // Getters / Computed para Facilitação do Template
+  // ==========================================
+  protected readonly patientName = computed(
+    () => this.data?.payment?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+  );
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
@@ -64,22 +87,30 @@ export class PaymentArchiveComponent {
       return;
     }
 
+    if (this.isSubmitting()) {
+      return;
+    }
+
     this.isSubmitting.set(true);
 
-    this.paymentService.archivePayment(paymentId)
+    this.paymentService
+      .archivePayment(paymentId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Solicitação arquivada com sucesso!');
+          this.messageService.showMessage(
+            response?.message || 'Solicitação arquivada com sucesso!'
+          );
+          this.paymentsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Erro ao tentar arquivar a solicitação.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 }

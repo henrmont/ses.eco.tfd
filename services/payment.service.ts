@@ -5,8 +5,13 @@ import { Observable } from 'rxjs';
 // Environments & Models
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api-response.model';
-import { PatientRequest } from '../models/patient-request.model';
+import { BudgetAllocation } from '../models/budget-allocation.model';
 import { Payment } from '../models/payment.model';
+
+export interface PaymentsListResponse {
+  payments: Payment[];
+  budget_allocation: BudgetAllocation | null;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -16,29 +21,26 @@ export class PaymentService {
   private readonly apiUrl = `${environment.apiTfdUrl}/payments`;
 
   // ==========================================
-  // 1. CONSULTAS E LISTAGENS PRINCIPAIS
+  // Consultas (GET)
   // ==========================================
-
-  getPayments(): Observable<Payment[]> {
-    return this.http.get<Payment[]>(`${this.apiUrl}`);
+  getPayments(): Observable<PaymentsListResponse> {
+    return this.http.get<PaymentsListResponse>(`${this.apiUrl}`);
   }
 
-  getArchivePayments(): Observable<Payment[]> {
-    return this.http.get<Payment[]>(`${this.apiUrl}/archived`);
+  getArchivePayments(): Observable<PaymentsListResponse> {
+    return this.http.get<PaymentsListResponse>(`${this.apiUrl}/archived`);
   }
 
   // ==========================================
-  // 2. EDIÇÃO E ATUALIZAÇÃO
+  // Operações de Escrita / Edição
   // ==========================================
-
-  updatePayment(paymentId: number, data: any): Observable<ApiResponse> {
+  updatePayment(paymentId: number, data: Partial<Payment> | Record<string, unknown>): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(`${this.apiUrl}/${paymentId}`, data);
   }
 
   // ==========================================
-  // 3. AÇÕES DE ESTADO, MOVIMENTAÇÕES E ARQUIVAMENTO
+  // Tramitações, Ações de Estado e Movimentações
   // ==========================================
-
   haltedPayment(paymentId: number): Observable<ApiResponse> {
     return this.http.patch<ApiResponse>(`${this.apiUrl}/${paymentId}/halted`, {});
   }
@@ -56,13 +58,15 @@ export class PaymentService {
   }
 
   undoPatientRequest(patientRequestId: number, data: Record<string, unknown>): Observable<ApiResponse> {
-    return this.http.patch<ApiResponse>(`${this.apiUrl}/patient-requests/${patientRequestId}/undo`, data);
+    return this.http.patch<ApiResponse>(
+      `${this.apiUrl}/patient-requests/${patientRequestId}/undo`,
+      data
+    );
   }
 
   // ==========================================
-  // 4. EMISSÃO DE DOCUMENTOS E PDFS
+  // Emissão de Documentos e PDFs
   // ==========================================
-
   /**
    * Faz o download do arquivo PDF mesclado.
    * É obrigatório declarar { responseType: 'blob' } para tratar o binário retornado.

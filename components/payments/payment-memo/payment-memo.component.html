@@ -18,37 +18,37 @@
 
   <div class="table-container">
     <table class="memo-table">
-        <thead>
-            <tr>
-            <th>DATA DA CONSULTA</th>
-            <th>QUANTIDADE DE DIÁRIAS</th>
-            <th>VALOR DE DIÁRIAS</th>
-            <th>VALOR TOTAL DE DIÁRIAS</th>
-            <th>VALOR TOTAL A PAGAR</th>
-            </tr>
-        </thead>
-        <tbody>
-            @for (daily of data?.payment?.cost_assistance?.cost_assistance_dailies; track $index; let first = $first) {
-            <tr>
-                @if (first) {
-                <td [attr.rowspan]="data?.payment?.cost_assistance?.cost_assistance_dailies?.length">
-                    {{ data?.payment?.travel?.departure_date | date:'dd/MM/yyyy' }} A {{ data?.payment?.travel?.return_date | date:'dd/MM/yyyy' }}
-                </td>
-                }
-                <td>{{ daily?.amount }} {{ daily?.daily_cost?.name }}</td>
-                <td>{{ daily?.amount }} x {{ (daily?.amount * daily?.daily_cost?.value) | currency:'BRL':'symbol':'1.2-2' }}</td>
-                <td>{{ daily?.amount }} x {{ (daily?.amount * daily?.daily_cost?.value) | currency:'BRL':'symbol':'1.2-2' }}</td>
-                <td>{{ (daily?.amount * daily?.daily_cost?.value) | currency:'BRL':'symbol':'1.2-2' }}</td>
-            </tr>
+      <thead>
+        <tr>
+          <th>DATA DA CONSULTA</th>
+          <th>QUANTIDADE DE DIÁRIAS</th>
+          <th>VALOR DE DIÁRIAS</th>
+          <th>VALOR TOTAL DE DIÁRIAS</th>
+          <th>VALOR TOTAL A PAGAR</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (daily of data?.payment?.cost_assistance?.cost_assistance_dailies; track $index; let first = $first) {
+          <tr>
+            @if (first) {
+              <td [attr.rowspan]="data?.payment?.cost_assistance?.cost_assistance_dailies?.length">
+                {{ data?.payment?.travel?.departure_date | date:'dd/MM/yyyy' }} A {{ data?.payment?.travel?.return_date | date:'dd/MM/yyyy' }}
+              </td>
             }
-        </tbody>
-        <tfoot>
-            <tr>
-            <td colspan="2"><strong>Total:</strong> {{ data?.payment?.cost_assistance?.total_amount }}</td>
-            <td colspan="2"><strong>Valor Total:</strong> {{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</td>
-            <td><strong>{{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</strong></td>
-            </tr>
-        </tfoot>
+            <td>{{ daily?.amount ?? 0 }} {{ daily?.daily_cost?.name }}</td>
+            <td>{{ daily?.amount ?? 0 }} x {{ (daily?.daily_cost?.value ?? 0) | currency:'BRL':'symbol':'1.2-2' }}</td>
+            <td>{{ calcDailyTotal(daily) | currency:'BRL':'symbol':'1.2-2' }}</td>
+            <td>{{ calcDailyTotal(daily) | currency:'BRL':'symbol':'1.2-2' }}</td>
+          </tr>
+        }
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="2"><strong>Total:</strong> {{ data?.payment?.cost_assistance?.total_amount }}</td>
+          <td colspan="2"><strong>Valor Total:</strong> {{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</td>
+          <td><strong>{{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</strong></td>
+        </tr>
+      </tfoot>
     </table>
   </div>
 

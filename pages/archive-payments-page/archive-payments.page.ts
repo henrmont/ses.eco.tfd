@@ -1,3 +1,5 @@
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,6 +7,7 @@ import {
   Injector,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   viewChild,
@@ -13,8 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
 
-// Angular Material & CDK
-import { ComponentType, Overlay } from '@angular/cdk/overlay';
+// Angular Material Modules
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -26,35 +28,49 @@ import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core & Models
+// Core & Models (Padrão alias "as User")
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
-import { PatientRequest } from '../../models/patient-request.model';
-import { Payment } from '../../models/payment.model';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
-import { TfdUser } from '../../models/user.model';
-import { PaymentService } from '../../services/payment.service';
+import { BudgetAllocation } from '../../models/budget-allocation.model';
+import { PatientRequest } from '../../models/patient-request.model';
+import { Payment } from '../../models/payment.model';
+import { TfdUser as User } from '../../models/user.model';
+
+// Services
 import { AuthService } from '../../services/auth.service';
+import { PaymentService, PaymentsListResponse } from '../../services/payment.service';
 
 // Dialog Components
 import { PatientRequestDetailComponent } from '../../components/patient-requests/patient-request-detail/patient-request-detail.component';
 import { PaymentMoveFromArchiveComponent } from '../../components/payments/payment-move-from-archive/payment-move-from-archive.component';
 
-// Interfaces/Tipos estruturados para Dialogs e Tabelas
+// ============================================================================
+// CONFIGURAÇÃO DO MÓDULO
+// ============================================================================
+const PAGE_CONFIG = {
+  channelName: 'tfd-payments-channel',
+  updateEvent: 'update',
+  permissionPrefix: 'tfd/',
+  pageSize: 8,
+  patientNameMaxLength: 40,
+  patientNamePrefixLength: 32,
+  patientNameSuffixLength: 5,
+  loadingDialogHeight: '200px',
+  defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  detailDialogWidth: '1000px',
+} as const;
+
 type PaymentDialogData =
   | { patient_request: PatientRequest }
   | { payment: Payment };
 
-interface ArchivePaymentTableRow {
-  id?: number;
-  patient_request?: PatientRequest;
-  payment?: Payment;
+interface ArchivePaymentTableRow extends Payment {
   name: string;
   cns: string;
-  type?: string;
+  type: string;
   responsible: string;
-  budget_allocation?: any;
-  [key: string]: any;
 }
 
 @Component({
@@ -78,14 +94,10 @@ interface ArchivePaymentTableRow {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ArchivePaymentsPage implements OnInit, OnDestroy {
-  // ==========================================
-  // Instância própria do canal
-  // ==========================================
-  private readonly paymentsChannel = new BroadcastChannel('tfd-payments-channel');
+  // Canais de Comunicação Externa
+  private readonly paymentsChannel = new BroadcastChannel(PAGE_CONFIG.channelName);
 
-  // ==========================================
   // Injeção de Dependências
-  // ==========================================
   private readonly paymentService = inject(PaymentService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
@@ -93,31 +105,59 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
 
-  // ==========================================
-  // ViewChildren / Elementos da View
-  // ==========================================
+  // Queries Reativas da View
   private readonly archiveSort = viewChild<MatSort>('archiveSort');
   private readonly archivePaginator = viewChild<MatPaginator>('archivePaginator');
 
-  // ==========================================
-  // Propriedades e Estado Reativo
-  // ==========================================
-  private loadingDialog!: MatDialogRef<LoadingComponent>;
-  private readonly currentUser: TfdUser | null = this.authService.getCurrentUser();
+  // Estado e Controle Reativo
+  private loadingDialog?: MatDialogRef<LoadingComponent>;
+  private readonly currentUser = computed(
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+  );
 
-  protected readonly displayedColumns: string[] = ['name', 'cns', 'type', 'responsible', 'actions'];
-  protected readonly archivedDataSource = new MatTableDataSource<ArchivePaymentTableRow>([]);
+  private readonly userPermissions = computed<Set<string>>(() => {
+    const roles = this.currentUser()?.roles || [];
+    return new Set<string>(
+      roles
+        .flatMap((role: Role) => role.permissions || [])
+        .map((perm: Permission) => perm.name?.trim().toLowerCase())
+        .filter((name): name is string => Boolean(name))
+    );
+  });
 
-  // ==========================================
-  // Ciclo de Vida (Hooks)
-  // ==========================================
+  protected readonly pageSize = PAGE_CONFIG.pageSize;
+
+  protected readonly displayedColumns: string[] = [
+    'name',
+    'cns',
+    'type',
+    'responsible',
+    'actions',
+  ];
+
+  protected readonly archivedDataSource =
+    new MatTableDataSource<ArchivePaymentTableRow>([]);
+
+  constructor() {
+    effect(
+      () => {
+        const archiveSort = this.archiveSort();
+        const archivePaginator = this.archivePaginator();
+
+        if (archiveSort) this.archivedDataSource.sort = archiveSort;
+        if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
+      },
+      { injector: this.injector }
+    );
+  }
+
   ngOnInit(): void {
-    this.setupTableBindings();
     this.fetchArchivePayments(true);
     this.listenToBroadcastChannel();
   }
 
   ngOnDestroy(): void {
+    this.loadingDialog?.close();
     this.paymentsChannel.close();
   }
 
@@ -133,38 +173,43 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Retorna `true` quando o botão deve ficar DESABILITADO (`[disabled]="checkPermissions('...')"`)
+   */
   protected checkPermissions(permissionName: string): boolean {
-    if (!this.currentUser?.roles) return true;
+    const permissions = this.userPermissions();
+    if (permissions.size === 0) return true;
 
-    const hasPermission = this.currentUser.roles.some((role: Role) =>
-      role.permissions?.some((perm: Permission) => perm.name === permissionName)
-    );
+    const target = permissionName.trim().toLowerCase();
+    const hasPermission =
+      permissions.has(target) ||
+      permissions.has(`${PAGE_CONFIG.permissionPrefix}${target}`);
 
     return !hasPermission;
   }
 
   // Ações disparadas pelos botões da tabela
   protected showPatientRequest(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestDetailComponent, { patient_request: patientRequest }, '1000px', 'auto', false);
+    this.openDialog(
+      PatientRequestDetailComponent,
+      { patient_request: patientRequest },
+      PAGE_CONFIG.detailDialogWidth,
+      PAGE_CONFIG.defaultDialogHeight,
+      false
+    );
   }
 
   protected movePaymentFromArchive(payment: Payment): void {
-    this.openDialog(PaymentMoveFromArchiveComponent, { payment }, '400px');
+    this.openDialog(
+      PaymentMoveFromArchiveComponent,
+      { payment },
+      PAGE_CONFIG.defaultDialogWidth
+    );
   }
 
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
-  private setupTableBindings(): void {
-    effect(() => {
-      const archiveSort = this.archiveSort();
-      const archivePaginator = this.archivePaginator();
-
-      if (archiveSort) this.archivedDataSource.sort = archiveSort;
-      if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
-    }, { injector: this.injector });
-  }
-
   private fetchArchivePayments(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -172,22 +217,20 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
       .getArchivePayments()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response: any) => {
-          const rawData: any[] = response?.payments ?? [];
-          const budgetAllocation = response?.budget_allocation ?? null;
+        next: (response: PaymentsListResponse) => {
+          const rawData = response?.payments ?? [];
+          const budgetAllocation = response?.budget_allocation ?? undefined;
 
-          const archivedPayments = rawData.map((item) =>
+          this.archivedDataSource.data = rawData.map((item) =>
             this.mapPaymentRow(item, budgetAllocation)
           );
-
-          this.archivedDataSource.data = archivedPayments;
         },
         error: () => {
           this.archivedDataSource.data = [];
@@ -197,26 +240,42 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.paymentsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === PAGE_CONFIG.updateEvent) {
         this.fetchArchivePayments(false);
       }
     };
   }
 
-  private mapPaymentRow(item: any, budgetAllocation: any): ArchivePaymentTableRow {
+  private mapPaymentRow(item: Payment, budgetAllocation?: BudgetAllocation): ArchivePaymentTableRow {
+    const rawName = item.patient_request?.report?.patient_care?.patient?.name?.trim() || '-';
+    const rawResponsible = item.payment_professional?.name?.trim() || '-';
+
     return {
       ...item,
-      name: item.patient_request?.report?.patient_care?.patient?.name || '-',
+      name: this.formatPatientName(rawName),
       cns: item.patient_request?.report?.patient_care?.patient?.cns || '-',
       type: item.patient_request?.type || '-',
-      responsible: item.payment_professional?.name || '-',
-      budget_allocation: budgetAllocation,
+      responsible: this.formatResponsibleName(rawResponsible),
+      budget_allocation: budgetAllocation ?? item.budget_allocation,
     };
+  }
+
+  private formatPatientName(name: string): string {
+    if (name === '-' || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name;
+    }
+    return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
+  }
+
+  private formatResponsibleName(name: string): string {
+    if (name === '-') return name;
+    const parts = name.split(/\s+/);
+    return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: '200px',
+      height: PAGE_CONFIG.loadingDialogHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -225,8 +284,8 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PaymentDialogData,
-    width = '400px',
-    height = 'auto',
+    width: string = PAGE_CONFIG.defaultDialogWidth,
+    height: string = PAGE_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -240,7 +299,7 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleRequestsChange();
         }
@@ -249,6 +308,6 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
 
   private handleRequestsChange(): void {
     this.fetchArchivePayments(false);
-    this.paymentsChannel.postMessage('update');
+    this.paymentsChannel.postMessage(PAGE_CONFIG.updateEvent);
   }
 }

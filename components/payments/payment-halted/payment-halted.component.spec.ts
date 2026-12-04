@@ -1,183 +1,186 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+// src/app/tfd/components/payments/payment-halted/payment-halted.component.spec.ts
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Subject, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { HaltedPatientRequestComponent } from './halted-patient-request-component';
-import { CostAssistanceService } from '../../../services/cost-assistance-service';
-import { MessageService } from '../../../../core/services/message-service';
+import {
+  PaymentHaltedComponent,
+  PaymentHaltedDialogData,
+} from './payment-halted.component';
+import { ApiResponse } from '../../../../core/models/api-response.model';
+import { MessageService } from '../../../../core/services/message.service';
+import { Payment } from '../../../models/payment.model';
+import { PaymentService } from '../../../services/payment.service';
 
-describe('HaltedPatientRequestComponent', () => {
-  let component: HaltedPatientRequestComponent;
-  let fixture: ComponentFixture<HaltedPatientRequestComponent>;
-  
-  let costAssistanceServiceMock: any;
-  let messageServiceMock: any;
-  let dialogRefMock: any;
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
-  const mockDialogData = {
-    patient_request: {
-      id: 450,
-      is_cost_assistance_bookmark: false,
-      report: {
-        patient_care: {
-          patient: {
-            name: 'Carlos Alberto'
-          }
-        }
-      }
-    }
+describe('PaymentHaltedComponent', () => {
+  let component: PaymentHaltedComponent;
+  let fixture: ComponentFixture<PaymentHaltedComponent>;
+
+  let broadcastChannelMock: MockBroadcastChannel;
+  let paymentServiceMock: {
+    haltedPayment: ReturnType<typeof vi.fn>;
+  };
+  let messageServiceMock: {
+    showMessage: ReturnType<typeof vi.fn>;
+  };
+  let dialogRefMock: {
+    close: ReturnType<typeof vi.fn>;
   };
 
+  const baseDialogData: PaymentHaltedDialogData = {
+    payment: {
+      id: 33,
+    } as unknown as Payment,
+  };
+
+  async function createComponent(
+    dialogData: PaymentHaltedDialogData | null = baseDialogData
+  ): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PaymentHaltedComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: PaymentService, useValue: paymentServiceMock },
+          { provide: MessageService, useValue: messageServiceMock },
+          { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PaymentHaltedComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(PaymentHaltedComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
-    costAssistanceServiceMock = {
-      haltedPatientRequest: vi.fn()
+    broadcastChannelMock = new MockBroadcastChannel();
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
+    paymentServiceMock = {
+      haltedPayment: vi.fn(),
     };
 
     messageServiceMock = {
-      showMessage: vi.fn()
+      showMessage: vi.fn(),
     };
 
     dialogRefMock = {
-      close: vi.fn()
+      close: vi.fn(),
     };
 
-    await TestBed.configureTestingModule({
-      imports: [HaltedPatientRequestComponent]
-    })
-    .overrideComponent(HaltedPatientRequestComponent, {
-      set: {
-        providers: [
-          { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-          { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData }
-        ]
-      }
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(HaltedPatientRequestComponent);
-    component = fixture.componentInstance;
+    await createComponent();
   });
 
-  describe('Inicialização', () => {
-    it('deve instanciar o componente com sucesso', () => {
-      fixture.detectChanges();
-      expect(component).toBeTruthy();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente e abrir o BroadcastChannel com isSubmitting falso', () => {
+    expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-payments-channel');
+    expect(component['isSubmitting']()).toBe(false);
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Sobrestamento do pagamento (onSubmit)', () => {
+    it('deve exibir mensagem e não chamar haltedPayment quando paymentId estiver ausente', async () => {
+      await createComponent(null);
+
+      component['onSubmit']();
+
+      expect(paymentServiceMock.haltedPayment).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Identificador do pagamento inválido.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve inicializar com o estado de submissão desativado', () => {
+    it('deve gerenciar isSubmitting, evitar duplo envio, notificar BroadcastChannel e fechar dialog no sucesso', () => {
+      const pending$ = new Subject<ApiResponse>();
+      paymentServiceMock.haltedPayment.mockReturnValue(pending$.asObservable());
+
+      component['onSubmit']();
       fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(true);
+      expect(paymentServiceMock.haltedPayment).toHaveBeenCalledWith(33);
+
+      // Evita disparo duplicado enquanto já está enviando
+      component['onSubmit']();
+      expect(paymentServiceMock.haltedPayment).toHaveBeenCalledTimes(1);
+
+      pending$.next({ message: 'Pagamento sobrestado com sucesso!' } as ApiResponse);
+      pending$.complete();
+      fixture.detectChanges();
+
       expect(component['isSubmitting']()).toBe(false);
-    });
-  });
-
-  describe('Fluxo de Submissão (onSubmit)', () => {
-    it('deve barrar a execução e exibir mensagem de erro se o id da solicitação não estiver presente', () => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({ imports: [HaltedPatientRequestComponent] })
-        .overrideComponent(HaltedPatientRequestComponent, {
-          set: {
-            providers: [
-              { provide: CostAssistanceService, useValue: costAssistanceServiceMock },
-              { provide: MessageService, useValue: messageServiceMock },
-              { provide: MatDialogRef, useValue: dialogRefMock },
-              { provide: MAT_DIALOG_DATA, useValue: { patient_request: { id: null } } }
-            ]
-          }
-        });
-
-      const localFixture = TestBed.createComponent(HaltedPatientRequestComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
-
-      localComponent['onSubmit']();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro: Identificador da solicitação não encontrado.');
-      expect(costAssistanceServiceMock.haltedPatientRequest).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Pagamento sobrestado com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    // ==========================================
-    // 🎯 FLUXO A: MARCAR SOBRESTADO (is_cost_assistance_bookmark: false)
-    // ==========================================
-    describe('Quando a ação for MARCAR SOBRESTADO (is_cost_assistance_bookmark: false)', () => {
-      it('deve paralisar a solicitação com sucesso, exibir mensagem da API e fechar a modal retornando true', () => {
-        fixture.detectChanges();
-        const mockApiResponse = { message: 'Solicitação suspensa pela auditoria!' };
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(of(mockApiResponse));
+    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+      paymentServiceMock.haltedPayment.mockReturnValue(of({} as ApiResponse));
 
-        component['onSubmit']();
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        expect(component['isSubmitting']()).toBe(false);
-        expect(costAssistanceServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação suspensa pela auditoria!');
-        expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-      });
-
-      it('deve usar mensagem padrão de sucesso se a API retornar um objeto vazio', () => {
-        fixture.detectChanges();
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(of({}));
-
-        component['onSubmit']();
-
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Status da solicitação atualizado com sucesso!');
-      });
-
-      it('deve tratar falhas do servidor, exibir mensagem de erro da API e liberar o estado de submissão', () => {
-        fixture.detectChanges();
-        const mockApiError = { error: { message: 'Não é possível paralisar uma solicitação com pagamentos emitidos.' } };
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => mockApiError));
-
-        component['onSubmit']();
-
-        expect(costAssistanceServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith(mockApiError.error.message);
-        expect(component['isSubmitting']()).toBe(false);
-        expect(dialogRefMock.close).not.toHaveBeenCalled();
-      });
-
-      it('deve usar mensagem de erro genérica se o servidor falhar sem retornar corpo de erro', () => {
-        fixture.detectChanges();
-        const rawError = { status: 500 };
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => rawError));
-
-        component['onSubmit']();
-
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro operacional ao tentar alterar o status da solicitação.');
-        expect(component['isSubmitting']()).toBe(false);
-      });
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Status de sobrestamento atualizado!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    // ==========================================
-    // 🎯 FLUXO B: DESMARCAR SOBRESTADO (is_cost_assistance_bookmark: true)
-    // ==========================================
-    describe('Quando a ação for DESMARCAR SOBRESTADO (is_cost_assistance_bookmark: true)', () => {
-      beforeEach(() => {
-        // Altera o valor em tempo de execução contornando a restrição estrutural do objeto
-        Object.assign(component['data'].patient_request, { is_cost_assistance_bookmark: true });
-      });
+    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+      paymentServiceMock.haltedPayment.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Não é possível sobrestar este pagamento.' } }))
+      );
 
-      it('deve executar a chamada de API normalmente repassando o ID da solicitação', () => {
-        fixture.detectChanges();
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(of({ message: 'Retornado ao fluxo normal.' }));
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        component['onSubmit']();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não é possível sobrestar este pagamento.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
 
-        expect(costAssistanceServiceMock.haltedPatientRequest).toHaveBeenCalledWith(450);
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Retornado ao fluxo normal.');
-        expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-      });
+      paymentServiceMock.haltedPayment.mockReturnValueOnce(
+        throwError(() => new Error('Erro inesperado'))
+      );
 
-      it('deve reter o comportamento e resetar o sinal isSubmitting caso ocorra erro no fluxo de desmarcação', () => {
-        fixture.detectChanges();
-        costAssistanceServiceMock.haltedPatientRequest.mockReturnValue(throwError(() => ({ status: 400 })));
+      component['onSubmit']();
+      fixture.detectChanges();
 
-        component['onSubmit']();
-
-        expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ocorreu um erro operacional ao tentar alterar o status da solicitação.');
-        expect(component['isSubmitting']()).toBe(false);
-      });
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Ocorreu um erro operacional ao atualizar o sobrestamento.'
+      );
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

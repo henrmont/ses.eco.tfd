@@ -15,7 +15,7 @@ export type PaymentRequirementDialogData = {
 
 interface RequirementItem {
   label: string;
-  fulfilled?: boolean;
+  fulfilled: boolean;
 }
 
 @Component({
@@ -25,52 +25,69 @@ interface RequirementItem {
     MatButtonModule,
     MatDialogModule,
     MatIconModule,
-    MatListModule
+    MatListModule,
   ],
   templateUrl: './payment-requirement.component.html',
   styleUrl: './payment-requirement.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PaymentRequirementComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PaymentRequirementDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PaymentRequirementDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
   // Computed Properties (Consolidação de Dados)
   // ==========================================
-  private readonly rawData = computed(() => this.data?.payment || null);
+  private readonly rawData = computed<Payment | null>(() => this.data?.payment ?? null);
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
     const payment = this.rawData();
-    if (!payment) return [];
+    if (!payment) {
+      return [];
+    }
 
-    const items: RequirementItem[] = [
+    const paymentRecord = payment as Payment & {
+      sigadoc?: unknown;
+      creditor?: unknown;
+      document_number?: unknown;
+    };
+
+    return [
       {
         label: 'Número do Sigadoc',
-        fulfilled: this.hasValue(payment.sigadoc) 
+        fulfilled: this.hasValue(paymentRecord.sigadoc),
       },
       {
         label: 'Registro do Credor (FIPLAN)',
-        fulfilled: this.hasValue(payment.creditor)
+        fulfilled: this.hasValue(paymentRecord.creditor),
       },
       {
         label: 'Número do documento',
-        fulfilled: this.hasValue(payment.document_number)
+        fulfilled: this.hasValue(paymentRecord.document_number),
       },
     ];
-
-    return items;
   });
 
   // ==========================================
   // Métodos Auxiliares Privados
   // ==========================================
-  private hasValue(value?: unknown): boolean {
-    if (value == null) return false;
-    if (typeof value === 'string') return value.trim() !== '';
-    if (typeof value === 'number') return !isNaN(value);
+  private hasValue(value: unknown): boolean {
+    if (value === null || value === undefined) {
+      return false;
+    }
+
+    if (typeof value === 'string') {
+      return value.trim() !== '';
+    }
+
+    if (typeof value === 'number') {
+      return !Number.isNaN(value);
+    }
+
     return true;
   }
 }

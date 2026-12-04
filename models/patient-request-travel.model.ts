@@ -24,5 +24,5 @@ export interface PatientRequestTravel {
     total_tariffs?: number,
     total_taxes?: number,
     total?: number,
-    status?: boolean
+    status?: boolean,
 }

@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-// Material Modules
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -14,7 +14,12 @@ import { MessageService } from '../../../../core/services/message.service';
 import { Payment } from '../../../models/payment.model';
 import { PaymentService } from '../../../services/payment.service';
 
-type PaymentHaltedDialogData = {
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-payments-channel',
+  updateEvent: 'update',
+} as const;
+
+export type PaymentHaltedDialogData = {
   payment?: Payment;
 };
 
@@ -25,33 +30,44 @@ type PaymentHaltedDialogData = {
     CommonModule,
     MatDialogModule,
     MatButtonModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
   ],
   templateUrl: './payment-halted.component.html',
   styleUrl: './payment-halted.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PaymentHaltedComponent {
+export class PaymentHaltedComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly paymentsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<PaymentHaltedDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PaymentHaltedDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly paymentService = inject(PaymentService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<PaymentHaltedComponent>);
-  private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Estados Reativos via Signals
+  // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
   // ==========================================
-  // Métodos de Ação
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.paymentsChannel.close();
+  }
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   /**
-   * Dispara a requisição para paralisar/sobrestar o pagamento da solicitação
+   * Dispara a requisição para paralisar/sobrestar o pagamento da solicitação.
    */
   protected onSubmit(): void {
     const paymentId = this.data?.payment?.id;
@@ -66,25 +82,25 @@ export class PaymentHaltedComponent {
     }
 
     this.isSubmitting.set(true);
-    this.cdr.markForCheck();
 
-    this.paymentService.haltedPayment(paymentId)
+    this.paymentService
+      .haltedPayment(paymentId)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-          this.cdr.markForCheck();
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Status de sobrestamento atualizado!');
+          this.messageService.showMessage(
+            response?.message || 'Status de sobrestamento atualizado!'
+          );
+          this.paymentsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
+        error: (err: { error?: { message?: string } }) => {
           const fallbackError = 'Ocorreu um erro operacional ao atualizar o sobrestamento.';
           this.messageService.showMessage(err?.error?.message || fallbackError);
-        }
+        },
       });
   }
 }
