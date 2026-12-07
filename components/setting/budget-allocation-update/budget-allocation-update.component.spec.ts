@@ -2,20 +2,27 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  BudgetAllocationUpdateComponent,
-  BudgetAllocationUpdateDialogData,
-} from './budget-allocation-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { BudgetAllocation } from '../../../models/budget-allocation.model';
 import { SettingService } from '../../../services/setting.service';
+import { BudgetAllocationUpdateComponent } from './budget-allocation-update.component';
+
+type BudgetAllocationUpdateDialogData = {
+  budget_allocation?: BudgetAllocation;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('BudgetAllocationUpdateComponent', () => {
   let component: BudgetAllocationUpdateComponent;
   let fixture: ComponentFixture<BudgetAllocationUpdateComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let settingServiceMock: {
     updateBudgetAllocation: ReturnType<typeof vi.fn>;
   };
@@ -62,6 +69,15 @@ describe('BudgetAllocationUpdateComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     settingServiceMock = {
       updateBudgetAllocation: vi.fn(),
     };
@@ -77,9 +93,16 @@ describe('BudgetAllocationUpdateComponent', () => {
     await createComponent();
   });
 
-  it('deve criar o componente e preencher o formulário com os dados da alocação orçamentária', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir o BroadcastChannel e preencher o formulário com os dados da alocação orçamentária', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-settings-channel');
     expect(component['isSubmitting']()).toBe(false);
+    expect(component['budgetId']()).toBe(7);
     expect(component['budgetAllocationForm'].valid).toBe(true);
     expect(component['budgetAllocationForm'].getRawValue()).toEqual({
       program: 'Programa TFD Estadual',
@@ -89,9 +112,16 @@ describe('BudgetAllocationUpdateComponent', () => {
     });
   });
 
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
   describe('Inicialização do Formulário', () => {
     it('deve inicializar campos vazios e formulário inválido quando MAT_DIALOG_DATA for null ou sem budget_allocation', async () => {
       await createComponent(null);
+      expect(component['budgetId']()).toBeNull();
       expect(component['budgetAllocationForm'].getRawValue()).toEqual({
         program: '',
         active_project: '',
@@ -122,6 +152,7 @@ describe('BudgetAllocationUpdateComponent', () => {
         'Identificador da alocação orçamentária inválido.'
       );
       expect(settingServiceMock.updateBudgetAllocation).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
@@ -146,7 +177,7 @@ describe('BudgetAllocationUpdateComponent', () => {
       expect(settingServiceMock.updateBudgetAllocation).not.toHaveBeenCalled();
     });
 
-    it('deve atualizar a alocação com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve atualizar a alocação com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       component['budgetAllocationForm'].controls.source.setValue('16000000');
       settingServiceMock.updateBudgetAllocation.mockReturnValue(
         of({ message: 'Dotação atualizada!' })
@@ -161,6 +192,7 @@ describe('BudgetAllocationUpdateComponent', () => {
         nature_of_expenditure: '339030',
         source: '16000000',
       });
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update_budget');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Dotação atualizada!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
@@ -176,6 +208,7 @@ describe('BudgetAllocationUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Alocação orçamentária atualizada com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update_budget');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
@@ -208,6 +241,7 @@ describe('BudgetAllocationUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Fonte orçamentária inválida.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
       expect(component['budgetAllocationForm'].enabled).toBe(true);
@@ -224,6 +258,7 @@ describe('BudgetAllocationUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar a alocação orçamentária.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

@@ -2,17 +2,27 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UserValidateComponent, UserValidateDialogData } from './user-validate.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
+import { UserValidateComponent } from './user-validate.component';
+
+type UserValidateDialogData = {
+  user?: User;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('UserValidateComponent', () => {
   let component: UserValidateComponent;
   let fixture: ComponentFixture<UserValidateComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let userServiceMock: {
     validateUser: ReturnType<typeof vi.fn>;
   };
@@ -62,6 +72,15 @@ describe('UserValidateComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     userServiceMock = {
       validateUser: vi.fn(),
     };
@@ -77,33 +96,46 @@ describe('UserValidateComponent', () => {
     await createComponent({ user: { ...baseUser } });
   });
 
-  it('deve criar o componente e iniciar isSubmitting como false', () => {
-    expect(component).toBeTruthy();
-    expect(component['isSubmitting']()).toBe(false);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  describe('Getter isValid', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
+    expect(component).toBeTruthy();
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['userId']()).toBe(38);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-users-channel');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Computed isValid', () => {
     it('deve retornar true quando module.pivot.is_valid for verdadeiro', () => {
-      expect(component['isValid']).toBe(true);
+      expect(component['isValid']()).toBe(true);
     });
 
     it('deve retornar false quando is_valid for falso ou estrutura estiver ausente', async () => {
       await createComponent({
         user: { id: 38, module: { pivot: { is_valid: false } } } as unknown as User,
       });
-      expect(component['isValid']).toBe(false);
+      expect(component['isValid']()).toBe(false);
 
       await createComponent({ user: { id: 38 } as unknown as User });
-      expect(component['isValid']).toBe(false);
+      expect(component['isValid']()).toBe(false);
 
       await createComponent(null);
-      expect(component['isValid']).toBe(false);
+      expect(component['isValid']()).toBe(false);
     });
   });
 
-  describe('Getter userName', () => {
+  describe('Computed userName', () => {
     it('deve priorizar professional.name quando disponível', () => {
-      expect(component['userName']).toBe('Dr. Rafael Oliveira');
+      expect(component['userName']()).toBe('Dr. Rafael Oliveira');
     });
 
     it('deve usar user.name quando professional.name não estiver disponível', async () => {
@@ -111,15 +143,15 @@ describe('UserValidateComponent', () => {
         user: { id: 38, name: 'Rafael Oliveira' } as unknown as User,
       });
 
-      expect(component['userName']).toBe('Rafael Oliveira');
+      expect(component['userName']()).toBe('Rafael Oliveira');
     });
 
     it('deve retornar "Usuário" quando não houver nome disponível', async () => {
       await createComponent({ user: { id: 38 } as unknown as User });
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
 
       await createComponent(null);
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
     });
   });
 
@@ -133,11 +165,12 @@ describe('UserValidateComponent', () => {
         'Identificador do usuário inválido.'
       );
       expect(userServiceMock.validateUser).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve alterar a validação com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve alterar a validação com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       userServiceMock.validateUser.mockReturnValue(
         of({ message: 'Usuário validado com sucesso!' })
       );
@@ -149,6 +182,7 @@ describe('UserValidateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Usuário validado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -162,6 +196,7 @@ describe('UserValidateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Status do usuário atualizado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -177,6 +212,7 @@ describe('UserValidateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Cadastro incompleto para validação.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -192,6 +228,7 @@ describe('UserValidateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar alterar a validação do usuário.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

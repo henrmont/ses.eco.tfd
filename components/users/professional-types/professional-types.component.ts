@@ -1,5 +1,20 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { CommonModule } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  FormBuilder,
+  FormControl,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+} from '@angular/forms';
+import { startWith } from 'rxjs';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
@@ -10,76 +25,89 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 // Enums & Models
 import { Professionals } from '../../../enums/professionals';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  availableTypes: Object.values(Professionals) as readonly string[],
+} as const;
+
 type ProfessionalTypesDialogData = {
   selectedTypes?: string[];
 };
+
+interface ProfessionalTypesForm {
+  types: FormControl<string[]>;
+}
 
 @Component({
   selector: 'app-professional-types',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatCardModule,
     MatDialogModule,
     MatSlideToggleModule,
-    ReactiveFormsModule
+    ReactiveFormsModule,
   ],
   templateUrl: './professional-types.component.html',
   styleUrl: './professional-types.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ProfessionalTypesComponent implements OnInit {
+export class ProfessionalTypesComponent {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<ProfessionalTypesDialogData | null>(MAT_DIALOG_DATA, { optional: true });
-  private readonly fb = inject(FormBuilder);
+  protected readonly data = inject<ProfessionalTypesDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
+  private readonly fb = inject(FormBuilder).nonNullable;
   private readonly dialogRef = inject(MatDialogRef<ProfessionalTypesComponent>);
 
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected typesForm!: FormGroup;
-  protected readonly professionalTypes = signal<string[]>(Object.values(Professionals));
+  protected typesForm!: FormGroup<ProfessionalTypesForm>;
+  protected readonly professionalTypes = signal<readonly string[]>(COMPONENT_CONFIG.availableTypes);
 
-  // ==========================================
-  // Getters Utilitários
-  // ==========================================
-  protected get selectedTypes(): string[] {
-    return this.typesForm?.get('types')?.value || [];
-  }
+  private readonly selectedTypesSignal;
+  private readonly selectedTypeSet = computed<Set<string>>(
+    () => new Set(this.selectedTypesSignal())
+  );
 
-  // ==========================================
-  // Ciclo de Vida (Hooks)
-  // ==========================================
-  ngOnInit(): void {
+  constructor() {
     this.initForm();
+
+    const initialTypes = this.typesForm.controls.types.value;
+
+    this.selectedTypesSignal = toSignal(
+      this.typesForm.controls.types.valueChanges.pipe(startWith<string[]>(initialTypes)),
+      { initialValue: initialTypes }
+    );
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected toggleType(type: string): void {
-    const typesControl = this.typesForm.get('types');
-    if (!typesControl) return;
+    const typesControl = this.typesForm.controls.types;
+    const currentSet = new Set(typesControl.value);
 
-    const currentTypes: string[] = Array.isArray(typesControl.value) ? [...typesControl.value] : [];
-    const index = currentTypes.indexOf(type);
-
-    if (index !== -1) {
-      currentTypes.splice(index, 1);
+    if (currentSet.has(type)) {
+      currentSet.delete(type);
     } else {
-      currentTypes.push(type);
+      currentSet.add(type);
     }
 
     this.typesForm.markAsDirty();
-    typesControl.setValue(currentTypes);
+    typesControl.setValue(Array.from(currentSet));
     typesControl.updateValueAndValidity();
   }
 
   protected checkType(type: string): boolean {
-    return this.selectedTypes.includes(type);
+    return this.selectedTypeSet().has(type);
   }
 
   protected onConfirm(): void {
@@ -87,17 +115,17 @@ export class ProfessionalTypesComponent implements OnInit {
       return;
     }
 
-    this.dialogRef.close(this.selectedTypes);
+    this.dialogRef.close(this.selectedTypesSignal());
   }
 
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
   private initForm(): void {
-    const initialTypes = this.data?.selectedTypes || [];
+    const initialTypes = this.data?.selectedTypes ?? [];
 
-    this.typesForm = this.fb.group({
-      types: [initialTypes]
+    this.typesForm = this.fb.group<ProfessionalTypesForm>({
+      types: this.fb.control<string[]>(initialTypes),
     });
   }
 }

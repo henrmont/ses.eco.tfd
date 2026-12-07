@@ -4,17 +4,27 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RoleUpdateComponent, RoleUpdateDialogData } from './role-update.component';
 import { Permission } from '../../../../core/models/permission.model';
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { RoleService } from '../../../services/role.service';
+import { RoleUpdateComponent } from './role-update.component';
+
+type RoleUpdateDialogData = {
+  role?: Role;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('RoleUpdateComponent', () => {
   let component: RoleUpdateComponent;
   let fixture: ComponentFixture<RoleUpdateComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let roleServiceMock: {
     getPermissions: ReturnType<typeof vi.fn>;
     updateRole: ReturnType<typeof vi.fn>;
@@ -73,6 +83,15 @@ describe('RoleUpdateComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     vi.spyOn(CustomValidators, 'permissionsValidator').mockReturnValue(() => null);
 
     roleServiceMock = {
@@ -92,13 +111,17 @@ describe('RoleUpdateComponent', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, inicializar nome e permissões a partir de MAT_DIALOG_DATA e carregar permissões', () => {
+  it('deve criar o componente, abrir o BroadcastChannel, inicializar formulário e carregar permissões', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-roles-channel');
+    expect(CustomValidators.permissionsValidator).toHaveBeenCalledWith(2);
     expect(roleServiceMock.getPermissions).toHaveBeenCalledTimes(1);
     expect(component['permissions']()).toEqual(mockPermissions);
+    expect(component['roleId']()).toBe(12);
     expect(component['isLoading']()).toBe(false);
     expect(component['isSubmitting']()).toBe(false);
     expect(component['roleForm'].controls.name.value).toBe('gestor');
@@ -107,11 +130,18 @@ describe('RoleUpdateComponent', () => {
     expect(component['isPermissionSelected'](2)).toBe(false);
   });
 
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
   describe('Inicialização do Formulário', () => {
     it('deve inicializar com nome vazio e permissões vazias quando MAT_DIALOG_DATA for null ou sem permissões', async () => {
       await createComponent(null);
       expect(component['roleForm'].controls.name.value).toBe('');
       expect(component['selectedPermissions']).toEqual([]);
+      expect(component['roleId']()).toBeNull();
 
       await createComponent({
         role: { id: 12, name: 'coordenador' } as Role,
@@ -122,6 +152,16 @@ describe('RoleUpdateComponent', () => {
   });
 
   describe('Carregamento de Permissões (fetchPermissions)', () => {
+    it('deve definir permissions como array vazio quando a resposta vier nula ou indefinida', async () => {
+      await createComponent(
+        { role: { ...baseRole } },
+        of(null as unknown as Permission[])
+      );
+
+      expect(component['permissions']()).toEqual([]);
+      expect(component['isLoading']()).toBe(false);
+    });
+
     it('deve exibir mensagem de erro do backend ao falhar ao carregar permissões', async () => {
       await createComponent(
         { role: { ...baseRole } },
@@ -237,10 +277,11 @@ describe('RoleUpdateComponent', () => {
         'Identificador da regra não encontrado.'
       );
       expect(roleServiceMock.updateRole).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve atualizar a regra com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve atualizar a regra com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       component['roleForm'].controls.name.setValue('coordenador');
       component['togglePermission'](mockPermissions[1]);
       fixture.detectChanges();
@@ -256,6 +297,7 @@ describe('RoleUpdateComponent', () => {
         name: 'coordenador',
         permissions: [1, 3, 2],
       } as unknown as Role);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Regra atualizada!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
@@ -271,6 +313,7 @@ describe('RoleUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Regra atualizada com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
@@ -303,6 +346,7 @@ describe('RoleUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Conflito ao atualizar regra.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
       expect(component['roleForm'].enabled).toBe(true);
@@ -319,6 +363,7 @@ describe('RoleUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar a regra.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

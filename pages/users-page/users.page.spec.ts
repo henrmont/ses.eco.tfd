@@ -3,11 +3,11 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatPaginator } from '@angular/material/paginator';
+import { MatSort } from '@angular/material/sort';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UsersPage } from './users.page';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { UserDeleteComponent } from '../../components/users/user-delete/user-delete.component';
 import { UserDetailComponent } from '../../components/users/user-detail/user-detail.component';
@@ -18,6 +18,7 @@ import { UserValidateComponent } from '../../components/users/user-validate/user
 import { TfdUser } from '../../models/user.model';
 import { AuthService } from '../../services/auth.service';
 import { UserService } from '../../services/user.service';
+import { UsersPage } from './users.page';
 
 class MockBroadcastChannel {
   name: string;
@@ -36,6 +37,7 @@ describe('UsersPage', () => {
 
   let channelMock: MockBroadcastChannel;
   let currentUserSignal: ReturnType<typeof signal<TfdUser | null>>;
+  let getCurrentUserMock: ReturnType<typeof vi.fn>;
   let getUsersMock: ReturnType<typeof vi.fn>;
   let dialogOpenMock: ReturnType<typeof vi.fn>;
   let loadingCloseMock: ReturnType<typeof vi.fn>;
@@ -86,7 +88,8 @@ describe('UsersPage', () => {
         },
         {},
       ],
-    } as unknown as TfdUser
+    } as unknown as TfdUser,
+    template = ''
   ): Promise<void> {
     loadingCloseMock = vi.fn();
     afterClosed$ = new Subject<unknown>();
@@ -100,6 +103,7 @@ describe('UsersPage', () => {
     );
 
     currentUserSignal = signal<TfdUser | null>(userValue);
+    getCurrentUserMock = vi.fn(() => currentUserSignal());
     getUsersMock = vi.fn(() => usersStream$);
     dialogOpenMock = vi.fn((comp: unknown) => {
       if (comp === LoadingComponent) {
@@ -110,23 +114,32 @@ describe('UsersPage', () => {
       };
     });
 
-    await TestBed.configureTestingModule({
-      imports: [UsersPage],
-      providers: [
-        provideRouter([]),
-        { provide: UserService, useValue: { getUsers: getUsersMock } },
-        { provide: AuthService, useValue: { currentUser: currentUserSignal } },
-        { provide: MatDialog, useValue: { open: dialogOpenMock } },
-      ],
-    })
-      .overrideComponent(UsersPage, {
-        set: { template: '' },
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [UsersPage],
+        providers: [
+          provideRouter([]),
+          { provide: UserService, useValue: { getUsers: getUsersMock } },
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser: currentUserSignal,
+              getCurrentUser: getCurrentUserMock,
+            },
+          },
+          { provide: MatDialog, useValue: { open: dialogOpenMock } },
+        ],
       })
+      .overrideComponent(UsersPage, {
+        set: { template },
+      })
+      .overrideProvider(MatDialog, { useValue: { open: dialogOpenMock } })
       .compileComponents();
 
     fixture = TestBed.createComponent(UsersPage);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    TestBed.flushEffects();
   }
 
   beforeEach(() => {
@@ -143,6 +156,7 @@ describe('UsersPage', () => {
     await initPage();
 
     expect(component).toBeTruthy();
+    expect(component['pageSize']).toBe(8);
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-users-channel');
     expect(dialogOpenMock).toHaveBeenCalledWith(LoadingComponent, {
       height: '200px',
@@ -182,6 +196,17 @@ describe('UsersPage', () => {
     expect(channelMock.close).toHaveBeenCalledTimes(1);
   });
 
+  it('deve vincular sort e paginator ao dataSource quando viewChild estiver presente', async () => {
+    await initPage(
+      of(sampleUsers),
+      undefined,
+      '<div matSort #userSort="matSort"></div><mat-paginator #userPaginator></mat-paginator>'
+    );
+
+    expect(component['dataSource'].sort).toBeInstanceOf(MatSort);
+    expect(component['dataSource'].paginator).toBeInstanceOf(MatPaginator);
+  });
+
   it('deve recarregar usuários sem loading ao receber "update" no BroadcastChannel', async () => {
     await initPage();
     getUsersMock.mockClear();
@@ -207,8 +232,13 @@ describe('UsersPage', () => {
     expect(component['dataSource'].data).toEqual([]);
   });
 
-  it('deve filtrar dataSource, chamar firstPage no paginator e avaliar permissões', async () => {
+  it('deve filtrar dataSource, chamar firstPage no paginator quando existir e avaliar permissões', async () => {
     await initPage();
+
+    component['applyFilter']({
+      target: { value: '  SEM PAGINATOR  ' },
+    } as unknown as Event);
+    expect(component['dataSource'].filter).toBe('sem paginator');
 
     const paginatorMock = {
       firstPage: vi.fn(),

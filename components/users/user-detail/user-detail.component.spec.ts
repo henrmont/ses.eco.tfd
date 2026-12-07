@@ -4,8 +4,12 @@ import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { provideNgxMask } from 'ngx-mask';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { UserDetailComponent, UserDetailDialogData } from './user-detail.component';
 import { TfdUser as User } from '../../../models/user.model';
+import { UserDetailComponent } from './user-detail.component';
+
+type UserDetailDialogData = {
+  user?: User;
+};
 
 describe('UserDetailComponent', () => {
   let component: UserDetailComponent;
@@ -47,49 +51,71 @@ describe('UserDetailComponent', () => {
 
   it('deve criar o componente com os dados recebidos em MAT_DIALOG_DATA', () => {
     expect(component).toBeTruthy();
-    expect(component['user']).toEqual(mockUser);
-    expect(component['professional']).toEqual(mockUser.professional);
+    expect(component['user']()).toEqual(mockUser);
+    expect(component['professional']()).toEqual(mockUser.professional);
   });
 
-  describe('Getters user e professional', () => {
-    it('deve retornar undefined quando MAT_DIALOG_DATA for null ou não tiver user', async () => {
+  describe('Computed user e professional', () => {
+    it('deve retornar null quando MAT_DIALOG_DATA for null ou não tiver user', async () => {
       await createComponent(null);
-      expect(component['user']).toBeUndefined();
-      expect(component['professional']).toBeUndefined();
+      expect(component['user']()).toBeNull();
+      expect(component['professional']()).toBeNull();
 
       await createComponent({});
-      expect(component['user']).toBeUndefined();
-      expect(component['professional']).toBeUndefined();
+      expect(component['user']()).toBeNull();
+      expect(component['professional']()).toBeNull();
     });
 
-    it('deve retornar undefined em professional quando user não possuir professional', async () => {
+    it('deve retornar null em professional quando user não possuir professional', async () => {
       await createComponent({
         user: { id: 99, name: 'Sem Profissional' } as unknown as User,
       });
 
-      expect(component['user']?.id).toBe(99);
-      expect(component['professional']).toBeUndefined();
+      expect(component['user']()?.id).toBe(99);
+      expect(component['professional']()).toBeNull();
     });
   });
 
-  describe('Getter professionalTypes', () => {
+  describe('Computed userName', () => {
+    it('deve priorizar professional.name quando disponível', () => {
+      expect(component['userName']()).toBe('Dra. Ana Paula');
+    });
+
+    it('deve usar user.name quando professional.name não estiver disponível', async () => {
+      await createComponent({
+        user: { id: 20, name: 'Ana Paula' } as unknown as User,
+      });
+
+      expect(component['userName']()).toBe('Ana Paula');
+    });
+
+    it('deve retornar "-" quando não houver nome ou user for nulo', async () => {
+      await createComponent({ user: { id: 20 } as unknown as User });
+      expect(component['userName']()).toBe('-');
+
+      await createComponent(null);
+      expect(component['userName']()).toBe('-');
+    });
+  });
+
+  describe('Computed professionalTypes', () => {
     it('deve normalizar tipos mistos (strings e objetos com propriedade type) para string[]', () => {
-      expect(component['professionalTypes']).toEqual(['MEDICO', 'ASSISTENTE_SOCIAL']);
+      expect(component['professionalTypes']()).toEqual(['MEDICO', 'ASSISTENTE_SOCIAL']);
     });
 
     it('deve retornar array vazio quando professional ou types estiverem ausentes', async () => {
       await createComponent({
         user: { id: 15, name: 'Ana Paula', professional: {} } as unknown as User,
       });
-      expect(component['professionalTypes']).toEqual([]);
+      expect(component['professionalTypes']()).toEqual([]);
 
       await createComponent({
         user: { id: 15, name: 'Ana Paula' } as unknown as User,
       });
-      expect(component['professionalTypes']).toEqual([]);
+      expect(component['professionalTypes']()).toEqual([]);
 
       await createComponent(null);
-      expect(component['professionalTypes']).toEqual([]);
+      expect(component['professionalTypes']()).toEqual([]);
     });
 
     it('deve retornar array vazio quando types não for um array', async () => {
@@ -100,7 +126,7 @@ describe('UserDetailComponent', () => {
         } as unknown as User,
       });
 
-      expect(component['professionalTypes']).toEqual([]);
+      expect(component['professionalTypes']()).toEqual([]);
     });
   });
 });

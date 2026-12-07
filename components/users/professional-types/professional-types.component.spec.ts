@@ -3,8 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProfessionalTypesComponent } from './professional-types.component';
 import { Professionals } from '../../../enums/professionals';
+import { ProfessionalTypesComponent } from './professional-types.component';
 
 type ProfessionalTypesDialogData = {
   selectedTypes?: string[];
@@ -55,23 +55,27 @@ describe('ProfessionalTypesComponent', () => {
   it('deve criar o componente, carregar professionalTypes e inicializar com os tipos recebidos', () => {
     expect(component).toBeTruthy();
     expect(component['professionalTypes']()).toEqual(allProfessionals);
-    expect(component['selectedTypes']).toEqual([firstType]);
+    expect(component['selectedTypesSignal']()).toEqual([firstType]);
     expect(component['checkType'](firstType)).toBe(true);
     expect(component['checkType'](secondType)).toBe(false);
   });
 
   describe('Inicialização do Formulário', () => {
-    it('deve inicializar selectedTypes como array vazio quando MAT_DIALOG_DATA for null ou sem selectedTypes', async () => {
+    it('deve inicializar selectedTypesSignal como array vazio quando MAT_DIALOG_DATA for null ou sem selectedTypes', async () => {
       await createComponent(null);
-      expect(component['selectedTypes']).toEqual([]);
+      expect(component['selectedTypesSignal']()).toEqual([]);
 
       await createComponent({});
-      expect(component['selectedTypes']).toEqual([]);
+      expect(component['selectedTypesSignal']()).toEqual([]);
     });
 
-    it('deve retornar array vazio em selectedTypes quando o controle types não for um array', () => {
-      component['typesForm'].get('types')?.setValue(null);
-      expect(component['selectedTypes']).toEqual([]);
+    it('deve refletir alterações diretas no controle types dentro de selectedTypesSignal', () => {
+      component['typesForm'].controls.types.setValue([secondType]);
+      fixture.detectChanges();
+
+      expect(component['selectedTypesSignal']()).toEqual([secondType]);
+      expect(component['checkType'](secondType)).toBe(true);
+      expect(component['checkType'](firstType)).toBe(false);
     });
   });
 
@@ -81,29 +85,21 @@ describe('ProfessionalTypesComponent', () => {
       fixture.detectChanges();
 
       expect(component['typesForm'].dirty).toBe(true);
-      expect(component['selectedTypes']).toEqual([firstType, secondType]);
+      expect(component['selectedTypesSignal']()).toEqual([firstType, secondType]);
       expect(component['checkType'](secondType)).toBe(true);
 
       component['toggleType'](firstType);
       fixture.detectChanges();
 
-      expect(component['selectedTypes']).toEqual([secondType]);
+      expect(component['selectedTypesSignal']()).toEqual([secondType]);
       expect(component['checkType'](firstType)).toBe(false);
-    });
-
-    it('deve retornar silenciosamente se o controle types não existir', () => {
-      const getSpy = vi.spyOn(component['typesForm'], 'get').mockReturnValue(null);
-
-      expect(() => component['toggleType'](secondType)).not.toThrow();
-
-      getSpy.mockRestore();
-      expect(component['selectedTypes']).toEqual([firstType]);
     });
   });
 
   describe('Confirmação (onConfirm)', () => {
     it('deve fechar o dialog passando os tipos selecionados quando o formulário for válido', () => {
       component['toggleType'](secondType);
+      fixture.detectChanges();
 
       component['onConfirm']();
 

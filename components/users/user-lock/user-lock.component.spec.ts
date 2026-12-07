@@ -2,17 +2,27 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UserLockComponent, UserLockDialogData } from './user-lock.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
+import { UserLockComponent } from './user-lock.component';
+
+type UserLockDialogData = {
+  user?: User;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('UserLockComponent', () => {
   let component: UserLockComponent;
   let fixture: ComponentFixture<UserLockComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let userServiceMock: {
     lockUser: ReturnType<typeof vi.fn>;
   };
@@ -62,6 +72,15 @@ describe('UserLockComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     userServiceMock = {
       lockUser: vi.fn(),
     };
@@ -77,33 +96,46 @@ describe('UserLockComponent', () => {
     await createComponent({ user: { ...baseUser } });
   });
 
-  it('deve criar o componente e iniciar isSubmitting como false', () => {
-    expect(component).toBeTruthy();
-    expect(component['isSubmitting']()).toBe(false);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  describe('Getter isEditable', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
+    expect(component).toBeTruthy();
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['userId']()).toBe(27);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-users-channel');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Computed isEditable', () => {
     it('deve retornar true quando module.pivot.is_editable for verdadeiro', () => {
-      expect(component['isEditable']).toBe(true);
+      expect(component['isEditable']()).toBe(true);
     });
 
     it('deve retornar false quando is_editable for falso ou estrutura estiver ausente', async () => {
       await createComponent({
         user: { id: 27, module: { pivot: { is_editable: false } } } as unknown as User,
       });
-      expect(component['isEditable']).toBe(false);
+      expect(component['isEditable']()).toBe(false);
 
       await createComponent({ user: { id: 27 } as unknown as User });
-      expect(component['isEditable']).toBe(false);
+      expect(component['isEditable']()).toBe(false);
 
       await createComponent(null);
-      expect(component['isEditable']).toBe(false);
+      expect(component['isEditable']()).toBe(false);
     });
   });
 
-  describe('Getter userName', () => {
+  describe('Computed userName', () => {
     it('deve priorizar professional.name quando disponível', () => {
-      expect(component['userName']).toBe('Dra. Fernanda Lima');
+      expect(component['userName']()).toBe('Dra. Fernanda Lima');
     });
 
     it('deve usar user.name quando professional.name não estiver disponível', async () => {
@@ -111,15 +143,15 @@ describe('UserLockComponent', () => {
         user: { id: 27, name: 'Fernanda Lima' } as unknown as User,
       });
 
-      expect(component['userName']).toBe('Fernanda Lima');
+      expect(component['userName']()).toBe('Fernanda Lima');
     });
 
     it('deve retornar "Usuário" quando não houver nome disponível', async () => {
       await createComponent({ user: { id: 27 } as unknown as User });
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
 
       await createComponent(null);
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
     });
   });
 
@@ -133,11 +165,12 @@ describe('UserLockComponent', () => {
         'Identificador do usuário inválido.'
       );
       expect(userServiceMock.lockUser).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve alterar o status com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve alterar o status com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       userServiceMock.lockUser.mockReturnValue(
         of({ message: 'Usuário bloqueado com sucesso!' })
       );
@@ -149,6 +182,7 @@ describe('UserLockComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Usuário bloqueado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -162,6 +196,7 @@ describe('UserLockComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Status do usuário atualizado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -177,6 +212,7 @@ describe('UserLockComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Sem permissão para alterar status.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -192,6 +228,7 @@ describe('UserLockComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar alterar o status do usuário.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

@@ -4,12 +4,16 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UserRolesComponent, UserRolesDialogData } from './user-roles.component';
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { TfdUser as User } from '../../../models/user.model';
 import { RoleService } from '../../../services/role.service';
 import { UserService } from '../../../services/user.service';
+import { UserRolesComponent } from './user-roles.component';
+
+type UserRolesDialogData = {
+  user?: User;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -154,18 +158,18 @@ describe('UserRolesComponent', () => {
     });
   });
 
-  describe('Getters e Formatação', () => {
+  describe('Computed userName e Formatação', () => {
     it('deve priorizar professional.name, usar user.name ou retornar "Usuário"', async () => {
-      expect(component['userName']).toBe('Dr. Lucas Mendes');
+      expect(component['userName']()).toBe('Dr. Lucas Mendes');
 
       await createComponent({ user: { id: 77, name: 'Lucas Mendes' } as unknown as User });
-      expect(component['userName']).toBe('Lucas Mendes');
+      expect(component['userName']()).toBe('Lucas Mendes');
 
       await createComponent({ user: { id: 77 } as unknown as User });
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
 
       await createComponent(null);
-      expect(component['userName']).toBe('Usuário');
+      expect(component['userName']()).toBe('Usuário');
     });
 
     it('deve formatar o nome da permissão pegando o último segmento após "/"', () => {

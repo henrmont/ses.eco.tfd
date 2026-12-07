@@ -2,20 +2,27 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  DailyCostUpdateComponent,
-  DailyCostUpdateDialogData,
-} from './daily-cost-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { DailyCost } from '../../../models/daily-cost.model';
 import { SettingService } from '../../../services/setting.service';
+import { DailyCostUpdateComponent } from './daily-cost-update.component';
+
+type DailyCostUpdateDialogData = {
+  daily_cost?: DailyCost;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('DailyCostUpdateComponent', () => {
   let component: DailyCostUpdateComponent;
   let fixture: ComponentFixture<DailyCostUpdateComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let settingServiceMock: {
     updateDailyCost: ReturnType<typeof vi.fn>;
   };
@@ -60,6 +67,15 @@ describe('DailyCostUpdateComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     settingServiceMock = {
       updateDailyCost: vi.fn(),
     };
@@ -75,23 +91,37 @@ describe('DailyCostUpdateComponent', () => {
     await createComponent();
   });
 
-  it('deve criar o componente, preencher o formulário e expor dailyCostName', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente, abrir o BroadcastChannel, preencher o formulário e expor dailyCostName', () => {
     expect(component).toBeTruthy();
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-settings-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['dailyCostName']).toBe('Alimentação');
+    expect(component['dailyCostId']()).toBe(4);
+    expect(component['dailyCostName']()).toBe('Alimentação');
     expect(component['dailyCostForm'].valid).toBe(true);
     expect(component['dailyCostForm'].controls.value.value).toBe(85);
   });
 
-  describe('Getter dailyCostName e Inicialização', () => {
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Computed dailyCostName e Inicialização', () => {
     it('deve retornar "Diária" quando daily_cost ou name estiver ausente e inicializar value vazio', async () => {
       await createComponent(null);
-      expect(component['dailyCostName']).toBe('Diária');
+      expect(component['dailyCostId']()).toBeNull();
+      expect(component['dailyCostName']()).toBe('Diária');
       expect(component['dailyCostForm'].controls.value.value).toBe('');
       expect(component['dailyCostForm'].invalid).toBe(true);
 
       await createComponent({ daily_cost: { id: 4, value: 50 } as unknown as DailyCost });
-      expect(component['dailyCostName']).toBe('Diária');
+      expect(component['dailyCostName']()).toBe('Diária');
       expect(component['dailyCostForm'].controls.value.value).toBe(50);
     });
 
@@ -114,6 +144,7 @@ describe('DailyCostUpdateComponent', () => {
         'Identificador do custo de diária inválido.'
       );
       expect(settingServiceMock.updateDailyCost).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
@@ -135,7 +166,7 @@ describe('DailyCostUpdateComponent', () => {
       expect(settingServiceMock.updateDailyCost).not.toHaveBeenCalled();
     });
 
-    it('deve atualizar o custo da diária com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve atualizar o custo da diária com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       component['dailyCostForm'].controls.value.setValue(95);
       settingServiceMock.updateDailyCost.mockReturnValue(
         of({ message: 'Valor da diária atualizado!' })
@@ -147,6 +178,7 @@ describe('DailyCostUpdateComponent', () => {
       expect(settingServiceMock.updateDailyCost).toHaveBeenCalledWith(4, {
         value: 95,
       });
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update_dailies');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Valor da diária atualizado!'
       );
@@ -164,6 +196,7 @@ describe('DailyCostUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Custo de diária atualizado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update_dailies');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
@@ -196,6 +229,7 @@ describe('DailyCostUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Valor fora do limite permitido.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
       expect(component['dailyCostForm'].enabled).toBe(true);
@@ -212,6 +246,7 @@ describe('DailyCostUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar o custo da diária.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

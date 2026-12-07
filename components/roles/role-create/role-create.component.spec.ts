@@ -4,12 +4,12 @@ import { MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RoleCreateComponent } from './role-create.component';
 import { Permission } from '../../../../core/models/permission.model';
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { RoleService } from '../../../services/role.service';
+import { RoleCreateComponent } from './role-create.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -115,6 +115,13 @@ describe('RoleCreateComponent', () => {
   });
 
   describe('Carregamento de Permissões (fetchPermissions)', () => {
+    it('deve definir permissions como array vazio quando a resposta vier nula ou indefinida', async () => {
+      await createComponent(of(null as unknown as Permission[]));
+
+      expect(component['permissions']()).toEqual([]);
+      expect(component['isLoading']()).toBe(false);
+    });
+
     it('deve exibir mensagem de erro do backend ao falhar ao carregar permissões', async () => {
       await createComponent(
         throwError(() => ({ error: { message: 'Falha ao buscar permissões.' } }))

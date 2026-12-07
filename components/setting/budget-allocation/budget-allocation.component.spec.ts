@@ -5,12 +5,12 @@ import { MatDialog } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BudgetAllocationComponent } from './budget-allocation.component';
-import { BudgetAllocationUpdateComponent } from '../budget-allocation-update/budget-allocation-update.component';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BudgetAllocation } from '../../../models/budget-allocation.model';
 import { TfdUser as User } from '../../../models/user.model';
 import { SettingService } from '../../../services/setting.service';
+import { BudgetAllocationUpdateComponent } from '../budget-allocation-update/budget-allocation-update.component';
+import { BudgetAllocationComponent } from './budget-allocation.component';
 
 class MockBroadcastChannel {
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
@@ -28,10 +28,13 @@ describe('BudgetAllocationComponent', () => {
   };
   let currentUserSignal: ReturnType<typeof signal<User | null>>;
   let authServiceMock: {
-    currentUser: ReturnType<typeof signal<User | null>>;
+    currentUser?: ReturnType<typeof signal<User | null>>;
+    getCurrentUser?: ReturnType<typeof vi.fn>;
   };
   let dialogAfterClosed$: Subject<unknown>;
-  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
+  let dialogMock: {
+    open: ReturnType<typeof vi.fn>;
+  };
 
   const mockBudgetAllocation: BudgetAllocation = {
     id: 1,
@@ -56,15 +59,26 @@ describe('BudgetAllocationComponent', () => {
 
   async function createComponent(
     budgetResponse = of(mockBudgetAllocation),
-    initialUser: User | null = mockUserWithPermissions
+    initialUser: User | null = mockUserWithPermissions,
+    useGetCurrentUserFallback = false
   ): Promise<void> {
-    currentUserSignal.set(initialUser);
-    settingServiceMock.getBudgetAllocation.mockReturnValue(budgetResponse);
     dialogAfterClosed$ = new Subject<unknown>();
-
-    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+    dialogMock.open.mockReturnValue({
       afterClosed: () => dialogAfterClosed$.asObservable(),
-    } as never);
+    });
+
+    if (useGetCurrentUserFallback) {
+      authServiceMock = {
+        getCurrentUser: vi.fn(() => initialUser),
+      };
+    } else {
+      currentUserSignal.set(initialUser);
+      authServiceMock = {
+        currentUser: currentUserSignal,
+      };
+    }
+
+    settingServiceMock.getBudgetAllocation.mockReturnValue(budgetResponse);
 
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -73,11 +87,13 @@ describe('BudgetAllocationComponent', () => {
           { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: SettingService, useValue: settingServiceMock },
           { provide: AuthService, useValue: authServiceMock },
+          { provide: MatDialog, useValue: dialogMock },
         ],
       })
       .overrideComponent(BudgetAllocationComponent, {
         set: { template: '' },
       })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(BudgetAllocationComponent);
@@ -104,6 +120,10 @@ describe('BudgetAllocationComponent', () => {
       getBudgetAllocation: vi.fn(),
     };
 
+    dialogMock = {
+      open: vi.fn(),
+    };
+
     await createComponent();
   });
 
@@ -118,6 +138,8 @@ describe('BudgetAllocationComponent', () => {
     expect(settingServiceMock.getBudgetAllocation).toHaveBeenCalledTimes(1);
     expect(component['budgetAllocation']()).toEqual(mockBudgetAllocation);
     expect(component['isLoading']()).toBe(false);
+    expect(component['spinnerDiameter']).toBe(48);
+    expect(component['fallbackEmptyValue']).toBe('N/A');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
@@ -127,6 +149,13 @@ describe('BudgetAllocationComponent', () => {
   });
 
   describe('Carregamento da Alocação Orçamentária', () => {
+    it('deve definir budgetAllocation como null quando a resposta vier nula', async () => {
+      await createComponent(of(null as unknown as BudgetAllocation));
+
+      expect(component['budgetAllocation']()).toBeNull();
+      expect(component['isLoading']()).toBe(false);
+    });
+
     it('deve definir budgetAllocation como null quando getBudgetAllocation falhar', async () => {
       await createComponent(throwError(() => new Error('Erro de rede')));
 
@@ -172,6 +201,12 @@ describe('BudgetAllocationComponent', () => {
       expect(component['checkPermissions']('OUTRO.PERMISSAO')).toBe(false);
     });
 
+    it('deve utilizar getCurrentUser quando currentUser não estiver disponível em AuthService', async () => {
+      await createComponent(of(mockBudgetAllocation), mockUserWithPermissions, true);
+
+      expect(component['checkPermissions']('configuração editar')).toBe(false);
+    });
+
     it('deve retornar true quando a permissão não constar nas permissões do usuário', () => {
       expect(component['checkPermissions']('configuração excluir')).toBe(true);
     });
@@ -181,7 +216,7 @@ describe('BudgetAllocationComponent', () => {
     it('deve abrir o dialog de atualização com os parâmetros corretos', () => {
       component['budgetAllocationUpdate'](mockBudgetAllocation);
 
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
+      expect(dialogMock.open).toHaveBeenCalledWith(
         BudgetAllocationUpdateComponent,
         expect.objectContaining({
           width: '600px',

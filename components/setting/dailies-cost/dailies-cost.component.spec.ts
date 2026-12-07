@@ -5,12 +5,12 @@ import { MatDialog } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DailiesCostComponent } from './dailies-cost.component';
-import { DailyCostUpdateComponent } from '../daily-cost-update/daily-cost-update.component';
 import { AuthService } from '../../../../core/services/auth.service';
 import { DailyCost } from '../../../models/daily-cost.model';
 import { TfdUser as User } from '../../../models/user.model';
 import { SettingService } from '../../../services/setting.service';
+import { DailyCostUpdateComponent } from '../daily-cost-update/daily-cost-update.component';
+import { DailiesCostComponent } from './dailies-cost.component';
 
 class MockBroadcastChannel {
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
@@ -28,10 +28,13 @@ describe('DailiesCostComponent', () => {
   };
   let currentUserSignal: ReturnType<typeof signal<User | null>>;
   let authServiceMock: {
-    currentUser: ReturnType<typeof signal<User | null>>;
+    currentUser?: ReturnType<typeof signal<User | null>>;
+    getCurrentUser?: ReturnType<typeof vi.fn>;
   };
   let dialogAfterClosed$: Subject<unknown>;
-  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
+  let dialogMock: {
+    open: ReturnType<typeof vi.fn>;
+  };
 
   const mockDailyCosts: DailyCost[] = [
     { id: 1, type: 'Alimentação', amount: 85 } as unknown as DailyCost,
@@ -55,15 +58,26 @@ describe('DailiesCostComponent', () => {
 
   async function createComponent(
     dailyCostsResponse = of(mockDailyCosts),
-    initialUser: User | null = mockUserWithPermissions
+    initialUser: User | null = mockUserWithPermissions,
+    useGetCurrentUserFallback = false
   ): Promise<void> {
-    currentUserSignal.set(initialUser);
-    settingServiceMock.getDailyCosts.mockReturnValue(dailyCostsResponse);
     dialogAfterClosed$ = new Subject<unknown>();
-
-    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+    dialogMock.open.mockReturnValue({
       afterClosed: () => dialogAfterClosed$.asObservable(),
-    } as never);
+    });
+
+    if (useGetCurrentUserFallback) {
+      authServiceMock = {
+        getCurrentUser: vi.fn(() => initialUser),
+      };
+    } else {
+      currentUserSignal.set(initialUser);
+      authServiceMock = {
+        currentUser: currentUserSignal,
+      };
+    }
+
+    settingServiceMock.getDailyCosts.mockReturnValue(dailyCostsResponse);
 
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -72,11 +86,13 @@ describe('DailiesCostComponent', () => {
           { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: SettingService, useValue: settingServiceMock },
           { provide: AuthService, useValue: authServiceMock },
+          { provide: MatDialog, useValue: dialogMock },
         ],
       })
       .overrideComponent(DailiesCostComponent, {
         set: { template: '' },
       })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(DailiesCostComponent);
@@ -103,6 +119,10 @@ describe('DailiesCostComponent', () => {
       getDailyCosts: vi.fn(),
     };
 
+    dialogMock = {
+      open: vi.fn(),
+    };
+
     await createComponent();
   });
 
@@ -117,6 +137,8 @@ describe('DailiesCostComponent', () => {
     expect(settingServiceMock.getDailyCosts).toHaveBeenCalledTimes(1);
     expect(component['dailiesCost']()).toEqual(mockDailyCosts);
     expect(component['isLoading']()).toBe(false);
+    expect(component['spinnerDiameter']).toBe(48);
+    expect(component['currencyCode']).toBe('BRL');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
@@ -126,6 +148,13 @@ describe('DailiesCostComponent', () => {
   });
 
   describe('Carregamento de Diárias', () => {
+    it('deve definir dailiesCost como array vazio quando a resposta vier nula', async () => {
+      await createComponent(of(null as unknown as DailyCost[]));
+
+      expect(component['dailiesCost']()).toEqual([]);
+      expect(component['isLoading']()).toBe(false);
+    });
+
     it('deve definir dailiesCost como array vazio quando getDailyCosts falhar', async () => {
       await createComponent(throwError(() => new Error('Erro de rede')));
 
@@ -170,6 +199,12 @@ describe('DailiesCostComponent', () => {
       expect(component['checkPermissions']('OUTRO.PERMISSAO')).toBe(false);
     });
 
+    it('deve utilizar getCurrentUser quando currentUser não estiver disponível em AuthService', async () => {
+      await createComponent(of(mockDailyCosts), mockUserWithPermissions, true);
+
+      expect(component['checkPermissions']('configuração editar')).toBe(false);
+    });
+
     it('deve retornar true quando a permissão não constar nas permissões do usuário', () => {
       expect(component['checkPermissions']('configuração excluir')).toBe(true);
     });
@@ -181,7 +216,7 @@ describe('DailiesCostComponent', () => {
     it('deve abrir o dialog de atualização de diária com os parâmetros corretos', () => {
       component['updateDailyCost'](targetDaily);
 
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
+      expect(dialogMock.open).toHaveBeenCalledWith(
         DailyCostUpdateComponent,
         expect.objectContaining({
           width: '400px',

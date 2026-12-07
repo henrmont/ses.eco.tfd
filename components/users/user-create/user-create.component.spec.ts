@@ -4,12 +4,12 @@ import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UserCreateComponent } from './user-create.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { Professionals } from '../../../enums/professionals';
 import { UserService } from '../../../services/user.service';
 import { ProfessionalTypesComponent } from '../professional-types/professional-types.component';
+import { UserCreateComponent } from './user-create.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -31,6 +31,9 @@ describe('UserCreateComponent', () => {
   };
   let dialogRefMock: {
     close: ReturnType<typeof vi.fn>;
+  };
+  let dialogMock: {
+    open: ReturnType<typeof vi.fn>;
   };
 
   const validPayload = {
@@ -87,6 +90,10 @@ describe('UserCreateComponent', () => {
       close: vi.fn(),
     };
 
+    dialogMock = {
+      open: vi.fn(),
+    };
+
     await TestBed.configureTestingModule({
       imports: [UserCreateComponent],
       providers: [
@@ -94,11 +101,13 @@ describe('UserCreateComponent', () => {
         { provide: UserService, useValue: userServiceMock },
         { provide: MessageService, useValue: messageServiceMock },
         { provide: MatDialogRef, useValue: dialogRefMock },
+        { provide: MatDialog, useValue: dialogMock },
       ],
     })
       .overrideComponent(UserCreateComponent, {
         set: { template: '' },
       })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(UserCreateComponent);
@@ -144,7 +153,12 @@ describe('UserCreateComponent', () => {
       expect(registrationCtrl.hasError('minlength')).toBe(true);
 
       registrationCtrl.setValue('12345');
-      expect(registrationCtrl.valid).toBe(true);
+      expect(registrationCtrl.hasError('minlength')).toBe(false);
+      expect(registrationCtrl.hasError('maxlength')).toBe(false);
+
+      registrationCtrl.setValue('123456');
+      expect(registrationCtrl.hasError('minlength')).toBe(false);
+      expect(registrationCtrl.hasError('maxlength')).toBe(false);
 
       registrationCtrl.setValue('1234567');
       expect(registrationCtrl.hasError('maxlength')).toBe(true);
@@ -230,15 +244,15 @@ describe('UserCreateComponent', () => {
 
   describe('Modal de Tipos de Profissional (openProfessionalTypesDialog)', () => {
     it('deve abrir o dialog com os tipos selecionados atuais e atualizar types ao confirmar', () => {
-      const openSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      dialogMock.open.mockReturnValue({
         afterClosed: () => of([Professionals.MEDICO]),
-      } as unknown as ReturnType<MatDialog['open']>);
+      });
 
       component['userForm'].controls.types.setValue([Professionals.ASSISTENTE_SOCIAL]);
 
       component['openProfessionalTypesDialog']();
 
-      expect(openSpy).toHaveBeenCalledWith(
+      expect(dialogMock.open).toHaveBeenCalledWith(
         ProfessionalTypesComponent,
         expect.objectContaining({
           width: '600px',
@@ -253,9 +267,9 @@ describe('UserCreateComponent', () => {
     });
 
     it('não deve alterar types quando o dialog for fechado sem retorno (undefined)', () => {
-      vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      dialogMock.open.mockReturnValue({
         afterClosed: () => of(undefined),
-      } as unknown as ReturnType<MatDialog['open']>);
+      });
 
       component['userForm'].controls.types.setValue([Professionals.MEDICO]);
 

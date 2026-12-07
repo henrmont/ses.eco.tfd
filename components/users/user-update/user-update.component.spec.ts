@@ -4,22 +4,28 @@ import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dial
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UserUpdateComponent } from './user-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { Professionals } from '../../../enums/professionals';
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
 import { ProfessionalTypesComponent } from '../professional-types/professional-types.component';
+import { UserUpdateComponent } from './user-update.component';
 
-interface UserUpdateDialogData {
+type UserUpdateDialogData = {
   user?: User;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
 }
 
 describe('UserUpdateComponent', () => {
   let component: UserUpdateComponent;
   let fixture: ComponentFixture<UserUpdateComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let userServiceMock: {
     updateUser: ReturnType<typeof vi.fn>;
     cnsUserExistsValidator: ReturnType<typeof vi.fn>;
@@ -29,6 +35,9 @@ describe('UserUpdateComponent', () => {
   };
   let dialogRefMock: {
     close: ReturnType<typeof vi.fn>;
+  };
+  let dialogMock: {
+    open: ReturnType<typeof vi.fn>;
   };
 
   const baseUser: User = {
@@ -54,12 +63,14 @@ describe('UserUpdateComponent', () => {
           { provide: UserService, useValue: userServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
+          { provide: MatDialog, useValue: dialogMock },
           { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
       .overrideComponent(UserUpdateComponent, {
         set: { template: '' },
       })
+      .overrideProvider(MatDialog, { useValue: dialogMock })
       .compileComponents();
 
     fixture = TestBed.createComponent(UserUpdateComponent);
@@ -68,6 +79,15 @@ describe('UserUpdateComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     vi.spyOn(CustomValidators, 'cnsValidator').mockReturnValue(() => null);
 
     userServiceMock = {
@@ -83,6 +103,10 @@ describe('UserUpdateComponent', () => {
       close: vi.fn(),
     };
 
+    dialogMock = {
+      open: vi.fn(),
+    };
+
     await createComponent({
       user: {
         ...baseUser,
@@ -92,12 +116,21 @@ describe('UserUpdateComponent', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente e iniciar isSubmitting como false', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
     expect(component).toBeTruthy();
     expect(component['isSubmitting']()).toBe(false);
+    expect(component['userId']()).toBe(55);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-users-channel');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
   describe('Inicialização do Formulário', () => {
@@ -179,13 +212,13 @@ describe('UserUpdateComponent', () => {
 
   describe('Modal de Tipos de Profissional (openProfessionalTypesDialog)', () => {
     it('deve abrir o dialog com os tipos atuais e atualizar types marcando touched e dirty ao confirmar', () => {
-      const openSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      dialogMock.open.mockReturnValue({
         afterClosed: () => of([Professionals.ASSISTENTE_SOCIAL]),
-      } as unknown as ReturnType<MatDialog['open']>);
+      });
 
       component['openProfessionalTypesDialog']();
 
-      expect(openSpy).toHaveBeenCalledWith(
+      expect(dialogMock.open).toHaveBeenCalledWith(
         ProfessionalTypesComponent,
         expect.objectContaining({
           width: '600px',
@@ -204,9 +237,9 @@ describe('UserUpdateComponent', () => {
     });
 
     it('não deve alterar types nem marcar dirty quando o dialog for fechado com undefined', () => {
-      vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      dialogMock.open.mockReturnValue({
         afterClosed: () => of(undefined),
-      } as unknown as ReturnType<MatDialog['open']>);
+      });
 
       component['openProfessionalTypesDialog']();
 
@@ -227,6 +260,7 @@ describe('UserUpdateComponent', () => {
         'Identificador do usuário inválido.'
       );
       expect(userServiceMock.updateUser).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
@@ -240,7 +274,7 @@ describe('UserUpdateComponent', () => {
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve atualizar o usuário com sucesso, exibir mensagem, fechar o dialog e manter email desabilitado', () => {
+    it('deve atualizar o usuário com sucesso, notificar o BroadcastChannel, exibir mensagem, fechar o dialog e manter email desabilitado', () => {
       component['userForm'].controls.name.setValue('Dra. Mariana Costa Atualizada');
       userServiceMock.updateUser.mockReturnValue(
         of({ message: 'Usuário atualizado com sucesso!' })
@@ -258,6 +292,7 @@ describe('UserUpdateComponent', () => {
         professional_register: 'CRM-MT 5555',
         cbo: '225125',
       });
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Usuário atualizado com sucesso!'
       );
@@ -276,6 +311,7 @@ describe('UserUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Usuário atualizado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
@@ -290,6 +326,7 @@ describe('UserUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'CNS já cadastrado para outro usuário.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
       expect(component['userForm'].controls.email.disabled).toBe(true);
@@ -307,6 +344,7 @@ describe('UserUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar o usuário.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

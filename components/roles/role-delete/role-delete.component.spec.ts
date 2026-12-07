@@ -2,17 +2,27 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RoleDeleteComponent, RoleDeleteDialogData } from './role-delete.component';
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { RoleService } from '../../../services/role.service';
+import { RoleDeleteComponent } from './role-delete.component';
+
+type RoleDeleteDialogData = {
+  role?: Role;
+};
+
+class MockBroadcastChannel {
+  postMessage = vi.fn();
+  close = vi.fn();
+}
 
 describe('RoleDeleteComponent', () => {
   let component: RoleDeleteComponent;
   let fixture: ComponentFixture<RoleDeleteComponent>;
 
+  let broadcastChannelMock: MockBroadcastChannel;
   let roleServiceMock: {
     deleteRole: ReturnType<typeof vi.fn>;
   };
@@ -54,6 +64,15 @@ describe('RoleDeleteComponent', () => {
   }
 
   beforeEach(async () => {
+    broadcastChannelMock = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return broadcastChannelMock;
+      })
+    );
+
     roleServiceMock = {
       deleteRole: vi.fn(),
     };
@@ -69,32 +88,44 @@ describe('RoleDeleteComponent', () => {
     await createComponent({ role: { ...baseRole } });
   });
 
-  it('deve criar o componente e iniciar isSubmitting como false', () => {
-    expect(component).toBeTruthy();
-    expect(component['isSubmitting']()).toBe(false);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  describe('Getter roleName e formatRoleName', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
+    expect(component).toBeTruthy();
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['roleId']()).toBe(12);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-roles-channel');
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+    fixture.destroy();
+
+    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Computed roleName e roleId', () => {
     it('deve extrair o último segmento após "/" em roleName', () => {
-      expect(component['roleName']).toBe('gestor');
+      expect(component['roleName']()).toBe('gestor');
+      expect(component['roleId']()).toBe(12);
     });
 
-    it('deve retornar "Regra" em roleName quando role ou name estiver ausente', async () => {
+    it('deve retornar o próprio nome quando não houver "/" ou "Regra" quando ausente', async () => {
+      await createComponent({ role: { id: 12, name: 'auditor' } as Role });
+      expect(component['roleName']()).toBe('auditor');
+
       await createComponent({ role: { id: 12, name: '' } as Role });
-      expect(component['roleName']).toBe('Regra');
+      expect(component['roleName']()).toBe('Regra');
 
       await createComponent({ role: undefined });
-      expect(component['roleName']).toBe('Regra');
+      expect(component['roleName']()).toBe('Regra');
+      expect(component['roleId']()).toBeNull();
 
       await createComponent(null);
-      expect(component['roleName']).toBe('Regra');
-    });
-
-    it('deve formatar o nome em formatRoleName e retornar string vazia quando ausente', () => {
-      expect(component['formatRoleName']('tfd/roles/auditor')).toBe('auditor');
-      expect(component['formatRoleName']('simples')).toBe('simples');
-      expect(component['formatRoleName']('')).toBe('');
-      expect(component['formatRoleName'](undefined)).toBe('');
+      expect(component['roleName']()).toBe('Regra');
+      expect(component['roleId']()).toBeNull();
     });
   });
 
@@ -108,11 +139,12 @@ describe('RoleDeleteComponent', () => {
         'Identificador da regra inválido.'
       );
       expect(roleServiceMock.deleteRole).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve remover a regra com sucesso, exibir mensagem da resposta e fechar o dialog com true', () => {
+    it('deve remover a regra com sucesso, notificar o BroadcastChannel, exibir mensagem e fechar o dialog com true', () => {
       roleServiceMock.deleteRole.mockReturnValue(
         of({ message: 'Regra excluída com sucesso!' })
       );
@@ -121,6 +153,7 @@ describe('RoleDeleteComponent', () => {
       fixture.detectChanges();
 
       expect(roleServiceMock.deleteRole).toHaveBeenCalledWith(12);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Regra excluída com sucesso!'
       );
@@ -137,6 +170,7 @@ describe('RoleDeleteComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Regra removida com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -164,6 +198,7 @@ describe('RoleDeleteComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Regra em uso por usuários.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
@@ -179,6 +214,7 @@ describe('RoleDeleteComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar remover a regra.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
