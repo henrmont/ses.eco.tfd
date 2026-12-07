@@ -1,3 +1,5 @@
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -10,8 +12,6 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
 import { finalize } from 'rxjs';
 
 // Angular Material
@@ -34,17 +34,21 @@ import { SettingService } from '../../../services/setting.service';
 import { BudgetAllocationUpdateComponent } from '../budget-allocation-update/budget-allocation-update.component';
 
 // ============================================================================
-// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
-const PAGE_CONFIG = {
+const COMPONENT_CONFIG = {
   channelName: 'tfd-settings-channel',
   channelEvent: 'update_budget',
   permissionPrefix: 'tfd/',
+  defaultDialogWidth: '600px',
+  defaultDialogHeight: 'auto',
+  spinnerDiameter: 48,
+  fallbackEmptyValue: 'N/A',
 } as const;
 
-interface BudgetAllocationDialogData {
+type BudgetAllocationDialogData = {
   budget_allocation: BudgetAllocation;
-}
+};
 
 @Component({
   selector: 'app-budget-allocation',
@@ -64,17 +68,27 @@ interface BudgetAllocationDialogData {
 })
 export class BudgetAllocationComponent implements OnInit, OnDestroy {
   // Canais de Comunicação Externa
-  private readonly settingsChannel = new BroadcastChannel(PAGE_CONFIG.channelName);
+  private readonly settingsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
+  // ==========================================
   // Injeção de Dependências
+  // ==========================================
   private readonly settingService = inject(SettingService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
 
-  // Estado e Controle Reativo
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  // ==========================================
+  // Propriedades e Estado Reativo
+  // ==========================================
+  private readonly currentUser = computed(
+    () =>
+      (this.authService.currentUser?.() ??
+        (this.authService as unknown as { getCurrentUser?: () => User | null }).getCurrentUser?.()) as
+        | User
+        | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -88,7 +102,12 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
 
   protected readonly budgetAllocation = signal<BudgetAllocation | null>(null);
   protected readonly isLoading = signal<boolean>(true);
+  protected readonly spinnerDiameter = COMPONENT_CONFIG.spinnerDiameter;
+  protected readonly fallbackEmptyValue = COMPONENT_CONFIG.fallbackEmptyValue;
 
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
   ngOnInit(): void {
     this.fetchBudgetAllocation(true);
     this.listenToBroadcastChannel();
@@ -99,7 +118,7 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Métodos Acessíveis no Template
+  // Métodos Acessíveis no Template (Protected)
   // ==========================================
   /**
    * Retorna `true` quando o botão deve ficar DESABILITADO (`[disabled]="checkPermissions('...')"`)
@@ -111,7 +130,7 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
     const target = permissionName.trim().toLowerCase();
     const hasPermission =
       permissions.has(target) ||
-      permissions.has(`${PAGE_CONFIG.permissionPrefix}${target}`);
+      permissions.has(`${COMPONENT_CONFIG.permissionPrefix}${target}`);
 
     return !hasPermission;
   }
@@ -135,7 +154,7 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response) => {
+        next: (response: BudgetAllocation | null) => {
           this.budgetAllocation.set(response || null);
         },
         error: () => {
@@ -146,7 +165,7 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.settingsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === PAGE_CONFIG.channelEvent) {
+      if (message.data === COMPONENT_CONFIG.channelEvent) {
         this.fetchBudgetAllocation(false);
       }
     };
@@ -155,8 +174,8 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: BudgetAllocationDialogData,
-    width = '600px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -170,7 +189,7 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleDataChange();
         }
@@ -179,6 +198,6 @@ export class BudgetAllocationComponent implements OnInit, OnDestroy {
 
   private handleDataChange(): void {
     this.fetchBudgetAllocation(false);
-    this.settingsChannel.postMessage(PAGE_CONFIG.channelEvent);
+    this.settingsChannel.postMessage(COMPONENT_CONFIG.channelEvent);
   }
 }

@@ -2,22 +2,22 @@
 
 <mat-dialog-content>
   <div class="details-container">
-    
+
     <!-- DADOS DA CONTA -->
     <mat-card appearance="outlined" class="detail-card">
       <mat-card-header>
         <mat-card-subtitle>DADOS DA CONTA</mat-card-subtitle>
       </mat-card-header>
-      
+
       <mat-card-content>
         <div class="line cols-1-col">
           <div>
-            <strong>Nome:</strong> {{ professional?.name || user?.name || 'Não informado' }}
+            <strong>Nome:</strong> {{ userName() }}
           </div>
         </div>
         <div class="line cols-1-col">
           <div>
-            <strong>E-mail:</strong> {{ user?.email || 'Não informado' }}
+            <strong>E-mail:</strong> {{ user()?.email || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -28,28 +28,28 @@
       <mat-card-header>
         <mat-card-subtitle>VÍNCULO PROFISSIONAL</mat-card-subtitle>
       </mat-card-header>
-      
+
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
             <strong>CNS:</strong>
-            @if (professional?.cns; as cnsVal) {
+            @if (professional()?.cns; as cnsVal) {
               {{ cnsVal | mask: '000 0000 0000 0000' }}
             } @else {
               Não informado
             }
           </div>
           <div>
-            <strong>Matrícula:</strong> {{ professional?.registration || 'Não informado' }}
+            <strong>Matrícula:</strong> {{ professional()?.registration || 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Registro Profissional:</strong> {{ professional?.professional_register || 'Não informado' }}
+            <strong>Registro Profissional:</strong> {{ professional()?.professional_register || 'Não informado' }}
           </div>
           <div>
-            <strong>CBO:</strong> {{ professional?.cbo || 'Não informado' }}
+            <strong>CBO:</strong> {{ professional()?.cbo || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -60,13 +60,13 @@
       <mat-card-header>
         <mat-card-subtitle>PERFIS PROFISSIONAIS</mat-card-subtitle>
       </mat-card-header>
-      
+
       <mat-card-content>
         <div class="line cols-1-col">
           <div>
-            @if (professionalTypes.length) {
+            @if (professionalTypes().length) {
               <mat-chip-set aria-label="Tipos de perfis profissionais">
-                @for (typeLabel of professionalTypes; track $index) {
+                @for (typeLabel of professionalTypes(); track $index) {
                   <mat-chip>{{ typeLabel }}</mat-chip>
                 }
               </mat-chip-set>

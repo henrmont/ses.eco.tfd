@@ -2,7 +2,7 @@
 
 <mat-dialog-content>
   <p class="confirmation-text">
-    Você deseja realmente deletar a regra <strong>{{ formatRoleName(data?.role?.name) }}</strong>?<br> 
+    Você deseja realmente deletar a regra <strong>{{ roleName() }}</strong>?<br>
   </p>
   <p class="warning-text">Esta ação não poderá ser desfeita.</p>
 </mat-dialog-content>
@@ -11,12 +11,12 @@
   <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">
     Cancelar
   </button>
-  
-  <button 
-    mat-flat-button 
-    color="warn" 
-    type="button" 
-    [disabled]="isSubmitting()" 
+
+  <button
+    mat-flat-button
+    color="warn"
+    type="button"
+    [disabled]="isSubmitting()"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {

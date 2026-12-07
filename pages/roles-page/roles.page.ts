@@ -1,7 +1,11 @@
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   OnDestroy,
   OnInit,
   computed,
@@ -10,13 +14,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ComponentType } from '@angular/cdk/portal';
-import { Overlay } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
 
 // Angular Material Modules
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -30,30 +32,40 @@ import { LoadingComponent } from '../../../core/components/loading-component/loa
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
 import { TfdUser as User } from '../../models/user.model';
-import { RoleService } from '../../services/role.service';
+
+// Services
 import { AuthService } from '../../services/auth.service';
+import { RoleService } from '../../services/role.service';
 
 // Dialog Components
 import { RoleDeleteComponent } from '../../components/roles/role-delete/role-delete.component';
 import { RoleUpdateComponent } from '../../components/roles/role-update/role-update.component';
 
 // ============================================================================
-// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// CONFIGURAÇÃO DO MÓDULO
 // ============================================================================
 const PAGE_CONFIG = {
   channelName: 'tfd-roles-channel',
+  updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  pageSize: 8,
+  loadingDialogHeight: '200px',
+  defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  wideDialogWidth: '900px',
 } as const;
 
-interface RolesDialogData {
+type RolesDialogData = {
   role: Role;
-}
+};
 
 @Component({
   selector: 'app-roles-page',
   standalone: true,
   imports: [
+    CommonModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -76,6 +88,7 @@ export class RolesPage implements OnInit, OnDestroy {
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // Queries Reativas da View
   private readonly roleSort = viewChild<MatSort>('roleSort');
@@ -83,7 +96,9 @@ export class RolesPage implements OnInit, OnDestroy {
 
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  private readonly currentUser = computed(
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -104,17 +119,21 @@ export class RolesPage implements OnInit, OnDestroy {
     );
   });
 
+  protected readonly pageSize = PAGE_CONFIG.pageSize;
   protected readonly displayedColumns: string[] = ['name', 'actions'];
   protected readonly dataSource = new MatTableDataSource<Role>([]);
 
   constructor() {
-    effect(() => {
-      const sort = this.roleSort();
-      const paginator = this.rolePaginator();
+    effect(
+      () => {
+        const sort = this.roleSort();
+        const paginator = this.rolePaginator();
 
-      if (sort) this.dataSource.sort = sort;
-      if (paginator) this.dataSource.paginator = paginator;
-    });
+        if (sort) this.dataSource.sort = sort;
+        if (paginator) this.dataSource.paginator = paginator;
+      },
+      { injector: this.injector }
+    );
   }
 
   ngOnInit(): void {
@@ -123,6 +142,7 @@ export class RolesPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadingDialog?.close();
     this.rolesChannel.close();
   }
 
@@ -164,11 +184,11 @@ export class RolesPage implements OnInit, OnDestroy {
 
   // Ações da Tabela
   protected roleUpdate(role: Role): void {
-    this.openDialog(RoleUpdateComponent, { role }, '900px');
+    this.openDialog(RoleUpdateComponent, { role }, PAGE_CONFIG.wideDialogWidth);
   }
 
   protected roleDelete(role: Role): void {
-    this.openDialog(RoleDeleteComponent, { role });
+    this.openDialog(RoleDeleteComponent, { role }, PAGE_CONFIG.defaultDialogWidth);
   }
 
   // ==========================================
@@ -181,15 +201,15 @@ export class RolesPage implements OnInit, OnDestroy {
       .getRoles()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response) => {
-          this.dataSource.data = response || [];
+          this.dataSource.data = response ?? [];
         },
         error: () => {
           this.dataSource.data = [];
@@ -199,7 +219,7 @@ export class RolesPage implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.rolesChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === PAGE_CONFIG.updateEvent) {
         this.fetchRoles(false);
       }
     };
@@ -207,7 +227,7 @@ export class RolesPage implements OnInit, OnDestroy {
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: '200px',
+      height: PAGE_CONFIG.loadingDialogHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -216,8 +236,8 @@ export class RolesPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: RolesDialogData,
-    width = '400px',
-    height = 'auto',
+    width: string = PAGE_CONFIG.defaultDialogWidth,
+    height: string = PAGE_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -231,7 +251,7 @@ export class RolesPage implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleRoleChange();
         }
@@ -240,6 +260,6 @@ export class RolesPage implements OnInit, OnDestroy {
 
   private handleRoleChange(): void {
     this.fetchRoles(false);
-    this.rolesChannel.postMessage('update');
+    this.rolesChannel.postMessage(PAGE_CONFIG.updateEvent);
   }
 }

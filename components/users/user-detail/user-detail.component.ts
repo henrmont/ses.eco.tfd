@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
@@ -11,46 +12,62 @@ import { NgxMaskPipe } from 'ngx-mask';
 // Models
 import { TfdUser as User } from '../../../models/user.model';
 
-export type UserDetailDialogData = {
-  user?: User
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  fallbackEmptyValue: '-',
+} as const;
+
+type UserDetailDialogData = {
+  user?: User;
 };
 
 @Component({
   selector: 'app-user-detail',
   standalone: true,
   imports: [
+    CommonModule,
     MatButtonModule,
     MatCardModule,
     MatChipsModule,
     MatDialogModule,
     MatIconModule,
-    NgxMaskPipe
+    NgxMaskPipe,
   ],
   templateUrl: './user-detail.component.html',
   styleUrl: './user-detail.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserDetailComponent {
   // ==========================================
   // Injeção de Dependências e Dados
   // ==========================================
-  protected readonly data = inject<UserDetailDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<UserDetailDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
 
   // ==========================================
-  // Getters para Facilitação do Template
+  // Estado Reativo Derivado (Computed)
   // ==========================================
-  protected get user() {
-    return this.data?.user;
-  }
+  protected readonly user = computed(() => this.data?.user ?? null);
 
-  protected get professional() {
-    return this.user?.professional;
-  }
+  protected readonly professional = computed(() => this.user()?.professional ?? null);
 
-  protected get professionalTypes(): string[] {
-    const rawTypes = this.professional?.types;
-    if (!rawTypes || !Array.isArray(rawTypes)) return [];
+  protected readonly userName = computed<string>(() => {
+    const currentUser = this.user();
+    if (!currentUser) {
+      return COMPONENT_CONFIG.fallbackEmptyValue;
+    }
+    return currentUser.professional?.name || currentUser.name || COMPONENT_CONFIG.fallbackEmptyValue;
+  });
 
-    return rawTypes.map(t => (typeof t === 'string' ? t : t.type));
-  }
+  protected readonly professionalTypes = computed<string[]>(() => {
+    const rawTypes = this.professional()?.types;
+    if (!rawTypes || !Array.isArray(rawTypes)) {
+      return [];
+    }
+
+    return rawTypes.map((t) => (typeof t === 'string' ? t : t.type));
+  });
 }

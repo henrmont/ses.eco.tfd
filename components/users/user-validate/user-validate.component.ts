@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -7,15 +15,25 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-// Core & Models
+// Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-
-// Services & Models
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
 
-export type UserValidateDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-users-channel',
+  updateEvent: 'update',
+  fallbackUserName: 'Usuário',
+  invalidIdMessage: 'Identificador do usuário inválido.',
+  successMessage: 'Status do usuário atualizado com sucesso!',
+  validateErrorMessage: 'Erro ao tentar alterar a validação do usuário.',
+} as const;
+
+type UserValidateDialogData = {
   user?: User;
 };
 
@@ -31,11 +49,16 @@ export type UserValidateDialogData = {
   styleUrl: './user-validate.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class UserValidateComponent {
+export class UserValidateComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly usersChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<UserValidateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<UserValidateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<UserValidateComponent>);
@@ -46,25 +69,35 @@ export class UserValidateComponent {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get isValid(): boolean {
-    return !!this.data?.user?.module?.pivot?.is_valid;
-  }
+  protected readonly userId = computed<number | null>(() => this.data?.user?.id ?? null);
 
-  protected get userName(): string {
-    return this.data?.user?.professional?.name || this.data?.user?.name || 'Usuário';
+  protected readonly isValid = computed<boolean>(
+    () => Boolean(this.data?.user?.module?.pivot?.is_valid)
+  );
+
+  protected readonly userName = computed<string>(() => {
+    const user = this.data?.user;
+    if (!user) {
+      return COMPONENT_CONFIG.fallbackUserName;
+    }
+    return user.professional?.name ?? user.name ?? COMPONENT_CONFIG.fallbackUserName;
+  });
+
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.usersChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const userId = this.data?.user?.id;
+    const userId = this.userId();
 
     if (!userId) {
-      this.messageService.showMessage('Identificador do usuário inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -79,13 +112,15 @@ export class UserValidateComponent {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Status do usuário atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.usersChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar alterar a validação do usuário.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.validateErrorMessage
+          );
         },
       });
   }

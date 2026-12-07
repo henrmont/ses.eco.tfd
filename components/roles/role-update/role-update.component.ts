@@ -1,7 +1,10 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
+  OnDestroy,
   OnInit,
   computed,
   effect,
@@ -39,19 +42,43 @@ import { CustomValidators } from '../../../../core/validators/custom.validator';
 // Services
 import { RoleService } from '../../../services/role.service';
 
-export interface RoleUpdateDialogData {
-  role?: Role;
-}
-
-interface ErrorMessage {
-  type: string;
-  message: string;
-}
-
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 interface PermissionGroup {
   label: string;
   icon: string;
   filter: string;
+}
+
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-roles-channel',
+  updateEvent: 'update',
+  minPermissionsCount: 2,
+  permissionGroups: [
+    { label: 'USUÁRIOS', icon: 'people', filter: 'usuário' },
+    { label: 'REGRAS', icon: 'security', filter: 'regra' },
+    { label: 'CONFIGURAÇÕES', icon: 'settings', filter: 'configuração' },
+    { label: 'PACIENTES', icon: 'personal_injury', filter: 'paciente' },
+    { label: 'SOLICITAÇÕES', icon: 'assignment', filter: 'solicitação' },
+    { label: 'PARECERES', icon: 'grading', filter: 'parecer' },
+    { label: 'PASSAGENS', icon: 'luggage', filter: 'passagem' },
+    { label: 'AJUDAS DE CUSTO', icon: 'price_check', filter: 'ajuda de custo' },
+    { label: 'PAGAMENTOS', icon: 'payments', filter: 'pagamento' },
+  ] as readonly PermissionGroup[],
+  invalidIdMessage: 'Identificador da regra não encontrado.',
+  successMessage: 'Regra atualizada com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar a regra.',
+  loadErrorMessage: 'Erro ao carregar lista de permissões.',
+} as const;
+
+type RoleUpdateDialogData = {
+  role?: Role;
+};
+
+interface ErrorMessage {
+  type: string;
+  message: string;
 }
 
 interface RoleUpdateForm {
@@ -63,6 +90,7 @@ interface RoleUpdateForm {
   selector: 'app-role-update',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatCardModule,
@@ -78,42 +106,40 @@ interface RoleUpdateForm {
   styleUrl: './role-update.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class RoleUpdateComponent implements OnInit {
+export class RoleUpdateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly rolesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<RoleUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<RoleUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly roleService = inject(RoleService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<RoleUpdateComponent>);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly roleForm: FormGroup<RoleUpdateForm>;
+  protected roleForm!: FormGroup<RoleUpdateForm>;
 
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly permissions = signal<Permission[]>([]);
+
+  protected readonly roleId = computed<number | null>(() => this.data?.role?.id ?? null);
 
   private readonly selectedPermissionIdsSignal;
   private readonly selectedPermissionSet = computed<Set<number>>(
     () => new Set(this.selectedPermissionIdsSignal())
   );
 
-  protected readonly permissionGroups: readonly PermissionGroup[] = [
-    { label: 'USUÁRIOS', icon: 'people', filter: 'usuário' },
-    { label: 'REGRAS', icon: 'security', filter: 'regra' },
-    { label: 'CONFIGURAÇÕES', icon: 'settings', filter: 'configuração' },
-    { label: 'PACIENTES', icon: 'personal_injury', filter: 'paciente' },
-    { label: 'SOLICITAÇÕES', icon: 'assignment', filter: 'solicitação' },
-    { label: 'PARECERES', icon: 'grading', filter: 'parecer' },
-    { label: 'PASSAGENS', icon: 'luggage', filter: 'passagem' },
-    { label: 'AJUDAS DE CUSTO', icon: 'price_check', filter: 'ajuda de custo' },
-    { label: 'PAGAMENTOS', icon: 'payments', filter: 'pagamento' },
-  ];
+  protected readonly permissionGroups = COMPONENT_CONFIG.permissionGroups;
 
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -132,35 +158,25 @@ export class RoleUpdateComponent implements OnInit {
   }
 
   constructor() {
-    const rawName = this.data?.role?.name || '';
-    const roleName = rawName.split('/').pop() || rawName;
+    this.initForm();
 
-    const initialPermissions = Array.isArray(this.data?.role?.permissions)
-      ? this.data.role.permissions
-          .map((item: Permission) => item.id)
-          .filter((id): id is number => id !== undefined)
-      : [];
-
-    this.roleForm = this.fb.group<RoleUpdateForm>({
-      name: this.fb.control(roleName, [Validators.required]),
-      permissions: this.fb.control<number[]>(
-        initialPermissions,
-        [CustomValidators.permissionsValidator(2)]
-      ),
-    });
+    const initialPermissions = this.getInitialPermissions();
 
     this.selectedPermissionIdsSignal = toSignal(
       this.roleForm.controls.permissions.valueChanges.pipe(startWith(initialPermissions)),
       { initialValue: initialPermissions }
     );
 
-    effect(() => {
-      if (this.isSubmitting()) {
-        this.roleForm.disable({ emitEvent: false });
-      } else {
-        this.roleForm.enable({ emitEvent: false });
-      }
-    });
+    effect(
+      () => {
+        if (this.isSubmitting()) {
+          this.roleForm.disable({ emitEvent: false });
+        } else {
+          this.roleForm.enable({ emitEvent: false });
+        }
+      },
+      { injector: this.injector }
+    );
   }
 
   // ==========================================
@@ -168,6 +184,10 @@ export class RoleUpdateComponent implements OnInit {
   // ==========================================
   ngOnInit(): void {
     this.fetchPermissions();
+  }
+
+  ngOnDestroy(): void {
+    this.rolesChannel.close();
   }
 
   // ==========================================
@@ -225,9 +245,9 @@ export class RoleUpdateComponent implements OnInit {
       return;
     }
 
-    const roleId = this.data?.role?.id;
+    const roleId = this.roleId();
     if (!roleId) {
-      this.messageService.showMessage('Identificador da regra não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -243,14 +263,16 @@ export class RoleUpdateComponent implements OnInit {
       )
       .subscribe({
         next: (response: ApiResponse) => {
+          this.rolesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Regra atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar a regra.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
   }
@@ -258,6 +280,27 @@ export class RoleUpdateComponent implements OnInit {
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private getInitialPermissions(): number[] {
+    return Array.isArray(this.data?.role?.permissions)
+      ? this.data.role.permissions
+          .map((item: Permission) => item.id)
+          .filter((id): id is number => id !== undefined)
+      : [];
+  }
+
+  private initForm(): void {
+    const rawName = this.data?.role?.name || '';
+    const roleName = rawName.split('/').pop() || rawName;
+    const initialPermissions = this.getInitialPermissions();
+
+    this.roleForm = this.fb.group<RoleUpdateForm>({
+      name: this.fb.control(roleName, [Validators.required]),
+      permissions: this.fb.control<number[]>(initialPermissions, [
+        CustomValidators.permissionsValidator(COMPONENT_CONFIG.minPermissionsCount),
+      ]),
+    });
+  }
+
   private fetchPermissions(): void {
     this.roleService
       .getPermissions()
@@ -269,9 +312,10 @@ export class RoleUpdateComponent implements OnInit {
         next: (response: Permission[]) => {
           this.permissions.set(response || []);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao carregar lista de permissões.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }

@@ -1,7 +1,11 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
+  OnDestroy,
+  computed,
   effect,
   inject,
   signal,
@@ -34,9 +38,22 @@ import { MessageService } from '../../../../core/services/message.service';
 import { DailyCost } from '../../../models/daily-cost.model';
 import { SettingService } from '../../../services/setting.service';
 
-export interface DailyCostUpdateDialogData {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-settings-channel',
+  channelEvent: 'update_dailies',
+  minValue: 0.01,
+  fallbackDailyCostName: 'Diária',
+  invalidIdMessage: 'Identificador do custo de diária inválido.',
+  successMessage: 'Custo de diária atualizado com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar o custo da diária.',
+} as const;
+
+type DailyCostUpdateDialogData = {
   daily_cost?: DailyCost;
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -51,6 +68,7 @@ interface DailyCostUpdateForm {
   selector: 'app-daily-cost-update',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatDialogModule,
@@ -65,22 +83,36 @@ interface DailyCostUpdateForm {
   styleUrl: './daily-cost-update.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class DailyCostUpdateComponent {
+export class DailyCostUpdateComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly settingsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<DailyCostUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<DailyCostUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly settingService = inject(SettingService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<DailyCostUpdateComponent>);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly dailyCostForm: FormGroup<DailyCostUpdateForm>;
+  protected dailyCostForm!: FormGroup<DailyCostUpdateForm>;
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly dailyCostId = computed<number | null>(
+    () => this.data?.daily_cost?.id ?? null
+  );
+
+  protected readonly dailyCostName = computed<string>(
+    () => this.data?.daily_cost?.name || COMPONENT_CONFIG.fallbackDailyCostName
+  );
 
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     value: [
@@ -89,40 +121,36 @@ export class DailyCostUpdateComponent {
     ],
   };
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get dailyCostName(): string {
-    return this.data?.daily_cost?.name || 'Diária';
+  constructor() {
+    this.initForm();
+
+    effect(
+      () => {
+        if (this.isSubmitting()) {
+          this.dailyCostForm.disable({ emitEvent: false });
+        } else {
+          this.dailyCostForm.enable({ emitEvent: false });
+        }
+      },
+      { injector: this.injector }
+    );
   }
 
-  constructor() {
-    const initialValue = this.data?.daily_cost?.value ?? '';
-
-    this.dailyCostForm = this.fb.group<DailyCostUpdateForm>({
-      value: this.fb.control<number | string>(initialValue, [
-        Validators.required,
-        Validators.min(0.01),
-      ]),
-    });
-
-    effect(() => {
-      if (this.isSubmitting()) {
-        this.dailyCostForm.disable({ emitEvent: false });
-      } else {
-        this.dailyCostForm.enable({ emitEvent: false });
-      }
-    });
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.settingsChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const dailyCostId = this.data?.daily_cost?.id;
+    const dailyCostId = this.dailyCostId();
 
     if (!dailyCostId) {
-      this.messageService.showMessage('Identificador do custo de diária inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -143,15 +171,31 @@ export class DailyCostUpdateComponent {
       )
       .subscribe({
         next: (response: ApiResponse) => {
+          this.settingsChannel.postMessage(COMPONENT_CONFIG.channelEvent);
           this.messageService.showMessage(
-            response?.message || 'Custo de diária atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar o custo da diária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
+  }
+
+  // ==========================================
+  // Métodos Privados
+  // ==========================================
+  private initForm(): void {
+    const initialValue = this.data?.daily_cost?.value ?? '';
+
+    this.dailyCostForm = this.fb.group<DailyCostUpdateForm>({
+      value: this.fb.control<number | string>(initialValue, [
+        Validators.required,
+        Validators.min(COMPONENT_CONFIG.minValue),
+      ]),
+    });
   }
 }

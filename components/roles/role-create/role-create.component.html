@@ -28,15 +28,15 @@
                 <mat-card-title>{{ group.label }}</mat-card-title>
               </div>
             </mat-card-header>
-            
+
             <mat-card-content>
               <div class="group-grid">
                 @for (item of getFilteredRole(group.filter); track item.id ?? $index) {
                   <div class="toggle-item">
-                    <mat-slide-toggle 
+                    <mat-slide-toggle
                       [checked]="isPermissionSelected(item.id)"
-                      [disabled]="isSubmitting()" 
-                      (toggleChange)="togglePermission(item)" 
+                      [disabled]="isSubmitting()"
+                      (toggleChange)="togglePermission(item)"
                       color="primary">
                       {{ formatPermissionName(item.name) }}
                     </mat-slide-toggle>
@@ -55,15 +55,15 @@
       }
     }
   </mat-dialog-content>
-  
+
   <mat-dialog-actions align="end">
     <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">
       Fechar
     </button>
-    <button 
-      mat-flat-button 
-      color="primary" 
-      type="button" 
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
       [disabled]="roleForm.invalid || roleForm.pending || isSubmitting()"
       (click)="onSubmit()">
       <div class="waiting">

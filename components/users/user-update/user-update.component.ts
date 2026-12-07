@@ -1,10 +1,13 @@
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -30,6 +33,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 // Core & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
+import { CustomValidators } from '../../../../core/validators/custom.validator';
 
 // Services, Models, Enums & Local Components
 import { Professionals } from '../../../enums/professionals';
@@ -37,15 +41,29 @@ import { ProfessionalType } from '../../../models/professional-type.model';
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
 import { ProfessionalTypesComponent } from '../professional-types/professional-types.component';
-import { CustomValidators } from '../../../../core/validators/custom.validator';
 
-interface ProfessionalTypesDialogData {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-users-channel',
+  updateEvent: 'update',
+  registrationMinLength: 5,
+  registrationMaxLength: 6,
+  defaultDialogWidth: '600px',
+  defaultDialogHeight: 'auto',
+  invalidIdMessage: 'Identificador do usuário inválido.',
+  successMessage: 'Usuário atualizado com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar o usuário.',
+} as const;
+
+type ProfessionalTypesDialogData = {
   selectedTypes: string[];
-}
+};
 
-interface UserUpdateDialogData {
-  user?: User
-}
+type UserUpdateDialogData = {
+  user?: User;
+};
 
 interface ErrorMessage {
   type: string;
@@ -66,6 +84,7 @@ interface UserUpdateForm {
   selector: 'app-user-update',
   standalone: true,
   imports: [
+    CommonModule,
     MatButtonModule,
     MatDialogModule,
     MatFormFieldModule,
@@ -79,11 +98,16 @@ interface UserUpdateForm {
   styleUrl: './user-update.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class UserUpdateComponent implements OnInit {
+export class UserUpdateComponent implements OnInit, OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly usersChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<UserUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<UserUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
@@ -97,6 +121,8 @@ export class UserUpdateComponent implements OnInit {
   // ==========================================
   protected userForm!: FormGroup<UserUpdateForm>;
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly userId = computed<number | null>(() => this.data?.user?.id ?? null);
 
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -116,8 +142,14 @@ export class UserUpdateComponent implements OnInit {
     ],
     registration: [
       { type: 'required', message: 'A matrícula é obrigatória.' },
-      { type: 'minlength', message: 'A matrícula deve ter no mínimo 5 dígitos.' },
-      { type: 'maxlength', message: 'A matrícula deve ter no máximo 6 dígitos.' },
+      {
+        type: 'minlength',
+        message: `A matrícula deve ter no mínimo ${COMPONENT_CONFIG.registrationMinLength} dígitos.`,
+      },
+      {
+        type: 'maxlength',
+        message: `A matrícula deve ter no máximo ${COMPONENT_CONFIG.registrationMaxLength} dígitos.`,
+      },
     ],
     professional_register: [
       { type: 'required', message: 'O registro profissional é obrigatório.' },
@@ -136,6 +168,10 @@ export class UserUpdateComponent implements OnInit {
     this.evaluateProfessionalControls(this.userForm.controls.types.value);
   }
 
+  ngOnDestroy(): void {
+    this.usersChannel.close();
+  }
+
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
@@ -145,10 +181,10 @@ export class UserUpdateComponent implements OnInit {
   }
 
   protected onSubmit(): void {
-    const userId = this.data?.user?.id;
+    const userId = this.userId();
 
     if (!userId) {
-      this.messageService.showMessage('Identificador do usuário inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -173,14 +209,16 @@ export class UserUpdateComponent implements OnInit {
       )
       .subscribe({
         next: (response: ApiResponse) => {
+          this.usersChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Usuário atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar o usuário.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
   }
@@ -196,8 +234,8 @@ export class UserUpdateComponent implements OnInit {
 
     const initialTypes: string[] = professional?.types
       ? professional.types.map((t: ProfessionalType | string) =>
-        typeof t === 'string' ? t : t.type
-      )
+          typeof t === 'string' ? t : t.type
+        )
       : [];
 
     this.userForm = this.fb.group<UserUpdateForm>({
@@ -214,8 +252,8 @@ export class UserUpdateComponent implements OnInit {
       ),
       registration: this.fb.control(professional?.registration ?? '', [
         Validators.required,
-        Validators.minLength(5),
-        Validators.maxLength(6),
+        Validators.minLength(COMPONENT_CONFIG.registrationMinLength),
+        Validators.maxLength(COMPONENT_CONFIG.registrationMaxLength),
       ]),
       professional_register: this.fb.control({
         value: professional?.professional_register ?? '',
@@ -231,7 +269,7 @@ export class UserUpdateComponent implements OnInit {
   private setupProfessionalTypesListener(): void {
     this.userForm.controls.types.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((selectedTypes) => {
+      .subscribe((selectedTypes: string[]) => {
         this.evaluateProfessionalControls(selectedTypes);
       });
   }
@@ -267,8 +305,8 @@ export class UserUpdateComponent implements OnInit {
   private openDialog<T>(
     component: ComponentType<T>,
     data: ProfessionalTypesDialogData,
-    width = '600px',
-    height = 'auto'
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight
   ): void {
     this.dialog
       .open(component, {

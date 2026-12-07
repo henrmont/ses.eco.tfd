@@ -1,3 +1,4 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -41,11 +42,18 @@ import { UserService } from '../../../services/user.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-users-channel',
+  updateEvent: 'update',
+  fallbackUserName: 'Usuário',
+  fallbackRoleName: 'Sem nome',
+  invalidIdMessage: 'Identificador do usuário inválido.',
+  successMessage: 'Permissões atualizadas com sucesso!',
+  submitErrorMessage: 'Erro ao atualizar permissões.',
+  loadErrorMessage: 'Erro ao carregar a lista de permissões.',
 } as const;
 
-export interface UserRolesDialogData {
+type UserRolesDialogData = {
   user?: User;
-}
+};
 
 interface UserRolesForm {
   roles: FormControl<number[]>;
@@ -55,6 +63,7 @@ interface UserRolesForm {
   selector: 'app-user-roles',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatCardModule,
@@ -75,7 +84,9 @@ export class UserRolesComponent implements OnInit, OnDestroy {
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<UserRolesDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<UserRolesDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly userService = inject(UserService);
   private readonly roleService = inject(RoleService);
@@ -97,21 +108,26 @@ export class UserRolesComponent implements OnInit, OnDestroy {
     () => new Set(this.selectedRoleIdsSignal())
   );
 
-  // ==========================================
-  // Getters Utilitários
-  // ==========================================
-  protected get user(): User | undefined {
-    return this.data?.user;
-  }
+  protected readonly user = computed<User | null>(() => this.data?.user ?? null);
 
-  protected get userName(): string {
-    return this.user?.professional?.name || this.user?.name || 'Usuário';
-  }
+  protected readonly userId = computed<number | null>(() => this.user()?.id ?? null);
+
+  protected readonly userName = computed<string>(() => {
+    const currentUser = this.user();
+    if (!currentUser) {
+      return COMPONENT_CONFIG.fallbackUserName;
+    }
+    return (
+      currentUser.professional?.name ||
+      currentUser.name ||
+      COMPONENT_CONFIG.fallbackUserName
+    );
+  });
 
   constructor() {
     const initialRoleIds =
-      this.user?.roles
-        ?.map((item: Role) => item.id)
+      this.user()
+        ?.roles?.map((item: Role) => item.id)
         .filter((id): id is number => id !== undefined) ?? [];
 
     this.userRolesForm = this.fb.group<UserRolesForm>({
@@ -161,14 +177,14 @@ export class UserRolesComponent implements OnInit, OnDestroy {
   }
 
   protected formatRoleName(roleName?: string): string {
-    if (!roleName) return 'Sem nome';
+    if (!roleName) return COMPONENT_CONFIG.fallbackRoleName;
     return roleName.split('/').pop() || roleName;
   }
 
   protected onSubmit(): void {
-    const userId = this.user?.id;
+    const userId = this.userId();
     if (!userId) {
-      this.messageService.showMessage('Identificador do usuário inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -196,15 +212,16 @@ export class UserRolesComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.usersChannel.postMessage('update');
+          this.usersChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Permissões atualizadas com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar permissões.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.submitErrorMessage
+          );
         },
       });
   }
@@ -223,9 +240,10 @@ export class UserRolesComponent implements OnInit, OnDestroy {
         next: (response: Role[]) => {
           this.roles.set(response || []);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao carregar a lista de permissões.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }

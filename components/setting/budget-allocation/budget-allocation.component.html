@@ -9,7 +9,7 @@
   <mat-card-content>
     @if (isLoading()) {
       <div class="loading-container">
-        <mat-progress-spinner mode="indeterminate" [diameter]="48"></mat-progress-spinner>
+        <mat-progress-spinner mode="indeterminate" [diameter]="spinnerDiameter"></mat-progress-spinner>
       </div>
     } @else if (budgetAllocation(); as item) {
       <div class="budget-grid">
@@ -17,19 +17,19 @@
           <div class="budget-details">
             <div class="detail-row">
               <span class="label">Programa:</span>
-              <span class="value">{{ item.program || 'N/A' }}</span>
+              <span class="value">{{ item.program || fallbackEmptyValue }}</span>
             </div>
             <div class="detail-row">
               <span class="label">Projeto Ativo:</span>
-              <span class="value">{{ item.active_project || 'N/A' }}</span>
+              <span class="value">{{ item.active_project || fallbackEmptyValue }}</span>
             </div>
             <div class="detail-row">
               <span class="label">Natureza da Despesa:</span>
-              <span class="value">{{ item.nature_of_expenditure || 'N/A' }}</span>
+              <span class="value">{{ item.nature_of_expenditure || fallbackEmptyValue }}</span>
             </div>
             <div class="detail-row">
               <span class="label">Fonte:</span>
-              <span class="value">{{ item.source || 'N/A' }}</span>
+              <span class="value">{{ item.source || fallbackEmptyValue }}</span>
             </div>
           </div>
 

@@ -1,7 +1,11 @@
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   OnDestroy,
   OnInit,
   computed,
@@ -10,14 +14,12 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ComponentType } from '@angular/cdk/portal';
-import { Overlay } from '@angular/cdk/overlay';
 import { finalize } from 'rxjs';
 import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
 
 // Angular Material Modules
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -31,8 +33,10 @@ import { LoadingComponent } from '../../../core/components/loading-component/loa
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
 import { TfdUser as User } from '../../models/user.model';
-import { UserService } from '../../services/user.service';
+
+// Services
 import { AuthService } from '../../services/auth.service';
+import { UserService } from '../../services/user.service';
 
 // Dialog Components
 import { UserDeleteComponent } from '../../components/users/user-delete/user-delete.component';
@@ -43,27 +47,38 @@ import { UserUpdateComponent } from '../../components/users/user-update/user-upd
 import { UserValidateComponent } from '../../components/users/user-validate/user-validate.component';
 
 // ============================================================================
-// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// CONFIGURAÇÃO DO MÓDULO
 // ============================================================================
 const PAGE_CONFIG = {
   channelName: 'tfd-users-channel',
+  updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  pageSize: 8,
+  userNameMaxLength: 40,
+  userNamePrefixLength: 32,
+  userNameSuffixLength: 5,
+  loadingDialogHeight: '200px',
+  defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  wideDialogWidth: '700px',
 } as const;
+
+type UsersDialogData = {
+  user: User;
+};
 
 interface UserTableRow extends User {
   is_editable: boolean;
   cns: string;
 }
 
-interface UsersDialogData {
-  user: User;
-}
-
 @Component({
   selector: 'app-users-page',
   standalone: true,
   imports: [
+    CommonModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -88,6 +103,7 @@ export class UsersPage implements OnInit, OnDestroy {
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // Queries Reativas da View
   private readonly userSort = viewChild<MatSort>('userSort');
@@ -95,7 +111,9 @@ export class UsersPage implements OnInit, OnDestroy {
 
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  private readonly currentUser = computed(
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -106,6 +124,8 @@ export class UsersPage implements OnInit, OnDestroy {
         .filter((name): name is string => Boolean(name))
     );
   });
+
+  protected readonly pageSize = PAGE_CONFIG.pageSize;
 
   protected readonly displayedColumns: string[] = [
     'is_editable',
@@ -119,13 +139,16 @@ export class UsersPage implements OnInit, OnDestroy {
   protected readonly dataSource = new MatTableDataSource<UserTableRow>([]);
 
   constructor() {
-    effect(() => {
-      const sort = this.userSort();
-      const paginator = this.userPaginator();
+    effect(
+      () => {
+        const sort = this.userSort();
+        const paginator = this.userPaginator();
 
-      if (sort) this.dataSource.sort = sort;
-      if (paginator) this.dataSource.paginator = paginator;
-    });
+        if (sort) this.dataSource.sort = sort;
+        if (paginator) this.dataSource.paginator = paginator;
+      },
+      { injector: this.injector }
+    );
   }
 
   ngOnInit(): void {
@@ -134,6 +157,7 @@ export class UsersPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadingDialog?.close();
     this.usersChannel.close();
   }
 
@@ -166,27 +190,27 @@ export class UsersPage implements OnInit, OnDestroy {
 
   // Ações da Tabela
   protected userLock(user: User): void {
-    this.openDialog(UserLockComponent, { user });
+    this.openDialog(UserLockComponent, { user }, PAGE_CONFIG.defaultDialogWidth);
   }
 
   protected userValidate(user: User): void {
-    this.openDialog(UserValidateComponent, { user });
+    this.openDialog(UserValidateComponent, { user }, PAGE_CONFIG.defaultDialogWidth);
   }
 
   protected userRoles(user: User): void {
-    this.openDialog(UserRolesComponent, { user }, '700px');
+    this.openDialog(UserRolesComponent, { user }, PAGE_CONFIG.wideDialogWidth);
   }
 
   protected userDelete(user: User): void {
-    this.openDialog(UserDeleteComponent, { user });
+    this.openDialog(UserDeleteComponent, { user }, PAGE_CONFIG.defaultDialogWidth);
   }
 
   protected userUpdate(user: User): void {
-    this.openDialog(UserUpdateComponent, { user }, '700px');
+    this.openDialog(UserUpdateComponent, { user }, PAGE_CONFIG.wideDialogWidth);
   }
 
   protected userDetail(user: User): void {
-    this.openDialog(UserDetailComponent, { user }, '700px');
+    this.openDialog(UserDetailComponent, { user }, PAGE_CONFIG.wideDialogWidth);
   }
 
   // ==========================================
@@ -199,15 +223,15 @@ export class UsersPage implements OnInit, OnDestroy {
       .getUsers()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response) => {
-          const rawData = response || [];
+          const rawData = response ?? [];
           this.dataSource.data = rawData.map((item) => this.mapUserToRow(item));
         },
         error: () => {
@@ -218,7 +242,7 @@ export class UsersPage implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.usersChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === PAGE_CONFIG.updateEvent) {
         this.fetchUsers(false);
       }
     };
@@ -245,8 +269,10 @@ export class UsersPage implements OnInit, OnDestroy {
   }
 
   private formatUserName(name: string): string {
-    if (!name || name === '-' || name.length <= 40) return name || '-';
-    return `${name.slice(0, 32)} ...${name.slice(-5)}`;
+    if (!name || name === '-' || name.length <= PAGE_CONFIG.userNameMaxLength) {
+      return name || '-';
+    }
+    return `${name.slice(0, PAGE_CONFIG.userNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.userNameSuffixLength)}`;
   }
 
   private calculateEditable(user: User): boolean {
@@ -257,7 +283,7 @@ export class UsersPage implements OnInit, OnDestroy {
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: '200px',
+      height: PAGE_CONFIG.loadingDialogHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -266,8 +292,8 @@ export class UsersPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: UsersDialogData,
-    width = '400px',
-    height = 'auto',
+    width: string = PAGE_CONFIG.defaultDialogWidth,
+    height: string = PAGE_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -281,7 +307,7 @@ export class UsersPage implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleUserChange();
         }
@@ -290,6 +316,6 @@ export class UsersPage implements OnInit, OnDestroy {
 
   private handleUserChange(): void {
     this.fetchUsers(false);
-    this.usersChannel.postMessage('update');
+    this.usersChannel.postMessage(PAGE_CONFIG.updateEvent);
   }
 }

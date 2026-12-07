@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -15,7 +23,19 @@ import { MessageService } from '../../../../core/services/message.service';
 // Services
 import { RoleService } from '../../../services/role.service';
 
-export type RoleDeleteDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-roles-channel',
+  updateEvent: 'update',
+  fallbackRoleName: 'Regra',
+  invalidIdMessage: 'Identificador da regra inválido.',
+  successMessage: 'Regra removida com sucesso!',
+  deleteErrorMessage: 'Erro ao tentar remover a regra.',
+} as const;
+
+type RoleDeleteDialogData = {
   role?: Role;
 };
 
@@ -31,11 +51,16 @@ export type RoleDeleteDialogData = {
   styleUrl: './role-delete.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class RoleDeleteComponent {
+export class RoleDeleteComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly rolesChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<RoleDeleteDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<RoleDeleteDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly roleService = inject(RoleService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<RoleDeleteComponent>);
@@ -46,28 +71,31 @@ export class RoleDeleteComponent {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get roleName(): string {
+  protected readonly roleId = computed<number | null>(() => this.data?.role?.id ?? null);
+
+  protected readonly roleName = computed<string>(() => {
     const rawName = this.data?.role?.name;
-    if (!rawName) return 'Regra';
+    if (!rawName) {
+      return COMPONENT_CONFIG.fallbackRoleName;
+    }
     return rawName.split('/').pop() || rawName;
+  });
+
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.rolesChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected formatRoleName(name?: string): string {
-    if (!name) return '';
-    return name.split('/').pop() || name;
-  }
-
   protected onSubmit(): void {
-    const roleId = this.data?.role?.id;
+    const roleId = this.roleId();
 
     if (!roleId) {
-      this.messageService.showMessage('Identificador da regra inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -82,13 +110,15 @@ export class RoleDeleteComponent {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Regra removida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.rolesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar remover a regra.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.deleteErrorMessage
+          );
         },
       });
   }

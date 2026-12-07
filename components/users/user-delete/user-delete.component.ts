@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -7,15 +15,25 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-// Core & Models
+// Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-
-// Services & Models
 import { TfdUser as User } from '../../../models/user.model';
 import { UserService } from '../../../services/user.service';
 
-export type UserDeleteDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-users-channel',
+  updateEvent: 'update',
+  fallbackUserName: 'Usuário',
+  invalidIdMessage: 'Identificador do usuário inválido.',
+  successMessage: 'Usuário removido com sucesso!',
+  deleteErrorMessage: 'Erro ao tentar remover o usuário.',
+} as const;
+
+type UserDeleteDialogData = {
   user?: User;
 };
 
@@ -31,11 +49,16 @@ export type UserDeleteDialogData = {
   styleUrl: './user-delete.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class UserDeleteComponent {
+export class UserDeleteComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly usersChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<UserDeleteDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<UserDeleteDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<UserDeleteComponent>);
@@ -46,21 +69,31 @@ export class UserDeleteComponent {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly userId = computed(() => this.data?.user?.id ?? null);
+
+  protected readonly userName = computed<string>(() => {
+    const user = this.data?.user;
+    if (!user) {
+      return COMPONENT_CONFIG.fallbackUserName;
+    }
+    return user.professional?.name ?? user.name ?? COMPONENT_CONFIG.fallbackUserName;
+  });
+
   // ==========================================
-  // Getters para Facilitação do Template
+  // Ciclo de Vida (Hooks)
   // ==========================================
-  protected get userName(): string {
-    return this.data?.user?.professional?.name || this.data?.user?.name || 'Usuário';
+  ngOnDestroy(): void {
+    this.usersChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const userId = this.data?.user?.id;
+    const userId = this.userId();
 
     if (!userId) {
-      this.messageService.showMessage('Identificador do usuário inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -75,13 +108,15 @@ export class UserDeleteComponent {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Usuário removido com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.usersChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar remover o usuário.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.deleteErrorMessage
+          );
         },
       });
   }

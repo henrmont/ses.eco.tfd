@@ -2,7 +2,7 @@
 
 <form [formGroup]="userForm">
   <mat-dialog-content>
-    
+
     <div class="line">
       <mat-form-field appearance="outline">
         <mat-label>Nome</mat-label>
@@ -14,7 +14,7 @@
         }
       </mat-form-field>
     </div>
-    
+
     <div class="line cols-1-1">
       <mat-form-field appearance="outline">
         <mat-label>Email</mat-label>
@@ -26,12 +26,12 @@
           </mat-error>
         }
       </mat-form-field>
-      
+
       <!-- Container do Botão de Lotação / Tipo de Profissional -->
       <div class="types-button-container">
-        <button 
-          mat-flat-button 
-          type="button" 
+        <button
+          mat-flat-button
+          type="button"
           class="select-types-btn"
           [disabled]="isSubmitting()"
           (click)="openProfessionalTypesDialog()">
@@ -48,7 +48,7 @@
         }
       </div>
     </div>
-    
+
     <div class="line cols-1-1">
       <mat-form-field appearance="outline" floatLabel="always">
         <mat-label>CNS</mat-label>
@@ -59,7 +59,7 @@
           </mat-error>
         }
       </mat-form-field>
-      
+
       <mat-form-field appearance="outline" floatLabel="always">
         <mat-label>Matrícula</mat-label>
         <input matInput type="text" mask="000009" formControlName="registration">
@@ -70,13 +70,13 @@
         }
       </mat-form-field>
     </div>
-    
+
     <div class="line cols-1-1">
       <mat-form-field appearance="outline">
         <mat-label>Registro profissional</mat-label>
         <input matInput type="text" formControlName="professional_register">
       </mat-form-field>
-      
+
       <mat-form-field appearance="outline">
         <mat-label>CBO</mat-label>
         <input matInput type="text" formControlName="cbo">
@@ -84,22 +84,22 @@
     </div>
 
   </mat-dialog-content>
-  
+
   <mat-dialog-actions align="end">
     <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">
       Fechar
     </button>
-    <button 
-      mat-flat-button 
-      color="primary" 
-      type="button" 
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
       [disabled]="userForm.invalid || userForm.pending || userForm.pristine || isSubmitting()"
       (click)="onSubmit()">
       <div class="waiting">
         @if (isSubmitting()) {
           <mat-spinner [diameter]="20"></mat-spinner>
         }
-        <span>Salvar alterações</span>
+        <span>{{ isSubmitting() ? 'Salvando...' : 'Salvar alterações' }}</span>
       </div>
     </button>
   </mat-dialog-actions>

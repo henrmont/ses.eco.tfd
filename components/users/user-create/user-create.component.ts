@@ -1,5 +1,6 @@
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -31,23 +32,30 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 // Core & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
+import { CustomValidators } from '../../../../core/validators/custom.validator';
 
 // Services, Enums & Local Components
 import { Professionals } from '../../../enums/professionals';
 import { UserService } from '../../../services/user.service';
 import { ProfessionalTypesComponent } from '../professional-types/professional-types.component';
-import { CustomValidators } from '../../../../core/validators/custom.validator';
 
 // ============================================================================
 // CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-users-channel',
+  updateEvent: 'update',
+  registrationMinLength: 5,
+  registrationMaxLength: 6,
+  defaultDialogWidth: '600px',
+  defaultDialogHeight: 'auto',
+  successMessage: 'Usuário cadastrado com sucesso!',
+  createErrorMessage: 'Erro ao criar o usuário.',
 } as const;
 
-interface ProfessionalTypesDialogData {
+type ProfessionalTypesDialogData = {
   selectedTypes: string[];
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -68,6 +76,7 @@ interface UserCreateForm {
   selector: 'app-user-create',
   standalone: true,
   imports: [
+    CommonModule,
     MatButtonModule,
     MatDialogModule,
     MatFormFieldModule,
@@ -121,8 +130,14 @@ export class UserCreateComponent implements OnInit, OnDestroy {
     ],
     registration: [
       { type: 'required', message: 'A matrícula é obrigatória.' },
-      { type: 'minlength', message: 'A matrícula deve ter no mínimo 5 dígitos.' },
-      { type: 'maxlength', message: 'A matrícula deve ter no máximo 6 dígitos.' },
+      {
+        type: 'minlength',
+        message: `A matrícula deve ter no mínimo ${COMPONENT_CONFIG.registrationMinLength} dígitos.`,
+      },
+      {
+        type: 'maxlength',
+        message: `A matrícula deve ter no máximo ${COMPONENT_CONFIG.registrationMaxLength} dígitos.`,
+      },
     ],
     professional_register: [
       { type: 'required', message: 'O registro profissional é obrigatório.' },
@@ -173,15 +188,16 @@ export class UserCreateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.usersChannel.postMessage('update');
+          this.usersChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Usuário cadastrado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao criar o usuário.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.createErrorMessage
+          );
         },
       });
   }
@@ -205,8 +221,8 @@ export class UserCreateComponent implements OnInit, OnDestroy {
       ),
       registration: this.fb.control('', [
         Validators.required,
-        Validators.minLength(5),
-        Validators.maxLength(6),
+        Validators.minLength(COMPONENT_CONFIG.registrationMinLength),
+        Validators.maxLength(COMPONENT_CONFIG.registrationMaxLength),
       ]),
       professional_register: this.fb.control({ value: '', disabled: true }),
       cbo: this.fb.control({ value: '', disabled: true }),
@@ -216,7 +232,7 @@ export class UserCreateComponent implements OnInit, OnDestroy {
   private setupProfessionalTypesListener(): void {
     this.userForm.controls.types.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((selectedTypes) => {
+      .subscribe((selectedTypes: string[]) => {
         this.evaluateProfessionalControls(selectedTypes);
       });
   }
@@ -252,8 +268,8 @@ export class UserCreateComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: ProfessionalTypesDialogData,
-    width = '600px',
-    height = 'auto'
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight
   ): void {
     this.dialog
       .open(component, {

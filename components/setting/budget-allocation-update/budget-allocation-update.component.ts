@@ -1,7 +1,11 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
+  OnDestroy,
+  computed,
   effect,
   inject,
   signal,
@@ -33,9 +37,20 @@ import { MessageService } from '../../../../core/services/message.service';
 import { BudgetAllocation } from '../../../models/budget-allocation.model';
 import { SettingService } from '../../../services/setting.service';
 
-export interface BudgetAllocationUpdateDialogData {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  channelName: 'tfd-settings-channel',
+  channelEvent: 'update_budget',
+  invalidIdMessage: 'Identificador da alocação orçamentária inválido.',
+  successMessage: 'Alocação orçamentária atualizada com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar a alocação orçamentária.',
+} as const;
+
+type BudgetAllocationUpdateDialogData = {
   budget_allocation?: BudgetAllocation;
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -53,6 +68,7 @@ interface BudgetAllocationUpdateForm {
   selector: 'app-budget-allocation-update',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatDialogModule,
@@ -66,22 +82,32 @@ interface BudgetAllocationUpdateForm {
   styleUrl: './budget-allocation-update.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class BudgetAllocationUpdateComponent {
+export class BudgetAllocationUpdateComponent implements OnDestroy {
+  // Canais de Comunicação Externa
+  private readonly settingsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
+
   // ==========================================
   // Injeção de Dependências
   // ==========================================
-  protected readonly data = inject<BudgetAllocationUpdateDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<BudgetAllocationUpdateDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly settingService = inject(SettingService);
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<BudgetAllocationUpdateComponent>);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly budgetAllocationForm: FormGroup<BudgetAllocationUpdateForm>;
+  protected budgetAllocationForm!: FormGroup<BudgetAllocationUpdateForm>;
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly budgetId = computed<number | null>(
+    () => this.data?.budget_allocation?.id ?? null
+  );
 
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     program: [
@@ -99,32 +125,35 @@ export class BudgetAllocationUpdateComponent {
   };
 
   constructor() {
-    const budget = this.data?.budget_allocation;
+    this.initForm();
 
-    this.budgetAllocationForm = this.fb.group<BudgetAllocationUpdateForm>({
-      program: this.fb.control(budget?.program || '', [Validators.required]),
-      active_project: this.fb.control(budget?.active_project || '', [Validators.required]),
-      nature_of_expenditure: this.fb.control(budget?.nature_of_expenditure || '', [Validators.required]),
-      source: this.fb.control(budget?.source || '', [Validators.required]),
-    });
+    effect(
+      () => {
+        if (this.isSubmitting()) {
+          this.budgetAllocationForm.disable({ emitEvent: false });
+        } else {
+          this.budgetAllocationForm.enable({ emitEvent: false });
+        }
+      },
+      { injector: this.injector }
+    );
+  }
 
-    effect(() => {
-      if (this.isSubmitting()) {
-        this.budgetAllocationForm.disable({ emitEvent: false });
-      } else {
-        this.budgetAllocationForm.enable({ emitEvent: false });
-      }
-    });
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
+  ngOnDestroy(): void {
+    this.settingsChannel.close();
   }
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const budgetId = this.data?.budget_allocation?.id;
+    const budgetId = this.budgetId();
 
     if (!budgetId) {
-      this.messageService.showMessage('Identificador da alocação orçamentária inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -145,15 +174,33 @@ export class BudgetAllocationUpdateComponent {
       )
       .subscribe({
         next: (response: ApiResponse) => {
+          this.settingsChannel.postMessage(COMPONENT_CONFIG.channelEvent);
           this.messageService.showMessage(
-            response?.message || 'Alocação orçamentária atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar a alocação orçamentária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
+  }
+
+  // ==========================================
+  // Métodos Privados
+  // ==========================================
+  private initForm(): void {
+    const budget = this.data?.budget_allocation;
+
+    this.budgetAllocationForm = this.fb.group<BudgetAllocationUpdateForm>({
+      program: this.fb.control(budget?.program || '', [Validators.required]),
+      active_project: this.fb.control(budget?.active_project || '', [Validators.required]),
+      nature_of_expenditure: this.fb.control(budget?.nature_of_expenditure || '', [
+        Validators.required,
+      ]),
+      source: this.fb.control(budget?.source || '', [Validators.required]),
+    });
   }
 }

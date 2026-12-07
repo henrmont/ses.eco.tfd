@@ -2,19 +2,19 @@
 
 <form [formGroup]="dailyCostForm">
   <mat-dialog-content>
-    
+
     <div class="line cols-1-col">
       <mat-form-field appearance="outline" floatLabel="always">
         <mat-label>Valor</mat-label>
-        <input 
-          matInput 
-          type="text" 
-          placeholder="R$ 0,00" 
-          mask="separator.2" 
-          prefix="R$ " 
-          thousandSeparator="." 
-          decimalMarker="," 
-          [dropSpecialCharacters]="true" 
+        <input
+          matInput
+          type="text"
+          placeholder="R$ 0,00"
+          mask="separator.2"
+          prefix="R$ "
+          thousandSeparator="."
+          decimalMarker=","
+          [dropSpecialCharacters]="true"
           formControlName="value"
         >
         @for (item of errorMessages['value']; track item.type) {
@@ -26,15 +26,15 @@
     </div>
 
   </mat-dialog-content>
-  
+
   <mat-dialog-actions align="end">
     <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">
       Fechar
     </button>
-    <button 
-      mat-flat-button 
-      color="primary" 
-      type="button" 
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
       [disabled]="dailyCostForm.invalid || dailyCostForm.pending || dailyCostForm.pristine || isSubmitting()"
       (click)="onSubmit()"
     >

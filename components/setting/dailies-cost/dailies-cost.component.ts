@@ -1,3 +1,5 @@
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -10,8 +12,6 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
 import { finalize } from 'rxjs';
 
 // Angular Material
@@ -35,17 +35,21 @@ import { SettingService } from '../../../services/setting.service';
 import { DailyCostUpdateComponent } from '../daily-cost-update/daily-cost-update.component';
 
 // ============================================================================
-// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
-const PAGE_CONFIG = {
+const COMPONENT_CONFIG = {
   channelName: 'tfd-settings-channel',
   channelEvent: 'update_dailies',
   permissionPrefix: 'tfd/',
+  defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  spinnerDiameter: 48,
+  currencyCode: 'BRL',
 } as const;
 
-interface DailyCostDialogData {
+type DailyCostDialogData = {
   daily_cost: DailyCost;
-}
+};
 
 @Component({
   selector: 'app-dailies-cost',
@@ -66,17 +70,27 @@ interface DailyCostDialogData {
 })
 export class DailiesCostComponent implements OnInit, OnDestroy {
   // Canais de Comunicação Externa
-  private readonly settingsChannel = new BroadcastChannel(PAGE_CONFIG.channelName);
+  private readonly settingsChannel = new BroadcastChannel(COMPONENT_CONFIG.channelName);
 
+  // ==========================================
   // Injeção de Dependências
+  // ==========================================
   private readonly settingService = inject(SettingService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
 
-  // Estado e Controle Reativo
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  // ==========================================
+  // Propriedades e Estado Reativo
+  // ==========================================
+  private readonly currentUser = computed(
+    () =>
+      (this.authService.currentUser?.() ??
+        (this.authService as unknown as { getCurrentUser?: () => User | null }).getCurrentUser?.()) as
+        | User
+        | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -90,7 +104,12 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
 
   protected readonly dailiesCost = signal<DailyCost[]>([]);
   protected readonly isLoading = signal<boolean>(true);
+  protected readonly spinnerDiameter = COMPONENT_CONFIG.spinnerDiameter;
+  protected readonly currencyCode = COMPONENT_CONFIG.currencyCode;
 
+  // ==========================================
+  // Ciclo de Vida (Hooks)
+  // ==========================================
   ngOnInit(): void {
     this.fetchDailyCosts(true);
     this.listenToBroadcastChannel();
@@ -101,7 +120,7 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Métodos Acessíveis no Template
+  // Métodos Acessíveis no Template (Protected)
   // ==========================================
   /**
    * Retorna `true` quando o botão deve ficar DESABILITADO (`[disabled]="checkPermissions('...')"`)
@@ -113,7 +132,7 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
     const target = permissionName.trim().toLowerCase();
     const hasPermission =
       permissions.has(target) ||
-      permissions.has(`${PAGE_CONFIG.permissionPrefix}${target}`);
+      permissions.has(`${COMPONENT_CONFIG.permissionPrefix}${target}`);
 
     return !hasPermission;
   }
@@ -137,7 +156,7 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response) => {
+        next: (response: DailyCost[] | null) => {
           this.dailiesCost.set(response || []);
         },
         error: () => {
@@ -148,7 +167,7 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.settingsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === PAGE_CONFIG.channelEvent) {
+      if (message.data === COMPONENT_CONFIG.channelEvent) {
         this.fetchDailyCosts(false);
       }
     };
@@ -157,8 +176,8 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: DailyCostDialogData,
-    width = '400px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -172,7 +191,7 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleDataChange();
         }
@@ -181,6 +200,6 @@ export class DailiesCostComponent implements OnInit, OnDestroy {
 
   private handleDataChange(): void {
     this.fetchDailyCosts(false);
-    this.settingsChannel.postMessage(PAGE_CONFIG.channelEvent);
+    this.settingsChannel.postMessage(COMPONENT_CONFIG.channelEvent);
   }
 }

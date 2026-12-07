@@ -1,7 +1,9 @@
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   OnDestroy,
   OnInit,
   computed,
@@ -43,19 +45,34 @@ import { RoleService } from '../../../services/role.service';
 // ============================================================================
 // CONFIGURAÇÃO DO COMPONENTE
 // ============================================================================
+interface PermissionGroup {
+  label: string;
+  icon: string;
+  filter: string;
+}
+
 const COMPONENT_CONFIG = {
   channelName: 'tfd-roles-channel',
+  updateEvent: 'update',
+  permissionGroups: [
+    { label: 'USUÁRIOS', icon: 'people', filter: 'usuário' },
+    { label: 'REGRAS', icon: 'security', filter: 'regra' },
+    { label: 'CONFIGURAÇÕES', icon: 'settings', filter: 'configuração' },
+    { label: 'PACIENTES', icon: 'personal_injury', filter: 'paciente' },
+    { label: 'SOLICITAÇÕES', icon: 'assignment', filter: 'solicitação' },
+    { label: 'PARECERES', icon: 'grading', filter: 'parecer' },
+    { label: 'PASSAGENS', icon: 'luggage', filter: 'passagem' },
+    { label: 'AJUDAS DE CUSTO', icon: 'price_check', filter: 'ajuda de custo' },
+    { label: 'PAGAMENTOS', icon: 'payments', filter: 'pagamento' },
+  ] as readonly PermissionGroup[],
+  successMessage: 'Regra criada com sucesso!',
+  createErrorMessage: 'Erro ao criar a regra.',
+  loadErrorMessage: 'Erro ao carregar lista de permissões.',
 } as const;
 
 interface ErrorMessage {
   type: string;
   message: string;
-}
-
-interface PermissionGroup {
-  label: string;
-  icon: string;
-  filter: string;
 }
 
 interface RoleCreateForm {
@@ -67,6 +84,7 @@ interface RoleCreateForm {
   selector: 'app-role-create',
   standalone: true,
   imports: [
+    CommonModule,
     FormsModule,
     MatButtonModule,
     MatCardModule,
@@ -94,11 +112,12 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
   private readonly messageService = inject(MessageService);
   private readonly dialogRef = inject(MatDialogRef<RoleCreateComponent>);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly roleForm: FormGroup<RoleCreateForm>;
+  protected roleForm!: FormGroup<RoleCreateForm>;
 
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSubmitting = signal<boolean>(false);
@@ -109,17 +128,7 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
     () => new Set(this.selectedPermissionIdsSignal())
   );
 
-  protected readonly permissionGroups: readonly PermissionGroup[] = [
-    { label: 'USUÁRIOS', icon: 'people', filter: 'usuário' },
-    { label: 'REGRAS', icon: 'security', filter: 'regra' },
-    { label: 'CONFIGURAÇÕES', icon: 'settings', filter: 'configuração' },
-    { label: 'PACIENTES', icon: 'personal_injury', filter: 'paciente' },
-    { label: 'SOLICITAÇÕES', icon: 'assignment', filter: 'solicitação' },
-    { label: 'PARECERES', icon: 'grading', filter: 'parecer' },
-    { label: 'PASSAGENS', icon: 'luggage', filter: 'passagem' },
-    { label: 'AJUDAS DE CUSTO', icon: 'price_check', filter: 'ajuda de custo' },
-    { label: 'PAGAMENTOS', icon: 'payments', filter: 'pagamento' },
-  ];
+  protected readonly permissionGroups = COMPONENT_CONFIG.permissionGroups;
 
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -138,23 +147,23 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
   }
 
   constructor() {
-    this.roleForm = this.fb.group<RoleCreateForm>({
-      name: this.fb.control('', [Validators.required]),
-      permissions: this.fb.control<number[]>([], [CustomValidators.permissionsValidator()]),
-    });
+    this.initForm();
 
     this.selectedPermissionIdsSignal = toSignal(
       this.roleForm.controls.permissions.valueChanges.pipe(startWith<number[]>([])),
       { initialValue: [] }
     );
 
-    effect(() => {
-      if (this.isSubmitting()) {
-        this.roleForm.disable({ emitEvent: false });
-      } else {
-        this.roleForm.enable({ emitEvent: false });
-      }
-    });
+    effect(
+      () => {
+        if (this.isSubmitting()) {
+          this.roleForm.disable({ emitEvent: false });
+        } else {
+          this.roleForm.enable({ emitEvent: false });
+        }
+      },
+      { injector: this.injector }
+    );
   }
 
   // ==========================================
@@ -235,15 +244,16 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.rolesChannel.postMessage('update');
+          this.rolesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Regra criada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao criar a regra.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.createErrorMessage
+          );
         },
       });
   }
@@ -251,6 +261,13 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private initForm(): void {
+    this.roleForm = this.fb.group<RoleCreateForm>({
+      name: this.fb.control('', [Validators.required]),
+      permissions: this.fb.control<number[]>([], [CustomValidators.permissionsValidator()]),
+    });
+  }
+
   private fetchPermissions(): void {
     this.roleService
       .getPermissions()
@@ -262,9 +279,10 @@ export class RoleCreateComponent implements OnInit, OnDestroy {
         next: (response: Permission[]) => {
           this.permissions.set(response || []);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao carregar lista de permissões.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }

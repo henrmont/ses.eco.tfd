@@ -9,7 +9,7 @@
   <mat-card-content>
     @if (isLoading()) {
       <div class="loading-container">
-        <mat-progress-spinner mode="indeterminate" [diameter]="48"></mat-progress-spinner>
+        <mat-progress-spinner mode="indeterminate" [diameter]="spinnerDiameter"></mat-progress-spinner>
       </div>
     } @else {
       <mat-list class="dailies-list">
@@ -22,7 +22,7 @@
             }
 
             <div matListItemTitle class="daily-title">
-              {{ item.name }} — <strong>{{ item.value | currency: 'BRL' }}</strong>
+              {{ item.name }} — <strong>{{ item.value | currency: currencyCode }}</strong>
             </div>
 
             <div matListItemMeta>
