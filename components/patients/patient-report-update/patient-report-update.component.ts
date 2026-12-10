@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -40,10 +41,14 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
   maxAutocompleteOptions: 10,
+  invalidIdsMessage: 'Identificadores do atendimento ou laudo inválidos.',
+  successMessage: 'Laudo atualizado com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar o laudo médico.',
 } as const;
 
-export interface PatientReportUpdateDialogData {
+interface PatientReportUpdateDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
 }
@@ -118,8 +123,12 @@ export class PatientReportUpdateComponent implements OnInit, OnDestroy {
   protected readonly filteredCidOptions = signal<CidOption[]>([]);
   protected readonly filteredSpecialtyOptions = signal<SpecialtyOption[]>([]);
 
-  private readonly patientCareId = computed(() => this.data?.patient_care?.id ?? null);
-  private readonly patientReportId = computed(() => this.data?.patient_report?.id ?? null);
+  private readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
+  private readonly patientReportId = computed<number | null>(
+    () => this.data?.patient_report?.id ?? null
+  );
 
   private cidOptions: CidOption[] = [];
   private readonly specialtyOptions: SpecialtyOption[] = Object.entries(Specialty).map(
@@ -205,7 +214,7 @@ export class PatientReportUpdateComponent implements OnInit, OnDestroy {
     const reportId = this.patientReportId();
 
     if (!careId || !reportId) {
-      this.messageService.showMessage('Identificadores do atendimento ou laudo inválidos.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdsMessage);
       return;
     }
 
@@ -236,13 +245,16 @@ export class PatientReportUpdateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Laudo atualizado com sucesso!');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar o laudo médico.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
   }

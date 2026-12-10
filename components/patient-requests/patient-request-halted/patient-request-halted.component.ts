@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -7,7 +8,6 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -27,17 +27,21 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Solicitação paralisada com sucesso!',
+  errorMessage: 'Erro ao tentar paralisar a solicitação.',
 } as const;
 
-export type PatientRequestHaltedDialogData = {
+interface PatientRequestHaltedDialogData {
   patient_request?: PatientRequest;
-};
+}
 
 @Component({
   selector: 'app-patient-request-halted',
   standalone: true,
   imports: [
-    CommonModule,
     MatDialogModule,
     MatButtonModule,
     MatProgressSpinnerModule,
@@ -66,12 +70,14 @@ export class PatientRequestHaltedComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly isMarkedHalted = computed(
+  protected readonly isMarkedHalted = computed<boolean>(
     () => Boolean(this.data?.patient_request?.is_owner_bookmark)
   );
 
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name ?? 'Não informado'
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
   );
 
   // ==========================================
@@ -88,7 +94,7 @@ export class PatientRequestHaltedComponent implements OnDestroy {
     const patientRequestId = this.data?.patient_request?.id;
 
     if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -105,14 +111,15 @@ export class PatientRequestHaltedComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação paralisada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.requestsChannel.postMessage('update');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar paralisar a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

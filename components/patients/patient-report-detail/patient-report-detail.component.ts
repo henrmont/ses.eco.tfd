@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -25,6 +26,14 @@ import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { Specialty } from '../../../enums/specialties';
 import { PatientReport } from '../../../models/patient-report.model';
+
+const COMPONENT_CONFIG = {
+  storageDomain: 'tfd',
+  notInformedLabel: 'Não informado',
+  unnamedFileLabel: 'Sem nome',
+  attachmentPrefix: 'anexo-',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+} as const;
 
 interface PatientReportDetailDialogData {
   patient_report?: PatientReport;
@@ -67,7 +76,11 @@ export class PatientReportDetailComponent {
 
   protected readonly specialtyLabel = computed<string>(() => {
     const rawSpecialty = this.report()?.specialty;
-    return Specialty[rawSpecialty as keyof typeof Specialty] ?? rawSpecialty ?? 'Não informado';
+    return (
+      Specialty[rawSpecialty as keyof typeof Specialty] ??
+      rawSpecialty ??
+      COMPONENT_CONFIG.notInformedLabel
+    );
   });
 
   // ==========================================
@@ -79,7 +92,7 @@ export class PatientReportDetailComponent {
     this.downloadingArchiveId.set(archiveId);
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageDomain, archiveId)
       .pipe(
         finalize(() => this.downloadingArchiveId.set(null)),
         takeUntilDestroyed(this.destroyRef)
@@ -87,12 +100,13 @@ export class PatientReportDetailComponent {
       .subscribe({
         next: (response) => {
           if (response?.archive) {
-            saveAs(response.archive, name || `anexo-${archiveId}`);
+            saveAs(response.archive, name || `${COMPONENT_CONFIG.attachmentPrefix}${archiveId}`);
           }
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao realizar o download do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
         },
       });
   }

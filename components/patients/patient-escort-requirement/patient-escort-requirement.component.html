@@ -3,7 +3,7 @@
 <mat-dialog-content>
   @if (requirements().length > 0) {
     <mat-list>
-      @for (item of requirements(); track $index) {
+      @for (item of requirements(); track item.label) {
         <mat-list-item
           [className]="item.fulfilled ? 'fulfilled' : 'unfulfilled'">
           <mat-icon matListItemIcon>
@@ -23,9 +23,9 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
-  <button 
-    mat-button 
-    type="button" 
+  <button
+    mat-button
+    type="button"
     [mat-dialog-close]="false">
     Fechar
   </button>

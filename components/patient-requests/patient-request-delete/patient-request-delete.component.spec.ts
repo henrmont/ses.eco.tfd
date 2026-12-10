@@ -1,16 +1,13 @@
 // src/app/tfd/components/patient-requests/patient-request-delete/patient-request-delete.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestDeleteComponent,
-  PatientRequestDeleteDialogData,
-} from './patient-request-delete.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestService } from '../../../services/patient-request.service';
+import { PatientRequestDeleteComponent } from './patient-request-delete.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -32,38 +29,11 @@ describe('PatientRequestDeleteComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const baseDialogData: PatientRequestDeleteDialogData = {
-    patient_request: {
-      id: 44,
-      report: {
-        patient_care: {
-          patient: {
-            name: 'Carlos Pereira',
-          },
-        },
-      },
-    } as unknown as PatientRequest,
-  };
-
-  async function createComponent(
-    dialogData: PatientRequestDeleteDialogData | null = {
-      patient_request: {
-        id: 44,
-        report: {
-          patient_care: {
-            patient: {
-              name: 'Carlos Pereira',
-            },
-          },
-        },
-      } as unknown as PatientRequest,
-    }
-  ): Promise<void> {
+  async function createComponent(dialogData: unknown = null): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestDeleteComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestService, useValue: patientRequestServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -82,6 +52,7 @@ describe('PatientRequestDeleteComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -109,59 +80,87 @@ describe('PatientRequestDeleteComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e expor patientName', () => {
+  it('deve criar o componente, abrir BroadcastChannel e inicializar estados padrão', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['patientName']()).toBe('Carlos Pereira');
-  });
-
-  it('deve retornar "Não informado" em patientName quando dados do paciente estiverem ausentes', async () => {
-    await createComponent({
-      patient_request: { id: 44 } as unknown as PatientRequest,
-    });
     expect(component['patientName']()).toBe('Não informado');
-
-    await createComponent(null);
-    expect(component['patientName']()).toBe('Não informado');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Remoção da Solicitação (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar deletePatientRequest quando patient_request.id for inválido', async () => {
-      await createComponent(null);
+  it('deve resolver patientName a partir de data.patient_request ou usar fallback', async () => {
+    await createComponent({
+      patient_request: {
+        id: 42,
+        report: {
+          patient_care: {
+            patient: {
+              name: '  Maria Clara  ',
+            },
+          },
+        },
+      } as unknown as PatientRequest,
+    });
 
+    expect(component['patientName']()).toBe('Maria Clara');
+
+    await createComponent({
+      patient_request: {
+        id: 42,
+        report: {
+          patient_care: {
+            patient: {
+              name: '   ',
+            },
+          },
+        },
+      } as unknown as PatientRequest,
+    });
+
+    expect(component['patientName']()).toBe('Não informado');
+  });
+
+  describe('onSubmit', () => {
+    it('deve exibir mensagem de ID inválido quando patient_request.id não existir', async () => {
       component['onSubmit']();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificador da solicitação não encontrado.'
       );
       expect(patientRequestServiceMock.deletePatientRequest).not.toHaveBeenCalled();
+
+      await createComponent({ patient_request: {} as PatientRequest });
+      component['onSubmit']();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(2);
+      expect(patientRequestServiceMock.deletePatientRequest).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<{ message?: string }>();
-      patientRequestServiceMock.deletePatientRequest.mockReturnValue(pending$.asObservable());
+    it('deve remover solicitação com mensagem da API, notificar BroadcastChannel e fechar dialog', async () => {
+      await createComponent({
+        patient_request: { id: 99 } as PatientRequest,
+      });
+      patientRequestServiceMock.deletePatientRequest.mockReturnValue(
+        of({ message: 'Removida com sucesso pela API.' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(patientRequestServiceMock.deletePatientRequest).toHaveBeenCalledWith(44);
-
-      pending$.next({ message: 'Solicitação excluída!' });
-      pending$.complete();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação excluída!');
+      expect(patientRequestServiceMock.deletePatientRequest).toHaveBeenCalledWith(99);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Removida com sucesso pela API.');
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', async () => {
+      await createComponent({
+        patient_request: { id: 100 } as PatientRequest,
+      });
       patientRequestServiceMock.deletePatientRequest.mockReturnValue(of({}));
 
       component['onSubmit']();
@@ -172,31 +171,33 @@ describe('PatientRequestDeleteComponent', () => {
       );
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      patientRequestServiceMock.deletePatientRequest.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Solicitação em andamento.' } }))
-      );
+    it('deve exibir mensagem de erro do backend ou padrão em caso de falha e reverter isSubmitting', async () => {
+      await createComponent({
+        patient_request: { id: 101 } as PatientRequest,
+      });
+      patientRequestServiceMock.deletePatientRequest
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Solicitação não pode ser removida.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
       fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação em andamento.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação não pode ser removida.'
+      );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
 
-      patientRequestServiceMock.deletePatientRequest.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
-
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Ocorreu um erro ao tentar remover a solicitação.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

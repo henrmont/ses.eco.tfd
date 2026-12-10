@@ -169,7 +169,7 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="isFormInvalid()"
+    [disabled]="isFormInvalidOrPending()"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {

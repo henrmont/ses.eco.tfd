@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -40,10 +41,14 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
   maxAutocompleteOptions: 10,
+  invalidCareIdMessage: 'Identificador do atendimento do paciente inválido.',
+  successMessage: 'Laudo criado com sucesso!',
+  createErrorMessage: 'Erro ao salvar o laudo médico.',
 } as const;
 
-export interface PatientReportCreateDialogData {
+interface PatientReportCreateDialogData {
   patient_care?: PatientCare;
 }
 
@@ -117,7 +122,9 @@ export class PatientReportCreateComponent implements OnInit, OnDestroy {
   protected readonly filteredCidOptions = signal<CidOption[]>([]);
   protected readonly filteredSpecialtyOptions = signal<SpecialtyOption[]>([]);
 
-  private readonly patientCareId = computed(() => this.data?.patient_care?.id ?? null);
+  private readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
 
   private cidOptions: CidOption[] = [];
   private readonly specialtyOptions: SpecialtyOption[] = Object.entries(Specialty).map(
@@ -196,7 +203,7 @@ export class PatientReportCreateComponent implements OnInit, OnDestroy {
   protected onSubmit(): void {
     const careId = this.patientCareId();
     if (!careId) {
-      this.messageService.showMessage('Identificador do atendimento do paciente inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidCareIdMessage);
       return;
     }
 
@@ -227,13 +234,16 @@ export class PatientReportCreateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Laudo criado com sucesso!');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao salvar o laudo médico.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.createErrorMessage
+          );
         },
       });
   }

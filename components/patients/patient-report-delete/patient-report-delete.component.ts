@@ -1,8 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -28,9 +30,14 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackProtocol: 'Sem protocolo',
+  invalidIdsMessage: 'Identificadores do atendimento ou do laudo inválidos.',
+  successMessage: 'Laudo removido com sucesso!',
+  deleteErrorMessage: 'Ocorreu um erro ao tentar remover o laudo.',
 } as const;
 
-export interface PatientReportDeleteDialogData {
+interface PatientReportDeleteDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
 }
@@ -66,8 +73,18 @@ export class PatientReportDeleteComponent implements OnDestroy {
   // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
-  protected readonly reportProtocol =
-    this.data?.patient_report?.protocol?.trim() || 'Sem protocolo';
+
+  protected readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
+
+  protected readonly reportId = computed<number | null>(
+    () => this.data?.patient_report?.id ?? null
+  );
+
+  protected readonly reportProtocol = computed<string>(
+    () => this.data?.patient_report?.protocol?.trim() || COMPONENT_CONFIG.fallbackProtocol
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -80,11 +97,11 @@ export class PatientReportDeleteComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
-    const reportId = this.data?.patient_report?.id;
+    const patientCareId = this.patientCareId();
+    const reportId = this.reportId();
 
     if (!patientCareId || !reportId) {
-      this.messageService.showMessage('Identificadores do atendimento ou do laudo inválidos.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdsMessage);
       return;
     }
 
@@ -98,13 +115,16 @@ export class PatientReportDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Laudo removido com sucesso!');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Ocorreu um erro ao tentar remover o laudo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.deleteErrorMessage
+          );
         },
       });
   }

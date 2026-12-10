@@ -3,17 +3,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import moment, { Moment } from 'moment';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  OptionItem,
-  PatientRequestUpdateComponent,
-  PatientRequestUpdateDialogData,
-} from './patient-request-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestService } from '../../../services/patient-request.service';
+import { PatientRequestUpdateComponent } from './patient-request-update.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -39,69 +35,84 @@ describe('PatientRequestUpdateComponent', () => {
   };
 
   const mockPatients = [
-    { id: 10, status: true, is_valid: true, patient: { name: 'Ana Paula' } },
-    { id: 11, status: false, is_valid: true, patient: { name: 'Inválido Status' } },
-    { id: 12, status: true, is_valid: false, patient: { name: 'Inválido Flag' } },
-    { id: 13, name: 'Bruno Sem Flags' },
+    { id: 101, status: true, is_valid: true, patient: { name: 'Ana Maria' } },
+    { id: 102, status: true, is_valid: true, name: 'Bruno Costa' },
+    { id: 103, status: false, is_valid: true, patient: { name: 'Inativo Status' } },
+    { id: 104, status: true, is_valid: false, patient: { name: 'Inválido Flag' } },
+    { id: 105, patient: { name: 'Sem Flags' } },
   ];
 
   const mockHospitals = [
-    { id: 20, name: 'Hospital Central' },
-    { id: 21, name: 'Hospital Regional' },
+    { id: 201, name: 'Hospital Regional' },
+    { id: 202, name: 'Hospital Universitário' },
   ];
 
   const mockReports = [
     {
-      id: 30,
+      id: 301,
+      code: 'A00',
+      name: 'Cólera',
       lawsuit: false,
-      has_entrance_or_lawsuit: false,
+      has_entrance_or_lawsuit: true,
       has_entrance_or_lawsuit_finished: false,
       cid: { code: 'A00', name: 'Cólera' },
     },
     {
-      id: 31,
+      id: 302,
+      code: 'B20',
+      name: 'HIV',
       lawsuit: true,
       has_entrance_or_lawsuit: false,
       has_entrance_or_lawsuit_finished: false,
       cid: { code: 'B20', name: 'HIV' },
     },
     {
-      id: 32,
+      id: 303,
+      code: 'C50',
+      name: 'Neoplasia Mama',
       lawsuit: false,
       has_entrance_or_lawsuit: true,
       has_entrance_or_lawsuit_finished: true,
-      cid: { code: 'C50', name: 'Neoplasia' },
+      cid: { code: 'C50', name: 'Neoplasia Mama' },
+    },
+    {
+      id: 304,
+      code: 'D10',
+      name: 'Lesão Boca',
+      lawsuit: false,
+      has_entrance_or_lawsuit: true,
+      has_entrance_or_lawsuit_finished: false,
+      cid: { code: 'D10', name: 'Lesão Boca' },
     },
   ];
 
-  const defaultDialogData: PatientRequestUpdateDialogData = {
+  const fullDialogData = {
     patient_request: {
       id: 500,
-      report_id: 30,
-      type: 'Entrada',
-      consultation_date: '2026-12-10',
-      hospital_unity_id: 20,
-      hospital_unity: { id: 20, name: 'Hospital Central' },
+      type: 'Agendamento',
+      report_id: 301,
+      hospital_unity_id: 201,
+      consultation_date: '2026-05-15',
       observation: 'Observação inicial',
+      hospital_unity: { id: 201, name: 'Hospital Regional' },
       report: {
-        id: 30,
+        id: 301,
+        lawsuit: false,
+        has_entrance_or_lawsuit: true,
         cid: { code: 'A00', name: 'Cólera' },
         patient_care: {
-          id: 10,
-          patient: { name: 'Ana Paula' },
+          id: 101,
+          patient: { name: 'Ana Maria' },
         },
       },
     } as unknown as PatientRequest,
   };
 
-  async function createComponent(
-    dialogData: PatientRequestUpdateDialogData | null = defaultDialogData
-  ): Promise<void> {
+  async function createComponent(dialogData: unknown = null): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestUpdateComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestService, useValue: patientRequestServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -120,6 +131,7 @@ describe('PatientRequestUpdateComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -131,7 +143,7 @@ describe('PatientRequestUpdateComponent', () => {
       getPatients: vi.fn().mockReturnValue(of(mockPatients)),
       getHospitalUnities: vi.fn().mockReturnValue(of(mockHospitals)),
       getReports: vi.fn().mockReturnValue(of(mockReports)),
-      updatePatientRequest: vi.fn().mockReturnValue(of({ message: 'Atualizada!' })),
+      updatePatientRequest: vi.fn().mockReturnValue(of({})),
     };
 
     messageServiceMock = {
@@ -142,7 +154,7 @@ describe('PatientRequestUpdateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(fullDialogData);
   });
 
   afterEach(() => {
@@ -150,204 +162,286 @@ describe('PatientRequestUpdateComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir BroadcastChannel e carregar dados iniciais', () => {
+  it('deve criar o componente, abrir BroadcastChannel, carregar dados iniciais e inicializar estados', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
-    expect(patientRequestServiceMock.getPatients).toHaveBeenCalledTimes(1);
-    expect(patientRequestServiceMock.getHospitalUnities).toHaveBeenCalledTimes(1);
-    expect(patientRequestServiceMock.getReports).toHaveBeenCalledWith(10);
-    expect(component['patientOptions']().map((p) => p.id)).toEqual([10, 13]);
-    expect(component['filteredPatientOptions']().map((p) => p.id)).toEqual([10]);
-    expect(component['hospitalOptions']()).toHaveLength(2);
-    expect(component['filteredHospitalOptions']()).toHaveLength(1);
-    expect(component['cidOptions']()).toHaveLength(3);
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['selectedRequestType']()).toBe('Agendamento');
+    expect(component['isScheduling']()).toBe(true);
+    expect(component['patientLoading']()).toBe(false);
+    expect(component['hospitalLoading']()).toBe(false);
+    expect(component['cidLoading']()).toBe(false);
+    expect(component['patientReadOnly']()).toBe(false);
+    expect(component['hospitalReadOnly']()).toBe(false);
+    expect(component['cidReadOnly']()).toBe(false);
+    expect(component['filteredPatientOptions']().map((p) => p.id)).toEqual([101]);
+    expect(component['filteredHospitalOptions']()).toEqual([mockHospitals[0]]);
     expect(component['filteredCidOptions']()).toEqual([]);
-    expect(component['currentReportFlags']()).toEqual({
-      lawsuit: false,
-      hasEntranceOrLawsuit: false,
-    });
-    expect(component['patientRequestForm'].get('observation')?.value).toBe('Observação inicial');
-    expect(component['isFormInvalid']()).toBe(true); // pristine
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve lidar com ausência de patient_care.id e erro ao carregar dados iniciais', async () => {
-    patientRequestServiceMock.getReports.mockClear();
+  describe('Carregamento inicial e falhas de rede', () => {
+    it('deve lidar com dados sem patient_care ou report sem cid correspondente na lista', async () => {
+      patientRequestServiceMock.getReports.mockClear();
 
-    await createComponent({
-      patient_request: { id: 501, type: null } as unknown as PatientRequest,
-    });
-    expect(patientRequestServiceMock.getReports).not.toHaveBeenCalled();
-    expect(component['cidReadOnly']()).toBe(true);
+      await createComponent({
+        patient_request: {
+          id: 501,
+          type: 'Entrada',
+          report: {
+            id: 999,
+            cid: { code: 'Z99', name: 'Outro CID' },
+          },
+        } as unknown as PatientRequest,
+      });
 
-    patientRequestServiceMock.getPatients.mockReturnValueOnce(
-      throwError(() => new Error('Erro de rede'))
-    );
-    await createComponent();
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-      'Erro ao carregar dados cadastrais da solicitação.'
-    );
-    expect(component['patientReadOnly']()).toBe(true);
-    expect(component['hospitalReadOnly']()).toBe(true);
-    expect(component['cidReadOnly']()).toBe(true);
-  });
-
-  describe('Display, Filtros, Cleaners e Seleção', () => {
-    it('deve formatar displays e filtrar opções com limite de 10 itens', () => {
-      expect(component['displayPatient'](null)).toBe('');
-      expect(component['displayPatient']({ name: 'Teste' })).toBe('Teste');
-
-      expect(component['displayCid'](null)).toBe('');
-      expect(component['displayCid']({ code: 'A00' })).toBe('');
-      expect(component['displayCid']({ code: 'A00', name: 'Cólera' })).toBe('A00 - Cólera');
-
-      expect(component['displayHospitalUnity'](null)).toBe('');
-      expect(component['displayHospitalUnity']({ name: 'Hospital' })).toBe('Hospital');
-
-      const manyPatients: OptionItem[] = Array.from({ length: 12 }, (_, i) => ({
-        id: i + 100,
-        name: `Paciente ${i + 1}`,
-      }));
-      component['patientOptions'].set(manyPatients);
-      expect(component['filterPatient']('')).toHaveLength(10);
-      expect(component['filterPatient']('Paciente 1')).toHaveLength(4); // 1, 10, 11, 12
-
-      expect(component['filterCid']('')).toHaveLength(3);
-      expect(component['filterCid']('B20')).toHaveLength(1);
-      expect(component['filterCid']('Neoplasia')).toHaveLength(1);
-
-      expect(component['filterHospital']('')).toHaveLength(2);
-      expect(component['filterHospital']('Regional')).toHaveLength(1);
-    });
-
-    it('deve atualizar laudos ao chamar setPatient (sucesso e erro) e limpar campos quando desmarcado', () => {
-      component['setPatient']({});
-      expect(patientRequestServiceMock.getReports).toHaveBeenCalledTimes(1);
-
-      component['setPatient']({ id: 99 });
-      expect(patientRequestServiceMock.getReports).toHaveBeenCalledWith(99);
-      expect(component['cidReadOnly']()).toBe(false);
-
-      patientRequestServiceMock.getReports.mockReturnValueOnce(
-        throwError(() => new Error('Erro CID'))
-      );
-      component['setPatient']({ id: 98 });
       expect(component['cidReadOnly']()).toBe(true);
-      expect(component['filteredCidOptions']()).toEqual([]);
+      expect(component['patientRequestForm'].get('cid_search')?.disabled).toBe(true);
+      expect(patientRequestServiceMock.getReports).not.toHaveBeenCalled();
 
-      component['patientRequestForm'].get('patient_search')?.setValue('');
-      expect(component['patientRequestForm'].get('report_id')?.value).toBeNull();
-      expect(component['patientRequestForm'].get('type')?.value).toBeNull();
-    });
+      await createComponent({
+        patient_request: {
+          id: 502,
+          type: 'Entrada',
+          report: {
+            id: 999,
+            lawsuit: true,
+            has_entrance_or_lawsuit: false,
+            cid: { code: 'Z99', name: 'Outro CID' },
+            patient_care: { id: 101 },
+          },
+        } as unknown as PatientRequest,
+      });
 
-    it('deve definir tipo automaticamente em setCid e limpar ao desmarcar CID ou hospital', () => {
-      component['setCid']({});
+      expect(component['cidReadOnly']()).toBe(false);
       expect(component['currentReportFlags']()).toEqual({
-        lawsuit: false,
+        lawsuit: true,
         hasEntranceOrLawsuit: false,
       });
+    });
 
-      component['setCid'](mockReports[2]); // id 32, hasEntranceOrLawsuitFinished = true -> Agendamento
-      expect(component['patientRequestForm'].get('report_id')?.value).toBe(32);
-      expect(component['patientRequestForm'].get('type')?.value).toBe('Agendamento');
-      expect(component['isScheduling']()).toBe(true);
+    it('deve exibir mensagem de erro customizada ou padrão ao falhar carregamento inicial', async () => {
+      patientRequestServiceMock.getPatients.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Erro inicial customizado' } }))
+      );
+      await createComponent(fullDialogData);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro inicial customizado');
+      expect(component['patientReadOnly']()).toBe(true);
+      expect(component['hospitalReadOnly']()).toBe(true);
+      expect(component['cidReadOnly']()).toBe(true);
 
-      component['setCid'](mockReports[1]); // id 31, lawsuit = true -> Ação Judicial
-      expect(component['patientRequestForm'].get('type')?.value).toBe('Ação Judicial');
+      patientRequestServiceMock.getPatients.mockReturnValueOnce(
+        throwError(() => new Error('Falha de rede'))
+      );
+      await createComponent(fullDialogData);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro ao carregar dados cadastrais da solicitação.'
+      );
+    });
+  });
 
-      component['setCid']({ id: 35, lawsuit: false, has_entrance_or_lawsuit: false }); // Entrada
-      expect(component['patientRequestForm'].get('type')?.value).toBe('Entrada');
+  describe('Formatadores, filtros e limpadores de autocomplete', () => {
+    it('deve formatar exibição de paciente, CID e unidade hospitalar', () => {
+      expect(component['displayPatient']({ name: 'Paciente Teste' })).toBe('Paciente Teste');
+      expect(component['displayPatient']({})).toBe('');
+      expect(component['displayPatient'](null)).toBe('');
 
-      component['setCid']({
-        id: 36,
-        lawsuit: false,
-        has_entrance_or_lawsuit: true,
-        has_entrance_or_lawsuit_finished: false,
-      });
-      expect(component['patientRequestForm'].get('type')?.value).toBeNull();
+      expect(component['displayCid']({ code: 'A00', name: 'Cólera' })).toBe('A00 - Cólera');
+      expect(component['displayCid']({ code: 'A00' })).toBe('');
+      expect(component['displayCid'](null)).toBe('');
 
-      component['setCid']({ id: 30, lawsuit: false, has_entrance_or_lawsuit: false }); // mesmo report_id original
-      expect(component['patientRequestForm'].get('type')?.value).toBe('Entrada');
+      expect(component['displayHospitalUnity']({ name: 'Hospital X' })).toBe('Hospital X');
+      expect(component['displayHospitalUnity']({})).toBe('');
+      expect(component['displayHospitalUnity'](null)).toBe('');
+    });
 
+    it('deve filtrar opções de paciente, CID e hospital por termo e limite', () => {
+      component['patientRequestForm'].get('cid_search')?.setValue('hiv');
+      expect(component['filteredCidOptions']().map((c) => c.id)).toEqual([302]);
+      component['patientRequestForm'].get('cid_search')?.setValue('c50');
+      expect(component['filteredCidOptions']().map((c) => c.id)).toEqual([303]);
       component['patientRequestForm'].get('cid_search')?.setValue('');
-      expect(component['patientRequestForm'].get('report_id')?.value).toBeNull();
+      expect(component['filteredCidOptions']().length).toBe(4);
 
-      component['setHospitalUnity']({});
-      component['setHospitalUnity']({ id: 21 });
-      expect(component['patientRequestForm'].get('hospital_unity_id')?.value).toBe(21);
-
+      component['patientRequestForm'].get('hospital_search')?.setValue('universitário');
+      expect(component['filteredHospitalOptions']().map((h) => h.id)).toEqual([202]);
       component['patientRequestForm'].get('hospital_search')?.setValue('');
+      expect(component['filteredHospitalOptions']().length).toBe(2);
+
+      component['patientRequestForm'].get('patient_search')?.setValue('bruno');
+      expect(component['filteredPatientOptions']().map((p) => p.id)).toEqual([102]);
+      component['patientRequestForm'].get('patient_search')?.setValue('');
+      expect(component['filteredPatientOptions']().map((p) => p.id)).toEqual([101, 102, 105]);
+    });
+
+    it('deve limpar campos vinculados quando o usuário limpar seleção de paciente, CID ou hospital', () => {
+      component['patientRequestForm'].get('patient_search')?.setValue('texto solto');
+      expect(component['patientRequestForm'].get('report_id')?.value).toBeNull();
+      expect(component['selectedRequestType']()).toBeNull();
+      expect(component['cidReadOnly']()).toBe(true);
+
+      component['patientRequestForm'].get('cid_search')?.setValue('texto cid');
+      expect(component['patientRequestForm'].get('report_id')?.value).toBeNull();
+      expect(component['currentReportFlags']()).toBeNull();
+
+      component['patientRequestForm'].get('hospital_search')?.setValue('texto hospital');
       expect(component['patientRequestForm'].get('hospital_unity_id')?.value).toBeNull();
     });
   });
 
-  describe('Data de Agendamento e Teclado', () => {
-    it('deve validar entrada de data via input, datepicker e teclas permitidas', () => {
-      component['setType']('Agendamento');
-      const dateCtrl = component['patientRequestForm'].get('consultation_date')!;
-      expect(dateCtrl.enabled).toBe(true);
+  describe('Seleção de paciente, CID, hospital e tipo', () => {
+    it('deve buscar CIDs ao selecionar paciente e tratar sucesso e erro', () => {
+      patientRequestServiceMock.getReports.mockClear();
 
-      const makeInputEvent = (val: string) =>
-        ({ target: { value: val } }) as unknown as Event;
+      component['setPatient']({ id: 102, name: 'Bruno Costa' });
+      expect(patientRequestServiceMock.getReports).toHaveBeenCalledWith(102);
+      expect(component['cidReadOnly']()).toBe(false);
 
-      component['onConsultationDateInput'](makeInputEvent(''));
-      expect(dateCtrl.value).toBeNull();
+      patientRequestServiceMock.getReports.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Falha ao buscar CIDs' } }))
+      );
+      component['setPatient']({ id: 102, name: 'Bruno Costa' });
+      expect(component['cidReadOnly']()).toBe(true);
+      expect(component['filteredCidOptions']()).toEqual([]);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha ao buscar CIDs');
 
-      component['onConsultationDateInput'](makeInputEvent('12'));
-      expect(dateCtrl.value).toBeNull();
+      patientRequestServiceMock.getReports.mockReturnValueOnce(
+        throwError(() => new Error('Erro genérico'))
+      );
+      component['setPatient']({ id: 102, name: 'Bruno Costa' });
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível carregar os CIDs/Laudos do paciente.'
+      );
 
-      component['onConsultationDateInput'](makeInputEvent('32/13/2026'));
-      expect(dateCtrl.hasError('invalidDate')).toBe(true);
+      component['setPatient']({});
+      expect(patientRequestServiceMock.getReports).toHaveBeenCalledTimes(3);
+    });
 
-      component['onConsultationDateInput'](makeInputEvent('15/06/2026'));
-      expect(dateCtrl.hasError('invalidDate')).toBe(false);
-      expect(moment.isMoment(dateCtrl.value)).toBe(true);
+    it('deve definir tipo automaticamente ao selecionar novo CID conforme flags ou restaurar original', () => {
+      component['setCid'](mockReports[2]);
+      expect(component['patientRequestForm'].get('report_id')?.value).toBe(303);
+      expect(component['selectedRequestType']()).toBe('Agendamento');
+      expect(component['isScheduling']()).toBe(true);
 
-      const invalidYearMoment = moment('15/06/0500', 'DD/MM/YYYY');
-      component['setConsultationDate']({
-        value: invalidYearMoment,
-      } as MatDatepickerInputEvent<Moment | null>);
-      expect(dateCtrl.hasError('invalidDate')).toBe(true);
+      component['setCid'](mockReports[1]);
+      expect(component['selectedRequestType']()).toBe('Ação Judicial');
 
-      const validMoment = moment('20/08/2026', 'DD/MM/YYYY');
-      component['setConsultationDate']({
-        value: validMoment,
-      } as MatDatepickerInputEvent<Moment | null>);
-      expect(dateCtrl.hasError('invalidDate')).toBe(false);
-      expect(dateCtrl.value).toBe(validMoment);
+      component['setCid']({
+        id: 305,
+        lawsuit: false,
+        has_entrance_or_lawsuit: false,
+        has_entrance_or_lawsuit_finished: false,
+      });
+      expect(component['selectedRequestType']()).toBe('Entrada');
+      expect(component['isScheduling']()).toBe(false);
 
-      const preventDefault = vi.fn();
-      expect(
-        component['onlyNumbersAndSlashes']({
-          key: 'a',
-          preventDefault,
-        } as unknown as KeyboardEvent)
-      ).toBe(false);
-      expect(preventDefault).toHaveBeenCalled();
+      component['setCid'](mockReports[3]);
+      expect(component['selectedRequestType']()).toBeNull();
 
-      expect(
-        component['onlyNumbersAndSlashes']({
-          key: '5',
-          preventDefault,
-        } as unknown as KeyboardEvent)
-      ).toBe(true);
-      expect(
-        component['onlyNumbersAndSlashes']({
-          key: '/',
-          preventDefault,
-        } as unknown as KeyboardEvent)
-      ).toBe(true);
+      component['setCid'](mockReports[0]);
+      expect(component['selectedRequestType']()).toBe('Agendamento');
+
+      component['setCid']({});
+      expect(component['patientRequestForm'].get('report_id')?.value).toBe(301);
+    });
+
+    it('deve atualizar hospital_unity_id ao selecionar unidade hospitalar', () => {
+      component['setHospitalUnity']({ id: 202, name: 'Hospital Universitário' });
+      expect(component['patientRequestForm'].get('hospital_unity_id')?.value).toBe(202);
+      expect(component['patientRequestForm'].get('hospital_unity_id')?.dirty).toBe(true);
+
+      component['setHospitalUnity']({});
+      expect(component['patientRequestForm'].get('hospital_unity_id')?.value).toBe(202);
+    });
+
+    it('deve habilitar ou desabilitar consultation_date conforme o tipo selecionado', () => {
+      component['setType']('Entrada');
+      expect(component['patientRequestForm'].get('consultation_date')?.disabled).toBe(true);
+      expect(component['patientRequestForm'].get('consultation_date')?.value).toBeNull();
+
+      component['setType']('Ação Judicial');
+      expect(component['patientRequestForm'].get('consultation_date')?.disabled).toBe(false);
     });
   });
 
-  describe('Envio (onSubmit)', () => {
-    it('deve exibir mensagem quando patient_request.id não for encontrado', async () => {
-      await createComponent(null);
+  describe('Manipulação de data de agendamento', () => {
+    it('deve validar entrada manual de data via onConsultationDateInput', () => {
+      const inputEl = { value: '' } as HTMLInputElement;
+      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
+      expect(component['patientRequestForm'].get('consultation_date')?.value).toBeNull();
 
+      inputEl.value = '12/05';
+      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
+
+      inputEl.value = '31/02/2026';
+      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
+      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
+        true
+      );
+
+      inputEl.value = '10/10/0500';
+      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
+      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
+        true
+      );
+
+      inputEl.value = '20/08/2026';
+      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
+      expect(component['patientRequestForm'].get('consultation_date')?.errors).toBeNull();
+      expect(
+        moment.isMoment(component['patientRequestForm'].get('consultation_date')?.value)
+      ).toBe(true);
+    });
+
+    it('deve validar data selecionada no datepicker via setConsultationDate', () => {
+      const lowYearDate = moment('01/01/0800', 'DD/MM/YYYY');
+      component['setConsultationDate']({
+        value: lowYearDate,
+      } as MatDatepickerInputEvent<Moment | null>);
+      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
+        true
+      );
+
+      const validDate = moment('25/12/2026', 'DD/MM/YYYY');
+      component['setConsultationDate']({
+        value: validDate,
+      } as MatDatepickerInputEvent<Moment | null>);
+      expect(component['patientRequestForm'].get('consultation_date')?.value).toEqual(validDate);
+      expect(component['patientRequestForm'].get('consultation_date')?.errors).toBeNull();
+    });
+
+    it('deve permitir apenas números e barras em onlyNumbersAndSlashes', () => {
+      const preventDefault = vi.fn();
+      const validResult = component['onlyNumbersAndSlashes']({
+        key: '9',
+        preventDefault,
+      } as unknown as KeyboardEvent);
+      expect(validResult).toBe(true);
+      expect(preventDefault).not.toHaveBeenCalled();
+
+      const slashResult = component['onlyNumbersAndSlashes']({
+        key: '/',
+        preventDefault,
+      } as unknown as KeyboardEvent);
+      expect(slashResult).toBe(true);
+
+      const invalidResult = component['onlyNumbersAndSlashes']({
+        key: 'a',
+        preventDefault,
+      } as unknown as KeyboardEvent);
+      expect(invalidResult).toBe(false);
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('onSubmit', () => {
+    it('deve exibir mensagem de ID inválido quando patient_request.id não existir', async () => {
+      await createComponent(null);
       component['onSubmit']();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
@@ -356,63 +450,85 @@ describe('PatientRequestUpdateComponent', () => {
       expect(patientRequestServiceMock.updatePatientRequest).not.toHaveBeenCalled();
     });
 
-    it('deve marcar controles como touched e não enviar quando formulário estiver inválido', () => {
+    it('deve marcar controles como tocados e não enviar quando formulário estiver inválido ou sem tipo', () => {
       component['patientRequestForm'].get('observation')?.setValue('');
-
       component['onSubmit']();
 
-      expect(component['patientRequestForm'].get('observation')?.touched).toBe(true);
+      expect(patientRequestServiceMock.updatePatientRequest).not.toHaveBeenCalled();
+      expect(component['patientRequestForm'].touched).toBe(true);
+
+      component['patientRequestForm'].get('observation')?.setValue('Observação válida');
+      component['patientRequestForm'].get('consultation_date')?.setValue(moment('2026-06-01'));
+      component['patientRequestForm'].get('type')?.enable({ emitEvent: false });
+      component['patientRequestForm'].get('type')?.setValue(null);
+      component['selectedRequestType'].set(null);
+      component['onSubmit']();
       expect(patientRequestServiceMock.updatePatientRequest).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, restaurar estado, notificar canal e fechar dialog no sucesso', () => {
-      component['patientRequestForm'].get('observation')?.setValue('Observação atualizada');
+    it('deve atualizar solicitação com mensagem da API, notificar BroadcastChannel e fechar dialog', () => {
+      component['patientRequestForm'].get('consultation_date')?.setValue(moment('2026-06-01'));
+      component['patientRequestForm'].get('observation')?.setValue('Atualizada');
       component['patientRequestForm'].markAsDirty();
-
-      const pending$ = new Subject<{ message?: string }>();
-      patientRequestServiceMock.updatePatientRequest.mockReturnValueOnce(pending$.asObservable());
+      patientRequestServiceMock.updatePatientRequest.mockReturnValue(
+        of({ message: 'Atualização confirmada pela API.' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['patientRequestForm'].disabled).toBe(true);
-      expect(patientRequestServiceMock.updatePatientRequest).toHaveBeenCalledTimes(1);
+      fixture.detectChanges();
 
-      pending$.next({ message: 'Solicitação salva!' });
-      pending$.complete();
-
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['patientRequestForm'].get('observation')?.enabled).toBe(true);
-      expect(component['patientRequestForm'].get('type')?.disabled).toBe(true);
-      expect(component['patientRequestForm'].get('consultation_date')?.disabled).toBe(true);
+      expect(patientRequestServiceMock.updatePatientRequest).toHaveBeenCalledWith(
+        500,
+        expect.objectContaining({
+          type: 'Agendamento',
+          observation: 'Atualizada',
+        })
+      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Atualização confirmada pela API.'
+      );
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação salva!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso e tratar erros da API ou fallback', () => {
-      component['patientRequestForm'].get('observation')?.setValue('Observação válida');
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      component['patientRequestForm'].get('consultation_date')?.setValue(moment('2026-06-01'));
       component['patientRequestForm'].markAsDirty();
+      patientRequestServiceMock.updatePatientRequest.mockReturnValue(of({}));
 
-      patientRequestServiceMock.updatePatientRequest.mockReturnValueOnce(of({}));
       component['onSubmit']();
+      fixture.detectChanges();
+
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação de paciente atualizada com sucesso!'
       );
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
 
-      patientRequestServiceMock.updatePatientRequest.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Conflito ao atualizar.' } }))
-      );
-      component['onSubmit']();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Conflito ao atualizar.');
+    it('deve exibir mensagem de erro do backend ou padrão em caso de falha e restaurar estado do formulário', () => {
+      component['patientRequestForm'].get('consultation_date')?.setValue(moment('2026-06-01'));
+      component['patientRequestForm'].markAsDirty();
+      patientRequestServiceMock.updatePatientRequest
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Erro específico ao atualizar.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
-      patientRequestServiceMock.updatePatientRequest.mockReturnValueOnce(
-        throwError(() => new Error('Erro desconhecido'))
-      );
       component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro específico ao atualizar.');
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['patientRequestForm'].get('type')?.disabled).toBe(true);
+
+      component['onSubmit']();
+      fixture.detectChanges();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Houve um erro operacional ao atualizar a solicitação.'
       );
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -15,13 +24,21 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientService } from '../../../services/patient.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Paciente',
+  invalidIdMessage: 'Identificador do atendimento inválido.',
+  successMessage: 'Status do atendimento atualizado com sucesso!',
+  errorMessage: 'Erro ao tentar alterar a validação do atendimento.',
 } as const;
 
-export type PatientValidateDialogData = {
+interface PatientValidateDialogData {
   patient_care?: PatientCare;
-};
+}
 
 @Component({
   selector: 'app-patient-validate',
@@ -55,16 +72,13 @@ export class PatientValidateComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get isValid(): boolean {
-    return Boolean(this.data?.patient_care?.is_valid);
-  }
+  protected readonly isValid = computed<boolean>(() =>
+    Boolean(this.data?.patient_care?.is_valid)
+  );
 
-  protected get patientName(): string {
-    return this.data?.patient_care?.patient?.name?.trim() || 'Paciente';
-  }
+  protected readonly patientName = computed<string>(
+    () => this.data?.patient_care?.patient?.name?.trim() || COMPONENT_CONFIG.fallbackPatientName
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -80,7 +94,7 @@ export class PatientValidateComponent implements OnDestroy {
     const patientCareId = this.data?.patient_care?.id;
 
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do atendimento inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -94,15 +108,16 @@ export class PatientValidateComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Status do atendimento atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar alterar a validação do atendimento.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

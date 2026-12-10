@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -17,9 +26,14 @@ import { PatientService } from '../../../services/patient.service';
 
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackBackToUser: 'Informação de retorno não disponível.',
+  invalidCareIdMessage: 'Identificador do atendimento inválido.',
+  successMessage: 'Retorno do paciente finalizado com sucesso!',
+  finishErrorMessage: 'Erro ao tentar finalizar o retorno do paciente.',
 } as const;
 
-export type PatientFinishBackDialogData = {
+type PatientFinishBackDialogData = {
   patient_care?: PatientCare;
   back_to_user?: string;
 };
@@ -56,16 +70,15 @@ export class PatientFinishBackComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get backToUser(): string {
-    return (
-      this.data?.patient_care?.back_to_user?.trim() ||
-      this.data?.back_to_user?.trim() ||
-      'Informação de retorno não disponível.'
-    );
-  }
+  protected readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
+
+  protected readonly backToUser = computed<string>(() => (
+    this.data?.patient_care?.back_to_user?.trim() ||
+    this.data?.back_to_user?.trim() ||
+    COMPONENT_CONFIG.fallbackBackToUser
+  ));
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -78,10 +91,10 @@ export class PatientFinishBackComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
+    const patientCareId = this.patientCareId();
 
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do atendimento inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidCareIdMessage);
       return;
     }
 
@@ -95,15 +108,16 @@ export class PatientFinishBackComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Retorno do paciente finalizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar finalizar o retorno do paciente.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.finishErrorMessage
+          );
         },
       });
   }

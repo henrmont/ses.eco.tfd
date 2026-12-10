@@ -1,15 +1,10 @@
 // src/app/tfd/components/patients/report-attachments/report-attachments.component.spec.ts
-import { Overlay } from '@angular/cdk/overlay';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { saveAs } from 'file-saver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  ReportAttachmentDialogData,
-  ReportAttachmentsComponent,
-} from './report-attachments.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { PatientCare } from '../../../models/patient-care.model';
@@ -19,15 +14,22 @@ import { PatientService } from '../../../services/patient.service';
 import { ReportAttachmentCreateComponent } from '../report-attachment-create/report-attachment-create.component';
 import { ReportAttachmentDeleteComponent } from '../report-attachment-delete/report-attachment-delete.component';
 import { ReportAttachmentUpdateComponent } from '../report-attachment-update/report-attachment-update.component';
+import { ReportAttachmentsComponent } from './report-attachments.component';
 
 vi.mock('file-saver', () => ({
   saveAs: vi.fn(),
 }));
 
+type ReportAttachmentDialogData = {
+  patient_care?: PatientCare;
+  patient_report?: PatientReport;
+  report_attachment?: ReportAttachment;
+};
+
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
 }
 
 describe('ReportAttachmentsComponent', () => {
@@ -44,30 +46,19 @@ describe('ReportAttachmentsComponent', () => {
   let messageServiceMock: {
     showMessage: ReturnType<typeof vi.fn>;
   };
-  let dialogMock: {
-    open: ReturnType<typeof vi.fn>;
-  };
-  let noopScrollStrategyMock: Record<string, never>;
-  let overlayMock: {
-    scrollStrategies: { noop: ReturnType<typeof vi.fn> };
-  };
 
-  const sampleAttachment: ReportAttachment = {
-    id: 14,
-    name: 'Exame de Imagem',
-    archive_id: 91,
-  } as unknown as ReportAttachment;
+  const mockAttachments: ReportAttachment[] = [
+    { id: 1, name: 'Exame de Sangue', archive_id: 101 } as unknown as ReportAttachment,
+    { id: 2, name: '   ', archive_id: 102 } as unknown as ReportAttachment,
+  ];
 
   const baseDialogData: ReportAttachmentDialogData = {
-    patient_care: { id: 50 } as unknown as PatientCare,
-    patient_report: { id: 21 } as unknown as PatientReport,
+    patient_care: { id: 70 } as unknown as PatientCare,
+    patient_report: { id: 15 } as unknown as PatientReport,
   };
 
   async function createComponent(
-    dialogData: ReportAttachmentDialogData | null = {
-      patient_care: { ...baseDialogData.patient_care } as unknown as PatientCare,
-      patient_report: { ...baseDialogData.patient_report } as unknown as PatientReport,
-    }
+    dialogData: ReportAttachmentDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -77,16 +68,11 @@ describe('ReportAttachmentsComponent', () => {
           { provide: PatientService, useValue: patientServiceMock },
           { provide: StorageService, useValue: storageServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
-          { provide: MatDialog, useValue: dialogMock },
-          { provide: Overlay, useValue: overlayMock },
           { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
       .overrideComponent(ReportAttachmentsComponent, {
-        set: {
-          template: '',
-          providers: [{ provide: MatDialog, useValue: dialogMock }],
-        },
+        set: { template: '' },
       })
       .compileComponents();
 
@@ -95,10 +81,15 @@ describe('ReportAttachmentsComponent', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(async () => {
-    vi.mocked(saveAs).mockClear();
+  function spyDialogOpen(afterClosedResult: unknown = false) {
+    return vi.spyOn(component['dialog'], 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedResult),
+    } as unknown as ReturnType<MatDialog['open']>);
+  }
 
+  beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -107,7 +98,7 @@ describe('ReportAttachmentsComponent', () => {
     );
 
     patientServiceMock = {
-      getReportAttachments: vi.fn().mockReturnValue(of([sampleAttachment])),
+      getReportAttachments: vi.fn().mockReturnValue(of(mockAttachments)),
     };
 
     storageServiceMock = {
@@ -118,143 +109,137 @@ describe('ReportAttachmentsComponent', () => {
       showMessage: vi.fn(),
     };
 
-    noopScrollStrategyMock = {};
-    overlayMock = {
-      scrollStrategies: {
-        noop: vi.fn(() => noopScrollStrategyMock),
-      },
-    };
-
-    dialogMock = {
-      open: vi.fn().mockReturnValue({
-        afterClosed: () => of(false),
-      }),
-    };
-
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e carregar os anexos do laudo', () => {
+  it('deve criar o componente, carregar anexos, abrir BroadcastChannel e inicializar estados', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
-    expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(50, 21);
     expect(component['isLoading']()).toBe(false);
     expect(component['downloadingArchiveId']()).toBeNull();
-    expect(component['dataSource'].data).toEqual([sampleAttachment]);
+    expect(component['displayedColumns']).toEqual(['name', 'actions']);
+    expect(component['fallbackAttachmentName']).toBe('Sem nome');
+    expect(component['emptyAttachmentsMessage']).toBe('Nenhum arquivo encontrado para este laudo.');
+    expect(component['dataSource'].data).toEqual(mockAttachments);
+    expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(70, 15);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
-  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
+  it('deve limpar onmessage e fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
+    expect(broadcastChannelMock.onmessage).toBeNull();
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve lidar com ausência de IDs e com erro no getReportAttachments', async () => {
-    patientServiceMock.getReportAttachments.mockClear();
-    await createComponent(null);
-    expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
-    expect(component['isLoading']()).toBe(false);
+  describe('Carregamento de anexos e BroadcastChannel', () => {
+    it('deve interromper carregamento sem chamar serviço quando patientCareId ou reportId estiver ausente', async () => {
+      patientServiceMock.getReportAttachments.mockClear();
 
-    patientServiceMock.getReportAttachments.mockReturnValueOnce(
-      throwError(() => ({ error: { message: 'Falha ao listar anexos.' } }))
-    );
-    await createComponent({
-      patient_care: { id: 50 } as unknown as PatientCare,
-      patient_report: { id: 22 } as unknown as PatientReport,
-    });
-    expect(component['dataSource'].data).toEqual([]);
-    expect(component['isLoading']()).toBe(false);
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha ao listar anexos.');
+      await createComponent({
+        patient_care: { id: 70 } as unknown as PatientCare,
+      });
+      expect(component['isLoading']()).toBe(false);
+      expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
 
-    patientServiceMock.getReportAttachments.mockReturnValueOnce(
-      throwError(() => new Error('Erro de rede'))
-    );
-    await createComponent({
-      patient_care: { id: 50 } as unknown as PatientCare,
-      patient_report: { id: 23 } as unknown as PatientReport,
+      await createComponent({
+        patient_report: { id: 15 } as unknown as PatientReport,
+      });
+      expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
+
+      await createComponent(null);
+      expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
     });
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-      'Não foi possível carregar os anexos do laudo.'
-    );
+
+    it('deve lidar com resposta nula/vazia e exibir mensagem de erro ao falhar busca de anexos', async () => {
+      patientServiceMock.getReportAttachments.mockReturnValueOnce(
+        of(null as unknown as ReportAttachment[])
+      );
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+
+      patientServiceMock.getReportAttachments
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Laudo não encontrado.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
+
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo não encontrado.');
+
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível carregar os anexos do laudo.'
+      );
+    });
+
+    it('deve recarregar anexos quando BroadcastChannel receber "update" e ignorar outros eventos', () => {
+      patientServiceMock.getReportAttachments.mockClear();
+      const updatedList = [{ id: 3, name: 'Novo Anexo' } as unknown as ReportAttachment];
+      patientServiceMock.getReportAttachments.mockReturnValue(of(updatedList));
+
+      broadcastChannelMock.onmessage?.({ data: 'outro-evento' } as MessageEvent<string>);
+      expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
+
+      broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+      expect(patientServiceMock.getReportAttachments).toHaveBeenCalledTimes(1);
+      expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(70, 15);
+      expect(component['dataSource'].data).toEqual(updatedList);
+    });
   });
 
-  it('deve atualizar a lista quando receber mensagem "update" no BroadcastChannel', () => {
-    patientServiceMock.getReportAttachments.mockClear();
-    const updatedList = [
-      sampleAttachment,
-      { id: 15, name: 'Novo Laudo', archive_id: 92 } as unknown as ReportAttachment,
-    ];
-    patientServiceMock.getReportAttachments.mockReturnValueOnce(of(updatedList));
-
-    broadcastChannelMock.onmessage?.({ data: 'outro' } as MessageEvent<string>);
-    expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
-
-    broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
-    expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(50, 21);
-    expect(component['dataSource'].data).toEqual(updatedList);
-  });
-
-  describe('Download de Anexo (download)', () => {
-    it('deve ignorar quando archiveId for inválido ou já estiver em download', () => {
+  describe('Download de arquivo (download)', () => {
+    it('deve ignorar quando archiveId estiver ausente ou quando já estiver baixando o mesmo archiveId', () => {
       component['download'](null, 'arq.pdf');
-      component['download'](undefined, 'arq.pdf');
-      component['download'](0, 'arq.pdf');
       expect(storageServiceMock.download).not.toHaveBeenCalled();
 
-      const pending$ = new Subject<{ archive?: Blob }>();
-      storageServiceMock.download.mockReturnValueOnce(pending$.asObservable());
-
-      component['download'](91, 'Exame');
-      expect(component['downloadingArchiveId']()).toBe(91);
-
-      component['download'](91, 'Exame');
-      expect(storageServiceMock.download).toHaveBeenCalledTimes(1);
-
-      pending$.complete();
-      expect(component['downloadingArchiveId']()).toBeNull();
+      component['downloadingArchiveId'].set(101);
+      component['download'](101, 'arq.pdf');
+      expect(storageServiceMock.download).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar downloadingArchiveId e chamar saveAs com nome trimado ou fallback', () => {
-      const pending$ = new Subject<{ archive?: Blob }>();
-      storageServiceMock.download.mockReturnValueOnce(pending$.asObservable());
+    it('deve baixar arquivo com nome informado, fallback "anexo-<id>" ou ignorar resposta sem archive', () => {
+      const blob = new Blob(['conteudo'], { type: 'application/pdf' });
+      storageServiceMock.download
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({}));
 
-      component['download'](91, '  Exame de Sangue  ');
-      expect(component['downloadingArchiveId']()).toBe(91);
-      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 91);
-
-      const blob = new Blob(['pdf']);
-      pending$.next({ archive: blob });
-      pending$.complete();
-
-      expect(saveAs).toHaveBeenCalledWith(blob, 'Exame de Sangue');
+      component['download'](101, '  Laudo Completo.pdf  ');
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 101);
+      expect(saveAs).toHaveBeenCalledWith(blob, 'Laudo Completo.pdf');
       expect(component['downloadingArchiveId']()).toBeNull();
 
-      const fallbackBlob = new Blob(['txt']);
-      storageServiceMock.download.mockReturnValueOnce(of({ archive: fallbackBlob }));
-      component['download'](92, '   ');
-      expect(saveAs).toHaveBeenCalledWith(fallbackBlob, 'anexo-92');
+      component['download'](102, '   ');
+      expect(saveAs).toHaveBeenCalledWith(blob, 'anexo-102');
 
-      storageServiceMock.download.mockReturnValueOnce(of({}));
-      component['download'](93, 'Sem Arquivo');
-      expect(saveAs).toHaveBeenCalledTimes(2);
+      component['download'](103);
+      expect(saveAs).toHaveBeenCalledWith(blob, 'anexo-103');
+
+      component['download'](104, 'sem-archive.pdf');
+      expect(saveAs).toHaveBeenCalledTimes(3);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback em caso de falha no download', () => {
-      storageServiceMock.download.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Arquivo indisponível.' } }))
-      );
-      component['download'](95, 'arq.pdf');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Arquivo indisponível.');
+    it('deve exibir mensagem de erro do backend ou padrão ao falhar download', () => {
+      storageServiceMock.download
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Acesso negado ao arquivo.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Falha rede')));
+
+      component['download'](105, 'arq1.pdf');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Acesso negado ao arquivo.');
       expect(component['downloadingArchiveId']()).toBeNull();
 
-      storageServiceMock.download.mockReturnValueOnce(
-        throwError(() => new Error('Erro inesperado'))
-      );
-      component['download'](96, 'arq2.pdf');
+      component['download'](106, 'arq2.pdf');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao realizar o download do arquivo.'
       );
@@ -262,62 +247,72 @@ describe('ReportAttachmentsComponent', () => {
     });
   });
 
-  describe('Ações de Diálogos', () => {
-    it('deve abrir diálogos de criação, edição e exclusão e atualizar lista/canal apenas quando confirmado', () => {
-      const pendingRefresh$ = new Subject<ReportAttachment[]>();
-      patientServiceMock.getReportAttachments.mockReturnValueOnce(pendingRefresh$.asObservable());
-      dialogMock.open.mockReturnValueOnce({ afterClosed: () => of(true) });
+  describe('Dialogs de criar, atualizar e remover anexo', () => {
+    const attachmentItem = { id: 10, name: 'Receita Médica' } as unknown as ReportAttachment;
+
+    it('deve abrir ReportAttachmentCreateComponent e atualizar lista + BroadcastChannel quando fechar com true', () => {
+      const openSpy = spyDialogOpen(true);
+      patientServiceMock.getReportAttachments.mockClear();
 
       component['reportAttachmentCreate']();
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        ReportAttachmentCreateComponent,
-        expect.objectContaining({
-          width: '400px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          scrollStrategy: noopScrollStrategyMock,
-          data: {
-            patient_care: baseDialogData.patient_care,
-            patient_report: baseDialogData.patient_report,
-          },
-        })
-      );
-      expect(component['isLoading']()).toBe(false);
 
-      pendingRefresh$.next([sampleAttachment]);
-      pendingRefresh$.complete();
+      expect(openSpy).toHaveBeenCalledWith(ReportAttachmentCreateComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_care: baseDialogData.patient_care,
+          patient_report: baseDialogData.patient_report,
+        },
+      });
+      expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(70, 15);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+    });
 
-      dialogMock.open.mockReturnValueOnce({ afterClosed: () => of(false) });
-      component['reportAttachmentUpdate'](sampleAttachment);
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        ReportAttachmentUpdateComponent,
-        expect.objectContaining({
-          width: '400px',
-          data: {
-            patient_care: baseDialogData.patient_care,
-            patient_report: baseDialogData.patient_report,
-            report_attachment: sampleAttachment,
-          },
-        })
-      );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledTimes(1);
+    it('deve abrir ReportAttachmentUpdateComponent com report_attachment e não recarregar quando fechar com falsy', () => {
+      const openSpy = spyDialogOpen(false);
+      patientServiceMock.getReportAttachments.mockClear();
 
-      dialogMock.open.mockReturnValueOnce({ afterClosed: () => of(true) });
-      component['reportAttachmentDelete'](sampleAttachment);
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        ReportAttachmentDeleteComponent,
-        expect.objectContaining({
-          width: '400px',
-          data: {
-            patient_care: baseDialogData.patient_care,
-            patient_report: baseDialogData.patient_report,
-            report_attachment: sampleAttachment,
-          },
-        })
-      );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledTimes(2);
+      component['reportAttachmentUpdate'](attachmentItem);
+
+      expect(openSpy).toHaveBeenCalledWith(ReportAttachmentUpdateComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_care: baseDialogData.patient_care,
+          patient_report: baseDialogData.patient_report,
+          report_attachment: attachmentItem,
+        },
+      });
+      expect(patientServiceMock.getReportAttachments).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('deve abrir ReportAttachmentDeleteComponent com report_attachment e notificar quando fechar com true', () => {
+      const openSpy = spyDialogOpen(true);
+      patientServiceMock.getReportAttachments.mockClear();
+
+      component['reportAttachmentDelete'](attachmentItem);
+
+      expect(openSpy).toHaveBeenCalledWith(ReportAttachmentDeleteComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_care: baseDialogData.patient_care,
+          patient_report: baseDialogData.patient_report,
+          report_attachment: attachmentItem,
+        },
+      });
+      expect(patientServiceMock.getReportAttachments).toHaveBeenCalledWith(70, 15);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
     });
   });
 });

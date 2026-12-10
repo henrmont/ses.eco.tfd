@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -7,20 +16,26 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-// Core & Models
+// Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-
-// Models & Services
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
 import { PatientService } from '../../../services/patient.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackEscortName: 'Acompanhante',
+  invalidIdsMessage: 'Identificadores do atendimento ou do acompanhante inválidos.',
+  successMessage: 'Acompanhante removido com sucesso!',
+  deleteErrorMessage: 'Erro ao tentar remover o acompanhante.',
 } as const;
 
-export type PatientEscortDeleteDialogData = {
+type PatientEscortDeleteDialogData = {
   patient_care?: PatientCare;
   patient_escort?: PatientEscort;
 };
@@ -57,12 +72,18 @@ export class PatientEscortDeleteComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get escortName(): string {
-    return this.data?.patient_escort?.name?.trim() || 'Acompanhante';
-  }
+  protected readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
+
+  protected readonly escortId = computed<number | null>(
+    () => this.data?.patient_escort?.pivot?.id ?? this.data?.patient_escort?.id ?? null
+  );
+
+  protected readonly escortName = computed<string>(() => {
+    const name = this.data?.patient_escort?.name?.trim();
+    return name || COMPONENT_CONFIG.fallbackEscortName;
+  });
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -75,13 +96,11 @@ export class PatientEscortDeleteComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
-    const escortId = this.data?.patient_escort?.pivot?.id ?? this.data?.patient_escort?.id;
+    const patientCareId = this.patientCareId();
+    const escortId = this.escortId();
 
     if (!patientCareId || !escortId) {
-      this.messageService.showMessage(
-        'Identificadores do atendimento ou do acompanhante inválidos.'
-      );
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdsMessage);
       return;
     }
 
@@ -95,15 +114,16 @@ export class PatientEscortDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
           this.messageService.showMessage(
-            response?.message || 'Acompanhante removido com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Ocorreu um erro ao tentar remover o acompanhante.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.deleteErrorMessage
+          );
         },
       });
   }

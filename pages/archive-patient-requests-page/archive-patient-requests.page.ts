@@ -1,7 +1,12 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
+import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   OnDestroy,
   OnInit,
   computed,
@@ -10,15 +15,13 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
 import { finalize } from 'rxjs';
 import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
 
 // Angular Material Modules
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -31,8 +34,11 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
+import { MessageService } from '../../../core/services/message.service';
 import { PatientRequest } from '../../models/patient-request.model';
 import { TfdUser as User } from '../../models/user.model';
+
+// Services
 import { AuthService } from '../../services/auth.service';
 import { PatientRequestService } from '../../services/patient-request.service';
 
@@ -42,11 +48,34 @@ import { PatientRequestMoveFromArchiveComponent } from '../../components/patient
 import { PatientRequestRequirementComponent } from '../../components/patient-requests/patient-request-requirement/patient-request-requirement.component';
 
 // ============================================================================
-// CONFIGURAÇÃO DO MÓDULO (Único bloco a ajustar ao replicar para outro módulo)
+// CONFIGURAÇÃO DO MÓDULO
 // ============================================================================
 const PAGE_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  emptyValue: '-',
+  pageSize: 8,
+  patientNameMaxLength: 40,
+  patientNamePrefixLength: 32,
+  patientNameSuffixLength: 5,
+  documentTypeCpf: 'CPF',
+  masks: {
+    cns: '000 0000 0000 0000',
+    cpf: '000.000.000-00',
+    rg: '000000 00 00 0000 0 00000 000 0000000 00',
+  },
+  dialogs: {
+    loadingHeight: '200px',
+    defaultWidth: '400px',
+    defaultHeight: 'auto',
+    mediumWidth: '500px',
+    largeWidth: '1200px',
+    largeHeight: '700px',
+  },
+  messages: {
+    loadError: 'Erro ao carregar solicitações arquivadas.',
+  },
 } as const;
 
 interface ArchivePatientRequestTableRow extends PatientRequest {
@@ -66,8 +95,10 @@ interface PatientRequestDialogData {
   selector: 'app-archive-patient-requests-page',
   standalone: true,
   imports: [
+    CommonModule,
     MatBadgeModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -89,9 +120,11 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
   // Injeção de Dependências
   private readonly patientRequestService = inject(PatientRequestService);
   private readonly authService = inject(AuthService);
+  private readonly messageService = inject(MessageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // Queries Reativas da View
   private readonly archiveSort = viewChild<MatSort>('archiveSort');
@@ -99,7 +132,9 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
 
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  private readonly currentUser = computed(
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser?.()) as User | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -110,6 +145,9 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
         .filter((name): name is string => Boolean(name))
     );
   });
+
+  protected readonly config = PAGE_CONFIG;
+  protected readonly pageSize = PAGE_CONFIG.pageSize;
 
   protected readonly displayedColumns: string[] = [
     'name',
@@ -123,13 +161,18 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
   protected readonly archivedDataSource = new MatTableDataSource<ArchivePatientRequestTableRow>([]);
 
   constructor() {
-    effect(() => {
-      const archiveSort = this.archiveSort();
-      const archivePaginator = this.archivePaginator();
+    this.configureDataSource();
 
-      if (archiveSort) this.archivedDataSource.sort = archiveSort;
-      if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
-    });
+    effect(
+      () => {
+        const archiveSort = this.archiveSort();
+        const archivePaginator = this.archivePaginator();
+
+        if (archiveSort) this.archivedDataSource.sort = archiveSort;
+        if (archivePaginator) this.archivedDataSource.paginator = archivePaginator;
+      },
+      { injector: this.injector }
+    );
   }
 
   ngOnInit(): void {
@@ -171,20 +214,51 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
 
   // Ações disparadas pelos botões da tabela
   protected patientRequestDetail(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestDetailComponent, { patient_request: patientRequest }, '1200px', '700px', false);
+    this.openDialog(
+      PatientRequestDetailComponent,
+      { patient_request: patientRequest },
+      PAGE_CONFIG.dialogs.largeWidth,
+      PAGE_CONFIG.dialogs.largeHeight,
+      false
+    );
   }
 
   protected patientRequestMoveFromArchive(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestMoveFromArchiveComponent, { patient_request: patientRequest }, '400px');
+    this.openDialog(
+      PatientRequestMoveFromArchiveComponent,
+      { patient_request: patientRequest },
+      PAGE_CONFIG.dialogs.defaultWidth
+    );
   }
 
   protected patientRequestRequirement(patientRequest: PatientRequest): void {
-    this.openDialog(PatientRequestRequirementComponent, { patient_request: patientRequest }, '500px');
+    this.openDialog(
+      PatientRequestRequirementComponent,
+      { patient_request: patientRequest },
+      PAGE_CONFIG.dialogs.mediumWidth
+    );
   }
 
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private configureDataSource(): void {
+    this.archivedDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'document':
+          return item.document;
+        case 'responsible':
+          return item.responsible;
+        default:
+          return '';
+      }
+    };
+  }
+
   private fetchArchivePatientRequests(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -192,26 +266,29 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
       .getArchivePatientRequests()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: PatientRequest[]) => {
-          const rawData = response || [];
+          const rawData = response ?? [];
           this.archivedDataSource.data = rawData.map((item) => this.mapArchivedRequestRow(item));
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.archivedDataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.loadError
+          );
         },
       });
   }
 
   private listenToBroadcastChannel(): void {
     this.requestsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === PAGE_CONFIG.updateEvent) {
         this.fetchArchivePatientRequests(false);
       }
     };
@@ -219,34 +296,36 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
 
   private mapArchivedRequestRow(item: PatientRequest): ArchivePatientRequestTableRow {
     const patient = item.report?.patient_care?.patient;
-    const rawName = patient?.name?.trim() || '-';
-    const rawResponsible = item.owner_professional?.name?.trim() || '-';
+    const rawName = patient?.name?.trim() || PAGE_CONFIG.emptyValue;
+    const rawResponsible = item.owner_professional?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: patient?.cns || '-',
-      document: patient?.document || '-',
-      document_type: patient?.document_type || '-',
+      cns: patient?.cns || PAGE_CONFIG.emptyValue,
+      document: patient?.document || PAGE_CONFIG.emptyValue,
+      document_type: patient?.document_type || PAGE_CONFIG.emptyValue,
       responsible: this.formatResponsibleName(rawResponsible),
       fullResponsible: rawResponsible,
     };
   }
 
   private formatPatientName(name: string): string {
-    if (name === '-' || name.length <= 40) return name;
-    return `${name.slice(0, 32)}...${name.slice(-5)}`;
+    if (!name || name === PAGE_CONFIG.emptyValue || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name || PAGE_CONFIG.emptyValue;
+    }
+    return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)}...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
   }
 
   private formatResponsibleName(name: string): string {
-    if (name === '-') return name;
+    if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: '200px',
+      height: PAGE_CONFIG.dialogs.loadingHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -255,8 +334,8 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientRequestDialogData,
-    width = '1200px',
-    height = 'auto',
+    width: string = PAGE_CONFIG.dialogs.largeWidth,
+    height: string = PAGE_CONFIG.dialogs.defaultHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -270,7 +349,7 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result) => {
+      .subscribe((result: unknown) => {
         if (result && requiresRefresh) {
           this.handleRequestChange();
         }
@@ -279,6 +358,6 @@ export class ArchivePatientRequestsPage implements OnInit, OnDestroy {
 
   private handleRequestChange(): void {
     this.fetchArchivePatientRequests(false);
-    this.requestsChannel.postMessage('update');
+    this.requestsChannel.postMessage(PAGE_CONFIG.updateEvent);
   }
 }

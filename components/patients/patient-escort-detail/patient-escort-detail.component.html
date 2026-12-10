@@ -27,7 +27,7 @@
             <strong>CPF:</strong>
             <span>
               @if (escort()?.document; as doc) {
-                {{ doc | mask: '000.000.000-00' }}
+                {{ doc | mask: masks.cpf }}
               } @else {
                 Não informado
               }
@@ -46,7 +46,7 @@
             <strong>CNS:</strong>
             <span>
               @if (escort()?.cns; as cnsVal) {
-                {{ cnsVal | mask: '000 0000 0000 0000' }}
+                {{ cnsVal | mask: masks.cns }}
               } @else {
                 Não informado
               }
@@ -84,7 +84,7 @@
           <div>
             <strong>CEP:</strong>
             @if (escort()?.cep; as cepVal) {
-              {{ cepVal | mask: '00000-000' }}
+              {{ cepVal | mask: masks.cep }}
             } @else {
               Não informado
             }

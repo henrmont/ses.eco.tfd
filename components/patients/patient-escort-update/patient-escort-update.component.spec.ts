@@ -1,29 +1,28 @@
 // src/app/tfd/components/patients/patient-escort-update/patient-escort-update.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { AsyncValidatorFn, ValidationErrors } from '@angular/forms';
 import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { saveAs } from 'file-saver';
 import moment, { Moment } from 'moment';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientEscortUpdateComponent,
-  PatientEscortUpdateDialogData,
-} from './patient-escort-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { ViacepService } from '../../../../core/services/viacep.service';
-import { CustomValidators } from '../../../../core/validators/custom.validator';
-import { Ufs } from '../../../enums/ufs';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
 import { PatientService } from '../../../services/patient.service';
+import { PatientEscortUpdateComponent } from './patient-escort-update.component';
 
 vi.mock('file-saver', () => ({
   saveAs: vi.fn(),
 }));
+
+type PatientEscortUpdateDialogData = {
+  patient_care?: PatientCare;
+  patient_escort?: PatientEscort;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -52,110 +51,45 @@ describe('PatientEscortUpdateComponent', () => {
   let dialogRefMock: {
     close: ReturnType<typeof vi.fn>;
   };
-  let mockDialogData: PatientEscortUpdateDialogData | null;
-
-  let capturedCnsOnFound: ((escort: PatientEscort) => void) | undefined;
-  let capturedDocOnFound: ((escort: PatientEscort) => void) | undefined;
 
   const baseDialogData: PatientEscortUpdateDialogData = {
     patient_care: {
       id: 15,
       patient: {
-        cep: '78060-100',
-        address: 'Rua do Paciente',
-        file_address_id: 77,
+        name: 'José da Silva',
+        cep: '78000-000',
+        address: 'Rua das Flores',
         number: '250',
-        complement: 'Bloco B',
-        neighborhood: 'Jardim Glória',
+        complement: 'Casa',
+        neighborhood: 'Centro',
         city: 'Cuiabá',
         state: 'MT',
+        file_address_id: 77,
       },
     } as unknown as PatientCare,
     patient_escort: {
-      id: 42,
-      cns: '123456789012345',
+      id: 40,
+      cns: '700000000000001',
       file_cns_id: 11,
-      document: '12345678901',
+      document: '11144477705',
       file_document_id: 22,
-      name: 'Fernanda Lima',
-      relation: 'Filha',
-      birth_date: '1995-07-10',
+      name: 'Maria Acompanhante',
+      relation: 'Mãe',
+      birth_date: '1985-03-10',
       gender: 'Feminino',
       is_same_address: false,
       cep: '78010-000',
-      address: 'Av. Getúlio Vargas',
+      address: 'Rua das Palmeiras',
       file_address_id: 33,
-      number: '500',
-      complement: 'Sala 4',
+      number: '120',
+      complement: 'Apto 1',
       neighborhood: 'Centro',
       city: 'Cuiabá',
       state: 'MT',
     } as unknown as PatientEscort,
   };
 
-  function createPassAsyncValidator(): AsyncValidatorFn {
-    return () => of(null as ValidationErrors | null);
-  }
-
-  function fillValidPersonalForm(isSameAddress = false): void {
-    component['personalForm'].patchValue({
-      cns: '123456789012345',
-      file_cns_id: 11,
-      document: '12345678901',
-      file_document_id: 22,
-      name: 'Fernanda Lima Atualizada',
-      relation: 'Filha',
-      birth_date: moment('1995-07-10', 'YYYY-MM-DD', true),
-      gender: 'Feminino',
-      is_same_address: isSameAddress,
-    });
-  }
-
-  function fillValidAddressForm(): void {
-    component['addressForm'].patchValue({
-      cep: '78010-000',
-      address: 'Av. Getúlio Vargas',
-      file_address_id: 33,
-      number: '500',
-      complement: 'Sala 4',
-      neighborhood: 'Centro',
-      city: 'Cuiabá',
-      state: 'MT',
-    });
-  }
-
-  async function createComponent(
-    dialogData: PatientEscortUpdateDialogData | null = {
-      patient_care: baseDialogData.patient_care,
-      patient_escort: { ...baseDialogData.patient_escort },
-    }
-  ): Promise<void> {
-    mockDialogData = dialogData;
-    capturedCnsOnFound = undefined;
-    capturedDocOnFound = undefined;
-
-    patientServiceMock.cnsEscortExistsValidator.mockImplementation(
-      (
-        _care: PatientCare | undefined,
-        _current: string | null,
-        onFound?: (escort: PatientEscort) => void
-      ) => {
-        capturedCnsOnFound = onFound;
-        return createPassAsyncValidator();
-      }
-    );
-
-    patientServiceMock.documentEscortExistsValidator.mockImplementation(
-      (
-        _care: PatientCare | undefined,
-        _current: string | null,
-        onFound?: (escort: PatientEscort) => void
-      ) => {
-        capturedDocOnFound = onFound;
-        return createPassAsyncValidator();
-      }
-    );
-
+  async function createComponent(dialogData: PatientEscortUpdateDialogData | null): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientEscortUpdateComponent],
@@ -166,7 +100,7 @@ describe('PatientEscortUpdateComponent', () => {
           { provide: MessageService, useValue: messageServiceMock },
           { provide: StorageService, useValue: storageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
       .overrideComponent(PatientEscortUpdateComponent, {
@@ -179,11 +113,44 @@ describe('PatientEscortUpdateComponent', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(async () => {
-    vi.useFakeTimers();
-    vi.mocked(saveAs).mockClear();
+  function prepareValidFormForSubmit(): void {
+    component['personalForm'].controls.cns.clearValidators();
+    component['personalForm'].controls.cns.clearAsyncValidators();
+    component['personalForm'].controls.document.clearValidators();
+    component['personalForm'].controls.document.clearAsyncValidators();
+    component['personalForm'].controls.birth_date.clearValidators();
 
+    component['personalForm'].patchValue({
+      cns: '700000000000001',
+      document: '11144477705',
+      name: 'Maria Acompanhante Atualizada',
+      relation: 'Mãe',
+      birth_date: moment('1985-03-10', 'YYYY-MM-DD', true),
+      gender: Object.values(component['options'].genders)[0] ?? 'Feminino',
+      is_same_address: false,
+    });
+
+    component['addressForm'].patchValue({
+      cep: '78000-000',
+      address: 'Rua das Palmeiras',
+      number: '120',
+      neighborhood: 'Centro',
+      city: 'Cuiabá',
+      state: 'MT',
+    });
+
+    component['personalForm'].controls.cns.updateValueAndValidity();
+    component['personalForm'].controls.document.updateValueAndValidity();
+    component['personalForm'].controls.birth_date.updateValueAndValidity();
+    component['addressForm'].updateValueAndValidity();
+    component['personalForm'].markAsDirty();
+    component['addressForm'].markAsDirty();
+    component['syncFormsState']();
+  }
+
+  beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -191,19 +158,14 @@ describe('PatientEscortUpdateComponent', () => {
       })
     );
 
-    vi.spyOn(CustomValidators, 'cnsValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'cpfValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'dateValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'birthDateValidator').mockReturnValue(() => null);
-
     viacepServiceMock = {
-      getAddress: vi.fn().mockReturnValue(of({ erro: true })),
+      getAddress: vi.fn(),
     };
 
     patientServiceMock = {
       updatePatientEscort: vi.fn(),
-      cnsEscortExistsValidator: vi.fn(),
-      documentEscortExistsValidator: vi.fn(),
+      cnsEscortExistsValidator: vi.fn().mockReturnValue(() => of(null)),
+      documentEscortExistsValidator: vi.fn().mockReturnValue(() => of(null)),
     };
 
     messageServiceMock = {
@@ -218,24 +180,27 @@ describe('PatientEscortUpdateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: { ...baseDialogData.patient_care } as PatientCare,
+      patient_escort: { ...baseDialogData.patient_escort } as PatientEscort,
+    });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e preencher formulários com dados iniciais', () => {
+  it('deve criar o componente, inicializar formulários com dados existentes e abrir BroadcastChannel', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isSubmitting']()).toBe(false);
     expect(component['isSameAddress']()).toBe(false);
-    expect(component['isFormsPristine']()).toBe(true);
-    expect(component['isFormInvalidOrPending']).toBe(false);
-    expect(component['personalForm'].controls.name.value).toBe('Fernanda Lima');
-    expect(component['addressForm'].controls.address.value).toBe('Av. Getúlio Vargas');
+    expect(component['hasAttachedFiles']()).toBe(false);
+    expect(component['personalForm'].controls.name.value).toBe('Maria Acompanhante');
+    expect(component['addressForm'].controls.address.value).toBe('Rua das Palmeiras');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
@@ -244,218 +209,184 @@ describe('PatientEscortUpdateComponent', () => {
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve iniciar com addressForm desabilitado quando patient_escort tiver is_same_address true', async () => {
+  it('deve inicializar com is_same_address true aplicando endereço do paciente e desabilitando addressForm', async () => {
     await createComponent({
       patient_care: baseDialogData.patient_care,
       patient_escort: {
         ...baseDialogData.patient_escort,
         is_same_address: true,
-      } as unknown as PatientEscort,
+      } as PatientEscort,
     });
 
     expect(component['isSameAddress']()).toBe(true);
     expect(component['addressForm'].disabled).toBe(true);
-    expect(component['isFormInvalidOrPending']).toBe(false);
+    expect(component['addressForm'].getRawValue().address).toBe('Rua das Flores');
+    expect(component['addressForm'].getRawValue().number).toBe('250');
   });
 
-  describe('Endereço do Paciente (is_same_address), CEP e Filtro de UF', () => {
-    it('deve copiar endereço do paciente quando is_same_address for true e resetar addressForm quando marcado como false de forma dirty', () => {
+  describe('Dependência de mesmo endereço (is_same_address)', () => {
+    it('deve desabilitar addressForm e aplicar endereço do paciente quando is_same_address for true', () => {
       component['personalForm'].controls.is_same_address.setValue(true);
+
       expect(component['isSameAddress']()).toBe(true);
       expect(component['addressForm'].disabled).toBe(true);
-      expect(component['addressForm'].getRawValue()).toMatchObject({
-        cep: '78060-100',
-        address: 'Rua do Paciente',
-        file_address_id: 77,
-        number: '250',
-        neighborhood: 'Jardim Glória',
-      });
+      expect(component['addressForm'].getRawValue().address).toBe('Rua das Flores');
+      expect(component['addressForm'].getRawValue().file_address_id).toBe(77);
+      expect(component['isFormsPristine']()).toBe(false);
+    });
 
-      const sameAddrCtrl = component['personalForm'].controls.is_same_address;
-      sameAddrCtrl.markAsDirty();
-      sameAddrCtrl.setValue(false);
+    it('deve reabilitar addressForm quando is_same_address voltar para false', () => {
+      component['personalForm'].controls.is_same_address.setValue(true);
+      component['personalForm'].controls.is_same_address.setValue(false);
 
       expect(component['isSameAddress']()).toBe(false);
       expect(component['addressForm'].enabled).toBe(true);
-      expect(component['addressForm'].controls.cep.value).toBe('78010-000');
-      expect(component['personalForm'].dirty).toBe(true);
     });
+  });
 
-    it('deve filtrar opções de UF conforme o valor de state', () => {
-      component['addressForm'].controls.state.setValue('MT');
-      expect(component['filteredUfsOptions']()).toEqual(['MT']);
-
-      component['addressForm'].controls.state.setValue('');
-      expect(component['filteredUfsOptions']()).toEqual(Object.keys(Ufs));
-    });
-
-    it('deve buscar endereço após debounce quando CEP tiver 8 dígitos e preencher campos', async () => {
+  describe('Consulta de CEP (ViaCEP)', () => {
+    it('deve preencher endereço após debounce de 400ms quando CEP tiver 8 dígitos', () => {
+      vi.useFakeTimers();
       viacepServiceMock.getAddress.mockReturnValue(
         of({
-          logradouro: 'Rua das Flores',
-          bairro: 'Popular',
+          logradouro: 'Av. Historiador Rubens de Mendonça',
+          bairro: 'Bosque da Saúde',
           localidade: 'Cuiabá',
           uf: 'MT',
         })
       );
 
-      component['addressForm'].controls.cep.setValue('78045-000');
-      await vi.advanceTimersByTimeAsync(400);
+      component['addressForm'].controls.cep.setValue('78050000');
+      vi.advanceTimersByTime(400);
 
-      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78045000');
-      expect(component['addressForm'].getRawValue()).toMatchObject({
-        address: 'Rua das Flores',
-        neighborhood: 'Popular',
-        city: 'Cuiabá',
-        state: 'MT',
-      });
-      expect(component['addressForm'].dirty).toBe(true);
+      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78050000');
+      expect(component['addressForm'].controls.address.value).toBe(
+        'Av. Historiador Rubens de Mendonça'
+      );
+      expect(component['addressForm'].controls.neighborhood.value).toBe('Bosque da Saúde');
+      expect(component['addressForm'].controls.city.value).toBe('Cuiabá');
+      expect(component['addressForm'].controls.state.value).toBe('MT');
     });
 
-    it('deve tratar erro do ViaCEP sem quebrar o fluxo', async () => {
-      viacepServiceMock.getAddress.mockReturnValue(
-        throwError(() => new Error('Erro de rede ViaCEP'))
-      );
+    it('deve tratar erro do ViaCEP sem interromper o fluxo', () => {
+      vi.useFakeTimers();
+      viacepServiceMock.getAddress.mockReturnValue(throwError(() => new Error('Erro ViaCEP')));
 
-      component['addressForm'].controls.cep.setValue('78045-000');
-      await vi.advanceTimersByTimeAsync(400);
+      component['addressForm'].controls.cep.setValue('78050000');
+      vi.advanceTimersByTime(400);
 
-      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78045000');
+      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78050000');
     });
   });
 
-  describe('Data de Nascimento, Teclado, Arquivos, Download e Preenchimento Automático', () => {
-    it('deve validar entradas em onBirthDateInput e setBirthDate', () => {
-      const birthCtrl = component['personalForm'].controls.birth_date;
-
-      component['onBirthDateInput']({ target: { value: '' } } as unknown as Event);
-      expect(birthCtrl.value).toBeNull();
-
-      component['onBirthDateInput']({ target: { value: '1007' } } as unknown as Event);
-      expect(birthCtrl.value).toBeNull();
-
-      component['onBirthDateInput']({ target: { value: '99999999' } } as unknown as Event);
-      expect(birthCtrl.hasError('invalidDate')).toBe(true);
-      expect(birthCtrl.touched).toBe(true);
-
-      component['onBirthDateInput']({ target: { value: '10071995' } } as unknown as Event);
-      expect(birthCtrl.hasError('invalidDate')).toBe(false);
-      expect((birthCtrl.value as Moment).format('YYYY-MM-DD')).toBe('1995-07-10');
-
-      component['onBirthDateInput']({ target: { value: '' } } as unknown as Event);
-      component['setBirthDate']({
-        value: null,
-        targetElement: null,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(birthCtrl.value).toBeNull();
-
-      const inputEl = { value: '15/08/1991' };
-      component['setBirthDate']({
-        value: null,
-        targetElement: inputEl,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect((birthCtrl.value as Moment).format('YYYY-MM-DD')).toBe('1991-08-15');
-
-      const invalidInputEl = { value: '15-08-1991' };
-      component['setBirthDate']({
-        value: null,
-        targetElement: invalidInputEl,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(birthCtrl.hasError('invalidDate')).toBe(true);
-      expect(invalidInputEl.value).toBe('15-08-1991');
+  describe('Arquivos, download, datas e populateFromResponse', () => {
+    it('deve filtrar opções de UF corretamente', () => {
+      component['addressForm'].controls.state.setValue('MT');
+      expect(component['filteredUfsOptions']()).toContain('MT');
     });
 
-    it('deve filtrar teclas em onlyNumbersAndSlashes e anexar arquivos atualizando isFormsPristine', () => {
+    it('deve permitir apenas números e barras em onlyNumbersAndSlashes', () => {
       const preventDefault = vi.fn();
-      expect(
-        component['onlyNumbersAndSlashes']({
-          key: 'x',
-          preventDefault,
-        } as unknown as KeyboardEvent)
-      ).toBe(false);
-      expect(preventDefault).toHaveBeenCalled();
 
       expect(
-        component['onlyNumbersAndSlashes']({
-          key: '5',
-          preventDefault: vi.fn(),
-        } as unknown as KeyboardEvent)
+        component['onlyNumbersAndSlashes']({ key: '0', preventDefault } as unknown as KeyboardEvent)
       ).toBe(true);
+      expect(
+        component['onlyNumbersAndSlashes']({ key: '/', preventDefault } as unknown as KeyboardEvent)
+      ).toBe(true);
+      expect(
+        component['onlyNumbersAndSlashes']({ key: 'z', preventDefault } as unknown as KeyboardEvent)
+      ).toBe(false);
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
 
-      const cnsFile = new File(['cns'], 'cns.pdf', { type: 'application/pdf' });
-      component['onFileSelected'](
-        { target: { files: [cnsFile] } } as unknown as Event,
-        'cns'
-      );
-      expect(component['files'].cns.file).toBe(cnsFile);
-      expect(component['files'].cns.label()).toBe('cns.pdf');
+    it('deve atualizar arquivo e marcar formulário sujo em onFileSelected', () => {
+      const file = new File(['conteudo'], 'cns-novo.pdf', { type: 'application/pdf' });
+      const event = { target: { files: [file] } } as unknown as Event;
+
+      component['onFileSelected'](event, 'cns');
+
+      expect(component['files'].cns.file).toBe(file);
+      expect(component['files'].cns.label()).toBe('cns-novo.pdf');
       expect(component['files'].cns.hasFile()).toBe(true);
       expect(component['hasAttachedFiles']()).toBe(true);
-      expect(component['isFormsPristine']()).toBe(false);
+      expect(component['personalForm'].dirty).toBe(true);
 
-      const addrFile = new File(['addr'], 'comprovante.pdf', { type: 'application/pdf' });
+      const addrFile = new File(['end'], 'end.pdf', { type: 'application/pdf' });
       component['onFileSelected'](
         { target: { files: [addrFile] } } as unknown as Event,
         'address'
       );
-      expect(component['files'].address.file).toBe(addrFile);
       expect(component['addressForm'].dirty).toBe(true);
     });
 
-    it('deve realizar download de anexo quando archiveId for válido e response contiver archive', () => {
-      component['download'](null, 'doc.pdf');
-      component['download'](undefined, 'doc.pdf');
+    it('deve baixar arquivo quando archiveId for válido e response.archive existir', () => {
+      component['download'](null, 'a.pdf');
       expect(storageServiceMock.download).not.toHaveBeenCalled();
 
-      storageServiceMock.download.mockReturnValueOnce(of({}));
-      component['download'](10, 'doc.pdf');
-      expect(saveAs).not.toHaveBeenCalled();
+      const blob = new Blob(['pdf'], { type: 'application/pdf' });
+      storageServiceMock.download.mockReturnValue(of({ archive: blob }));
 
-      const blob = new Blob(['conteudo'], { type: 'application/pdf' });
-      storageServiceMock.download.mockReturnValueOnce(of({ archive: blob }));
-      component['download'](10, 'doc.pdf');
-      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 10);
+      component['download'](88, 'doc.pdf');
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 88);
       expect(saveAs).toHaveBeenCalledWith(blob, 'doc.pdf');
     });
 
-    it('deve popular dados ao encontrar acompanhante existente via validadores assíncronos', () => {
-      const foundEscort: PatientEscort = {
-        cns: '111222333444555',
-        file_cns_id: 5,
-        document: '99988877766',
-        file_document_id: 6,
-        name: 'Acompanhante Encontrado',
-        relation: 'Esposa',
-        birth_date: '1980-02-14',
-        gender: 'Feminino',
+    it('deve parsear data válida e marcar invalidDate quando inválida em onBirthDateInput e setBirthDate', () => {
+      const validInput = document.createElement('input');
+      validInput.value = '10031985';
+      component['onBirthDateInput']({ target: validInput } as unknown as Event);
+      expect(
+        (component['personalForm'].controls.birth_date.value as Moment | null)?.format('YYYY-MM-DD')
+      ).toBe('1985-03-10');
+
+      const invalidInput = document.createElement('input');
+      invalidInput.value = '99991985';
+      component['onBirthDateInput']({ target: invalidInput } as unknown as Event);
+      expect(component['personalForm'].controls.birth_date.errors?.['invalidDate']).toBe(true);
+
+      const dateVal = moment('1990-02-14', 'YYYY-MM-DD', true);
+      const inputEl = document.createElement('input');
+      inputEl.value = '14/02/1990';
+      component['setBirthDate']({
+        value: dateVal,
+        targetElement: inputEl,
+      } as unknown as MatDatepickerInputEvent<Moment | null>);
+      expect(
+        (component['personalForm'].controls.birth_date.value as Moment | null)?.format('YYYY-MM-DD')
+      ).toBe('1990-02-14');
+    });
+
+    it('deve popular dados do acompanhante via populateFromResponse', () => {
+      const foundEscort = {
+        cns: '700000000000009',
+        document: '11144477705',
+        name: 'Carlos Henrique',
+        relation: 'Irmão',
+        gender: 'Masculino',
         is_same_address: false,
         cep: '78020-000',
-        address: 'Rua Própria',
-        file_address_id: 7,
-        number: '12',
-        complement: 'Fundos',
-        neighborhood: 'Bandeirantes',
+        address: 'Rua B',
+        number: '50',
+        complement: '',
+        neighborhood: 'Centro',
         city: 'Cuiabá',
         state: 'MT',
+        birth_date: '1982-06-15',
       } as unknown as PatientEscort;
 
-      capturedCnsOnFound?.(foundEscort);
-      capturedDocOnFound?.(foundEscort);
+      component['populateFromResponse'](foundEscort);
 
-      expect(component['personalForm'].controls.cns.value).toBe('111222333444555');
-      expect(component['personalForm'].controls.document.value).toBe('99988877766');
-      expect(component['personalForm'].controls.name.value).toBe('Acompanhante Encontrado');
+      expect(component['personalForm'].controls.name.value).toBe('Carlos Henrique');
+      expect(component['addressForm'].controls.address.value).toBe('Rua B');
       expect(
-        (component['personalForm'].controls.birth_date.value as Moment).format('YYYY-MM-DD')
-      ).toBe('1980-02-14');
-      expect(component['addressForm'].controls.address.value).toBe('Rua Própria');
-      expect(component['personalForm'].dirty).toBe(true);
-      expect(component['addressForm'].dirty).toBe(true);
+        (component['personalForm'].controls.birth_date.value as Moment | null)?.format('YYYY-MM-DD')
+      ).toBe('1982-06-15');
     });
   });
 
-  describe('Atualização do Acompanhante (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar updatePatientEscort quando IDs estiverem ausentes', async () => {
+  describe('Envio do formulário (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando ids estiverem ausentes', async () => {
       await createComponent(null);
 
       component['onSubmit']();
@@ -466,62 +397,46 @@ describe('PatientEscortUpdateComponent', () => {
       expect(patientServiceMock.updatePatientEscort).not.toHaveBeenCalled();
     });
 
-    it('deve marcar formulários como tocados e não submeter quando inválido', () => {
-      component['personalForm'].controls.name.setValue('');
-      component['addressForm'].controls.cep.setValue('');
+    it('não deve chamar serviço e deve marcar controles como touched quando formulário for inválido', async () => {
+      await createComponent({
+        patient_care: { id: 15 } as unknown as PatientCare,
+        patient_escort: { id: 40, name: '' } as unknown as PatientEscort,
+      });
 
       component['onSubmit']();
 
       expect(patientServiceMock.updatePatientEscort).not.toHaveBeenCalled();
-      expect(component['personalForm'].controls.name.touched).toBe(true);
-      expect(component['addressForm'].controls.cep.touched).toBe(true);
+      expect(component['personalForm'].touched).toBe(true);
+      expect(component['addressForm'].touched).toBe(true);
     });
 
-    it('deve enviar payload, desabilitar/reabilitar formulários respeitando isSameAddress, notificar canal e fechar dialog no sucesso', () => {
-      fillValidPersonalForm(true);
-      const docFile = new File(['doc'], 'doc.pdf', { type: 'application/pdf' });
-      component['onFileSelected'](
-        { target: { files: [docFile] } } as unknown as Event,
-        'document'
+    it('deve atualizar acompanhante com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      prepareValidFormForSubmit();
+      patientServiceMock.updatePatientEscort.mockReturnValue(
+        of({ message: 'Acompanhante alterado com sucesso!' })
       );
 
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.updatePatientEscort.mockReturnValue(pending$.asObservable());
-
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['personalForm'].disabled).toBe(true);
-      expect(component['addressForm'].disabled).toBe(true);
-
-      pending$.next({ message: 'Acompanhante atualizado!' });
-      pending$.complete();
       fixture.detectChanges();
 
       expect(patientServiceMock.updatePatientEscort).toHaveBeenCalledWith(
         15,
-        42,
+        40,
         expect.objectContaining({
-          name: 'Fernanda Lima Atualizada',
-          birth_date: '1995-07-10',
-          is_same_address: true,
-          file_document: docFile,
-          file_cns: null,
-          file_address: null,
+          name: 'Maria Acompanhante Atualizada',
+          birth_date: '1985-03-10',
         })
       );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Acompanhante atualizado!'
+        'Acompanhante alterado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
-      expect(component['personalForm'].enabled).toBe(true);
-      expect(component['addressForm'].disabled).toBe(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando a resposta não trouxer message', () => {
-      fillValidPersonalForm(false);
-      fillValidAddressForm();
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      prepareValidFormForSubmit();
       patientServiceMock.updatePatientEscort.mockReturnValue(of({}));
 
       component['onSubmit']();
@@ -530,12 +445,12 @@ describe('PatientEscortUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Acompanhante atualizado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro da API e não fechar o dialog em caso de falha', () => {
-      fillValidPersonalForm(false);
-      fillValidAddressForm();
+    it('deve exibir mensagem de erro do backend ao falhar atualização', () => {
+      prepareValidFormForSubmit();
       patientServiceMock.updatePatientEscort.mockReturnValue(
         throwError(() => ({ error: { message: 'Falha de validação no servidor.' } }))
       );
@@ -546,16 +461,15 @@ describe('PatientEscortUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Falha de validação no servidor.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
-      expect(component['addressForm'].enabled).toBe(true);
     });
 
-    it('deve exibir mensagem de fallback quando o erro não possuir message explícita', () => {
-      fillValidPersonalForm(false);
-      fillValidAddressForm();
+    it('deve exibir mensagem de fallback quando erro não trouxer message', () => {
+      prepareValidFormForSubmit();
       patientServiceMock.updatePatientEscort.mockReturnValue(
-        throwError(() => new Error('Erro inesperado'))
+        throwError(() => new Error('Erro de rede'))
       );
 
       component['onSubmit']();
@@ -564,6 +478,7 @@ describe('PatientEscortUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar acompanhante.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

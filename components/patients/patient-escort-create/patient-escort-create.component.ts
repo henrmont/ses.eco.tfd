@@ -5,6 +5,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -17,7 +18,7 @@ import {
   Validators,
 } from '@angular/forms';
 import moment, { Moment } from 'moment';
-import { NgxMaskDirective, provideNgxMask } from 'ngx-mask';
+import { NgxMaskDirective } from 'ngx-mask';
 import {
   EMPTY,
   catchError,
@@ -57,15 +58,23 @@ import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
 import { PatientService } from '../../../services/patient.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
   dateFormat: 'DD/MM/YYYY',
   isoDateFormat: 'YYYY-MM-DD',
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  invalidPatientCareMessage: 'Identificador do atendimento do paciente inválido.',
+  successMessage: 'Acompanhante cadastrado com sucesso!',
+  createErrorMessage: 'Erro ao salvar acompanhante.',
 } as const;
 
 type FileType = 'cns' | 'document' | 'address';
 
-export type PatientEscortCreateDialogData = {
+type PatientEscortCreateDialogData = {
   patient_care: PatientCare;
 };
 
@@ -123,7 +132,6 @@ interface ErrorMessage {
     ReactiveFormsModule,
   ],
   providers: [
-    provideNgxMask(),
     { provide: STEPPER_GLOBAL_OPTIONS, useValue: { showError: true } },
   ],
   templateUrl: './patient-escort-create.component.html',
@@ -156,6 +164,8 @@ export class PatientEscortCreateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isSameAddress = signal<boolean>(false);
   protected readonly filteredUfsOptions = signal<string[]>(Object.keys(Ufs));
+
+  protected readonly patientCareId = computed(() => this.data?.patient_care?.id ?? null);
 
   // Opções dos Enums Centralizadas
   protected readonly options = {
@@ -208,9 +218,9 @@ export class PatientEscortCreateComponent implements OnInit, OnDestroy {
 
   // Gerenciamento de Anexos/Arquivos
   protected readonly files: Record<FileType, AttachedFileState> = {
-    cns: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    document: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    address: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
+    cns: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    document: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    address: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
   };
 
   // ==========================================
@@ -347,9 +357,9 @@ export class PatientEscortCreateComponent implements OnInit, OnDestroy {
   }
 
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
+    const patientCareId = this.patientCareId();
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do atendimento do paciente inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidPatientCareMessage);
       return;
     }
 
@@ -377,15 +387,16 @@ export class PatientEscortCreateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
           this.messageService.showMessage(
-            response?.message || 'Acompanhante cadastrado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao salvar acompanhante.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.createErrorMessage
+          );
         },
       });
   }

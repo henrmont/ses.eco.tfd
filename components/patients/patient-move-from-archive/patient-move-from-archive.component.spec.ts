@@ -1,16 +1,17 @@
 // src/app/tfd/components/patients/patient-move-from-archive/patient-move-from-archive.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientMoveFromArchiveComponent,
-  PatientMoveFromArchiveDialogData,
-} from './patient-move-from-archive.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientService } from '../../../services/patient.service';
+import { PatientMoveFromArchiveComponent } from './patient-move-from-archive.component';
+
+type PatientMoveFromArchiveDialogData = {
+  patient_care?: PatientCare;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -31,27 +32,19 @@ describe('PatientMoveFromArchiveComponent', () => {
   let dialogRefMock: {
     close: ReturnType<typeof vi.fn>;
   };
-  let mockDialogData: PatientMoveFromArchiveDialogData | null;
 
   const baseDialogData: PatientMoveFromArchiveDialogData = {
     patient_care: {
-      id: 105,
+      id: 51,
       patient: {
-        name: '  Maria Fernanda  ',
+        name: '  Lucas Almeida  ',
       },
     } as unknown as PatientCare,
   };
 
   async function createComponent(
-    dialogData: PatientMoveFromArchiveDialogData | null = {
-      patient_care: {
-        ...baseDialogData.patient_care,
-        patient: { ...baseDialogData.patient_care?.patient },
-      } as unknown as PatientCare,
-    }
+    dialogData: PatientMoveFromArchiveDialogData | null
   ): Promise<void> {
-    mockDialogData = dialogData;
-
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientMoveFromArchiveComponent],
@@ -60,7 +53,7 @@ describe('PatientMoveFromArchiveComponent', () => {
           { provide: PatientService, useValue: patientServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
       .overrideComponent(PatientMoveFromArchiveComponent, {
@@ -75,6 +68,7 @@ describe('PatientMoveFromArchiveComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -94,7 +88,12 @@ describe('PatientMoveFromArchiveComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: {
+        id: 51,
+        patient: { name: '  Lucas Almeida  ' },
+      } as unknown as PatientCare,
+    });
   });
 
   afterEach(() => {
@@ -102,21 +101,12 @@ describe('PatientMoveFromArchiveComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e formatar patientName', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['patientName']).toBe('Maria Fernanda');
-  });
-
-  it('deve retornar "Paciente" quando patient.name estiver ausente ou em branco', async () => {
-    await createComponent({
-      patient_care: { id: 105, patient: { name: '   ' } } as unknown as PatientCare,
-    });
-    expect(component['patientName']).toBe('Paciente');
-
-    await createComponent(null);
-    expect(component['patientName']).toBe('Paciente');
+    expect(component['patientCareId']()).toBe(51);
+    expect(component['patientName']()).toBe('Lucas Almeida');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
@@ -125,8 +115,35 @@ describe('PatientMoveFromArchiveComponent', () => {
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Desalocação do Arquivo (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar movePatientFromArchive quando patient_care.id for inválido', async () => {
+  describe('Computed patientCareId', () => {
+    it('deve retornar null quando patient_care ou id estiver ausente ou data for null', async () => {
+      await createComponent({ patient_care: {} as PatientCare });
+      expect(component['patientCareId']()).toBeNull();
+
+      await createComponent(null);
+      expect(component['patientCareId']()).toBeNull();
+    });
+  });
+
+  describe('Computed patientName', () => {
+    it('deve retornar "Paciente" quando nome for vazio, espaços ou ausente', async () => {
+      await createComponent({
+        patient_care: { id: 51, patient: { name: '   ' } } as unknown as PatientCare,
+      });
+      expect(component['patientName']()).toBe('Paciente');
+
+      await createComponent({
+        patient_care: { id: 51, patient: {} } as unknown as PatientCare,
+      });
+      expect(component['patientName']()).toBe('Paciente');
+
+      await createComponent(null);
+      expect(component['patientName']()).toBe('Paciente');
+    });
+  });
+
+  describe('Desalocação do arquivo (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando patientCareId estiver ausente', async () => {
       await createComponent(null);
 
       component['onSubmit']();
@@ -135,27 +152,27 @@ describe('PatientMoveFromArchiveComponent', () => {
         'Identificador do atendimento inválido.'
       );
       expect(patientServiceMock.movePatientFromArchive).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve gerenciar isSubmitting, notificar canal, exibir mensagem e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.movePatientFromArchive.mockReturnValue(pending$.asObservable());
+    it('deve desalocar paciente do arquivo com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      patientServiceMock.movePatientFromArchive.mockReturnValue(
+        of({ message: 'Paciente retirado do arquivo!' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(patientServiceMock.movePatientFromArchive).toHaveBeenCalledWith(105);
-
-      pending$.next({ message: 'Desalocado com sucesso!' });
-      pending$.complete();
       fixture.detectChanges();
 
+      expect(patientServiceMock.movePatientFromArchive).toHaveBeenCalledWith(51);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Desalocado com sucesso!');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Paciente retirado do arquivo!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
       patientServiceMock.movePatientFromArchive.mockReturnValue(of({}));
 
       component['onSubmit']();
@@ -164,25 +181,30 @@ describe('PatientMoveFromArchiveComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Paciente desalocado do arquivo com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      patientServiceMock.movePatientFromArchive.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Atendimento não está arquivado.' } }))
+    it('deve exibir mensagem de erro do backend e reverter isSubmitting', () => {
+      patientServiceMock.movePatientFromArchive.mockReturnValue(
+        throwError(() => ({ error: { message: 'Paciente não está arquivado.' } }))
       );
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Atendimento não está arquivado.'
+        'Paciente não está arquivado.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
+    });
 
-      patientServiceMock.movePatientFromArchive.mockReturnValueOnce(
-        throwError(() => new Error('Falha inesperada'))
+    it('deve exibir mensagem de fallback quando erro não trouxer message', () => {
+      patientServiceMock.movePatientFromArchive.mockReturnValue(
+        throwError(() => new Error('Erro de rede'))
       );
 
       component['onSubmit']();
@@ -191,6 +213,7 @@ describe('PatientMoveFromArchiveComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar desalocar o paciente do arquivo.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

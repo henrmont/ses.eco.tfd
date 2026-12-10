@@ -9,9 +9,22 @@ import { MatListModule } from '@angular/material/list';
 // Models
 import { PatientRequest } from '../../../models/patient-request.model';
 
-export type PatientRequestRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  entranceType: 'entrada',
+  labels: {
+    medical: 'Avaliação Médica',
+    social: 'Avaliação Social',
+    travel: 'TFD / Viagem',
+    costAssistance: 'Ajuda de Custo',
+  },
+} as const;
+
+interface PatientRequestRequirementDialogData {
   patient_request?: PatientRequest;
-};
+}
 
 interface RequirementItem {
   label: string;
@@ -50,15 +63,15 @@ export class PatientRequestRequirementComponent {
     const request = this.patientRequestState();
     if (!request) return [];
 
-    const isEntranceType = request.type?.toLowerCase() === 'entrada';
+    const isEntranceType = request.type?.toLowerCase() === COMPONENT_CONFIG.entranceType;
 
     const items: RequirementItem[] = [
       {
-        label: 'Avaliação Médica',
+        label: COMPONENT_CONFIG.labels.medical,
         fulfilled: Boolean(request.medical_status),
       },
       {
-        label: 'Avaliação Social',
+        label: COMPONENT_CONFIG.labels.social,
         fulfilled: Boolean(request.social_status),
       },
     ];
@@ -67,11 +80,11 @@ export class PatientRequestRequirementComponent {
     if (!isEntranceType) {
       items.push(
         {
-          label: 'TFD / Viagem',
+          label: COMPONENT_CONFIG.labels.travel,
           fulfilled: Boolean(request.travel_status),
         },
         {
-          label: 'Ajuda de Custo',
+          label: COMPONENT_CONFIG.labels.costAssistance,
           fulfilled: Boolean(request.cost_assistance_status),
         }
       );

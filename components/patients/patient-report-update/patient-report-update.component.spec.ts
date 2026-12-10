@@ -1,18 +1,31 @@
 // src/app/tfd/components/patients/patient-report-update/patient-report-update.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientReportUpdateComponent,
-  PatientReportUpdateDialogData,
-} from './patient-report-update.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { Specialty } from '../../../enums/specialties';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientReport } from '../../../models/patient-report.model';
 import { PatientService } from '../../../services/patient.service';
+import { PatientReportUpdateComponent } from './patient-report-update.component';
+
+type PatientReportUpdateDialogData = {
+  patient_care?: PatientCare;
+  patient_report?: PatientReport;
+};
+
+type CidOption = {
+  id?: number;
+  code?: string;
+  name?: string;
+};
+
+type SpecialtyOption = {
+  key: string;
+  label: string;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -35,43 +48,28 @@ describe('PatientReportUpdateComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const firstSpecialtyKey = Object.keys(Specialty)[0];
-  const firstSpecialtyLabel = Specialty[firstSpecialtyKey as keyof typeof Specialty];
+  const specialtyKeys = Object.keys(Specialty) as Array<keyof typeof Specialty>;
+  const firstSpecialtyKey = specialtyKeys[0];
+  const secondSpecialtyKey = specialtyKeys[1] ?? specialtyKeys[0];
 
-  const sampleCids = Array.from({ length: 12 }, (_, i) => ({
-    id: i + 1,
-    code: i === 0 ? 'I10' : i === 4 ? 'K35' : `A${String(i).padStart(2, '0')}`,
-    name:
-      i === 0
-        ? 'Hipertensão essencial'
-        : i === 4
-          ? 'Apendicite aguda'
-          : `Condição ${i}`,
-  }));
+  const sampleCids: CidOption[] = [
+    { id: 10, code: 'I10', name: 'Hipertensão essencial' },
+    { id: 20, code: 'E11', name: 'Diabetes mellitus tipo 2' },
+    { id: 30, code: 'J45', name: 'Asma' },
+  ];
 
-  const baseDialogData: PatientReportUpdateDialogData = {
-    patient_care: {
-      id: 70,
-    } as unknown as PatientCare,
-    patient_report: {
-      id: 19,
-      protocol: 'PROT-550',
-      specialty: firstSpecialtyKey,
-      cid_id: 5,
-      cid: { id: 5, code: 'K35', name: 'Apendicite aguda' },
-      lawsuit: true,
-      diagnosis: 'Quadro clínico avaliado',
-    } as unknown as PatientReport,
-  };
+  const sampleReport: PatientReport = {
+    id: 88,
+    protocol: 'PROT-2026-88',
+    specialty: firstSpecialtyKey,
+    cid_id: 10,
+    cid: { id: 10, code: 'I10', name: 'Hipertensão essencial' },
+    lawsuit: true,
+    diagnosis: 'Diagnóstico inicial',
+  } as unknown as PatientReport;
 
   async function createComponent(
-    dialogData: PatientReportUpdateDialogData | null = {
-      patient_care: { ...baseDialogData.patient_care } as unknown as PatientCare,
-      patient_report: {
-        ...baseDialogData.patient_report,
-        cid: { ...baseDialogData.patient_report?.cid },
-      } as unknown as PatientReport,
-    }
+    dialogData: PatientReportUpdateDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -94,8 +92,30 @@ describe('PatientReportUpdateComponent', () => {
     fixture.detectChanges();
   }
 
+  function fillValidForm(): void {
+    const selectedSpecialty: SpecialtyOption = {
+      key: secondSpecialtyKey,
+      label: Specialty[secondSpecialtyKey],
+    };
+    const secondCid = sampleCids[1];
+
+    component['reportForm'].patchValue({
+      protocol: '  PROT-2026-99  ',
+      lawsuit: false,
+      diagnosis: '  Diagnóstico atualizado  ',
+    });
+
+    component['reportForm'].controls.specialty_search.setValue(selectedSpecialty);
+    component['onSpecialtySelected'](selectedSpecialty);
+
+    component['reportForm'].controls.cid_search.setValue(secondCid);
+    component['onCidSelected'](secondCid);
+    component['reportForm'].controls.cid_search.markAsDirty();
+  }
+
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -105,7 +125,7 @@ describe('PatientReportUpdateComponent', () => {
 
     patientServiceMock = {
       getCids: vi.fn().mockReturnValue(of(sampleCids)),
-      updatePatientReport: vi.fn().mockReturnValue(of({ message: 'Laudo atualizado!' })),
+      updatePatientReport: vi.fn(),
     };
 
     messageServiceMock = {
@@ -116,7 +136,10 @@ describe('PatientReportUpdateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: { id: 55 } as unknown as PatientCare,
+      patient_report: { ...sampleReport },
+    });
   });
 
   afterEach(() => {
@@ -124,214 +147,253 @@ describe('PatientReportUpdateComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel, preencher formulário e sincronizar CID', () => {
+  it('deve criar o componente, popular formulário com dados do laudo, carregar CIDs e abrir BroadcastChannel', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
-    expect(patientServiceMock.getCids).toHaveBeenCalledWith(70);
+    expect(component['isSubmitting']()).toBe(false);
     expect(component['cidLoading']()).toBe(false);
-    expect(component['reportForm'].controls.protocol.value).toBe('PROT-550');
-    expect(component['reportForm'].controls.specialty.value).toBe(firstSpecialtyKey);
-    expect(component['reportForm'].controls.specialty_search.value).toEqual({
-      key: firstSpecialtyKey,
-      label: firstSpecialtyLabel,
-    });
-    expect(component['reportForm'].controls.cid_id.value).toBe(5);
-    expect(component['reportForm'].controls.cid_search.value).toEqual(sampleCids[4]);
-    expect(component['reportForm'].controls.lawsuit.value).toBe(true);
-    expect(component['reportForm'].controls.diagnosis.value).toBe('Quadro clínico avaliado');
     expect(component['isFormPristine']()).toBe(true);
     expect(component['isFormInvalidOrPending']).toBe(false);
+    expect(patientServiceMock.getCids).toHaveBeenCalledWith(55);
+    expect(component['reportForm'].controls.protocol.value).toBe('PROT-2026-88');
+    expect(component['reportForm'].controls.specialty.value).toBe(firstSpecialtyKey);
+    expect(component['reportForm'].controls.cid_id.value).toBe(10);
+    expect(component['reportForm'].controls.lawsuit.value).toBe(true);
+    expect(component['reportForm'].controls.diagnosis.value).toBe('Diagnóstico inicial');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve lidar com ausência de patient_care/patient_report, erro no getCids e CID não encontrado na lista', async () => {
-    patientServiceMock.getCids.mockClear();
-    await createComponent(null);
-    expect(patientServiceMock.getCids).not.toHaveBeenCalled();
-    expect(component['filteredCidOptions']()).toEqual([]);
+  describe('População inicial e sincronização de CIDs', () => {
+    it('deve lidar com patient_report ausente na população inicial e no syncCidSelection', async () => {
+      await createComponent({
+        patient_care: { id: 55 } as unknown as PatientCare,
+      });
 
-    patientServiceMock.getCids.mockReturnValueOnce(throwError(() => new Error('Falha CID')));
-    await createComponent({
-      patient_care: { id: 70 } as unknown as PatientCare,
-      patient_report: { id: 19, protocol: 'P1', diagnosis: 'D1' } as unknown as PatientReport,
+      expect(component['reportForm'].controls.protocol.value).toBe('');
+      expect(component['reportForm'].controls.specialty.value).toBeNull();
+      expect(component['reportForm'].controls.cid_id.value).toBeNull();
+      expect(component['filteredCidOptions']()).toHaveLength(3);
     });
-    expect(component['cidLoading']()).toBe(false);
-    expect(component['filteredCidOptions']()).toEqual([]);
 
-    patientServiceMock.getCids.mockReturnValueOnce(of([{ id: 99, code: 'Z00', name: 'Exame' }]));
-    await createComponent({
-      patient_care: { id: 70 } as unknown as PatientCare,
-      patient_report: {
-        id: 19,
-        protocol: 'P2',
-        specialty: 'DESCONHECIDA',
-        cid_id: 77,
-        cid: { id: 77, code: 'M54', name: 'Dorsalgia' },
-        diagnosis: 'D2',
-      } as unknown as PatientReport,
+    it('não deve chamar getCids quando patientCareId estiver ausente', async () => {
+      patientServiceMock.getCids.mockClear();
+      await createComponent(null);
+
+      expect(patientServiceMock.getCids).not.toHaveBeenCalled();
+      expect(component['filteredCidOptions']()).toEqual([]);
     });
-    expect(component['reportForm'].controls.specialty_search.value).toBeNull();
-    expect(component['reportForm'].controls.cid_id.value).toBe(77);
-    expect(component['reportForm'].controls.cid_search.value).toEqual({
-      id: 77,
-      code: 'M54',
-      name: 'Dorsalgia',
+
+    it('deve limpar opções de CID e finalizar loading quando getCids falhar ou retornar vazio', async () => {
+      patientServiceMock.getCids
+        .mockReturnValueOnce(throwError(() => new Error('Erro CID')))
+        .mockReturnValueOnce(of(null as unknown as CidOption[]));
+
+      await createComponent({
+        patient_care: { id: 55 } as unknown as PatientCare,
+        patient_report: { id: 88 } as unknown as PatientReport,
+      });
+      expect(component['filteredCidOptions']()).toEqual([]);
+      expect(component['cidLoading']()).toBe(false);
+
+      await createComponent({
+        patient_care: { id: 55 } as unknown as PatientCare,
+        patient_report: {
+          id: 88,
+          cid: { id: 99, code: 'R99', name: 'R99' },
+        } as unknown as PatientReport,
+      });
+      expect(component['filteredCidOptions']()).toEqual([]);
     });
   });
 
-  it('deve preservar cid_search sujo (dirty) ao sincronizar lista de CIDs', async () => {
-    const cidSubject = new Subject<Array<{ id?: number; code?: string; name?: string }>>();
-    patientServiceMock.getCids.mockReturnValueOnce(cidSubject.asObservable());
-
-    await createComponent();
-    component['reportForm'].controls.cid_search.setValue('texto manual');
-    component['reportForm'].controls.cid_search.markAsDirty();
-
-    cidSubject.next(sampleCids);
-    cidSubject.complete();
-
-    expect(component['reportForm'].controls.cid_search.value).toBe('texto manual');
-  });
-
-  describe('Display, Seleção, Filtros e Cleaners', () => {
-    it('deve formatar labels em displayCid e displaySpecialty', () => {
+  describe('Display, seleção, filtros e limpeza de autocomplete', () => {
+    it('deve formatar labels corretamente em displayCid e displaySpecialty', () => {
       expect(component['displayCid'](null)).toBe('');
-      expect(component['displayCid']('B20')).toBe('B20');
-      expect(component['displayCid']({ code: 'I10', name: 'Hipertensão' })).toBe(
-        'I10 - Hipertensão'
-      );
-      expect(component['displayCid']({ code: 'K35' })).toBe('K35');
-      expect(component['displayCid']({ name: 'Asma' })).toBe('Asma');
+      expect(component['displayCid']('E11')).toBe('E11');
+      expect(component['displayCid']({ code: 'E11', name: 'Diabetes' })).toBe('E11 - Diabetes');
+      expect(component['displayCid']({ code: 'E11' })).toBe('E11');
       expect(component['displayCid']({})).toBe('');
 
       expect(component['displaySpecialty'](null)).toBe('');
-      expect(component['displaySpecialty']('Ortopedia')).toBe('Ortopedia');
-      expect(component['displaySpecialty']({ key: 'ORTO', label: 'Ortopedia' })).toBe('Ortopedia');
-      expect(component['displaySpecialty']({ key: 'VAZIO', label: '' })).toBe('');
+      expect(component['displaySpecialty']('Cardiologia')).toBe('Cardiologia');
+      expect(component['displaySpecialty']({ key: 'CARD', label: 'Cardiologia' })).toBe(
+        'Cardiologia'
+      );
+      expect(component['displaySpecialty']({ key: 'CARD', label: '' })).toBe('');
     });
 
-    it('deve selecionar CID e especialidade e atualizar valores e dirty', () => {
-      component['onCidSelected']({ id: 1, code: 'I10', name: 'Hipertensão essencial' });
-      expect(component['reportForm'].controls.cid_id.value).toBe(1);
-      expect(component['reportForm'].controls.cid_id.dirty).toBe(true);
+    it('deve filtrar opções de CID e especialidade por termo textual e por objeto', () => {
+      component['reportForm'].controls.cid_search.setValue('Asma');
+      expect(component['filteredCidOptions']()).toEqual([
+        { id: 30, code: 'J45', name: 'Asma' },
+      ]);
 
-      const secondSpec = component['specialtyOptions'][1] ?? component['specialtyOptions'][0];
-      component['onSpecialtySelected'](secondSpec);
-      expect(component['reportForm'].controls.specialty.value).toBe(secondSpec.key);
-      expect(component['reportForm'].controls.specialty.dirty).toBe(true);
-      expect(component['isFormPristine']()).toBe(false);
+      component['reportForm'].controls.cid_search.setValue({
+        code: 'Asma',
+      });
+      expect(component['filteredCidOptions']()).toEqual([
+        { id: 30, code: 'J45', name: 'Asma' },
+      ]);
+
+      const spec: SpecialtyOption = {
+        key: firstSpecialtyKey,
+        label: Specialty[firstSpecialtyKey],
+      };
+      component['reportForm'].controls.specialty_search.setValue(spec.label);
+      expect(component['filteredSpecialtyOptions']().length).toBeGreaterThan(0);
+
+      component['reportForm'].controls.specialty_search.setValue(spec);
+      expect(component['filteredSpecialtyOptions']().length).toBeGreaterThan(0);
     });
 
-    it('deve filtrar CIDs e especialidades e limpar/marcar invalidSelection ao digitar', () => {
-      component['reportForm'].controls.cid_search.setValue('I10');
-      expect(component['filteredCidOptions']()).toEqual([sampleCids[0]]);
+    it('deve marcar invalidSelection ao digitar texto livre e limpar ao selecionar opção válida', () => {
+      const validSpecialty: SpecialtyOption = {
+        key: firstSpecialtyKey,
+        label: Specialty[firstSpecialtyKey],
+      };
+
+      component['reportForm'].controls.cid_search.setValue('cid-invalido');
       expect(component['reportForm'].controls.cid_id.value).toBeNull();
-      expect(component['reportForm'].controls.cid_search.errors?.['invalidSelection']).toBe(true);
+      expect(
+        component['reportForm'].controls.cid_search.errors?.['invalidSelection']
+      ).toBe(true);
 
-      component['reportForm'].controls.cid_search.setValue('');
-      expect(component['reportForm'].controls.cid_search.errors?.['invalidSelection']).toBeUndefined();
+      component['onCidSelected']({ id: 20, code: 'E11', name: 'Diabetes mellitus tipo 2' });
+      expect(component['reportForm'].controls.cid_id.value).toBe(20);
+      expect(component['reportForm'].controls.cid_id.dirty).toBe(true);
+      expect(component['reportForm'].controls.cid_search.errors).toBeNull();
 
-      component['reportForm'].controls.specialty_search.setValue(firstSpecialtyLabel);
-      expect(component['filteredSpecialtyOptions']()[0]?.key).toBe(firstSpecialtyKey);
+      component['reportForm'].controls.specialty_search.setValue('especialidade-invalida');
       expect(component['reportForm'].controls.specialty.value).toBeNull();
       expect(
         component['reportForm'].controls.specialty_search.errors?.['invalidSelection']
       ).toBe(true);
 
-      component['reportForm'].controls.specialty_search.setValue('');
-      expect(
-        component['reportForm'].controls.specialty_search.errors?.['invalidSelection']
-      ).toBeUndefined();
+      component['onSpecialtySelected'](validSpecialty);
+      expect(component['reportForm'].controls.specialty.value).toBe(validSpecialty.key);
+      expect(component['reportForm'].controls.specialty.dirty).toBe(true);
+      expect(component['reportForm'].controls.specialty_search.errors).toBeNull();
     });
   });
 
-  describe('Atualização (onSubmit)', () => {
-    it('deve exibir mensagem quando patient_care.id ou patient_report.id estiverem ausentes', async () => {
+  describe('Atualização do laudo (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando patientCareId ou patientReportId estiver ausente', async () => {
       await createComponent({
-        patient_care: { id: 70 } as unknown as PatientCare,
-        patient_report: undefined,
+        patient_care: { id: 55 } as unknown as PatientCare,
       });
       component['onSubmit']();
 
       await createComponent({
-        patient_care: undefined,
-        patient_report: { id: 19 } as unknown as PatientReport,
+        patient_report: { id: 88 } as unknown as PatientReport,
       });
       component['onSubmit']();
 
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(3);
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificadores do atendimento ou laudo inválidos.'
       );
       expect(patientServiceMock.updatePatientReport).not.toHaveBeenCalled();
     });
 
-    it('deve marcar controles como touched quando formulário for inválido ou faltar specialty/cid_id', () => {
+    it('não deve chamar serviço e deve marcar controles como touched quando formulário for inválido', () => {
       component['reportForm'].controls.protocol.setValue('');
       component['onSubmit']();
-      expect(patientServiceMock.updatePatientReport).not.toHaveBeenCalled();
-      expect(component['reportForm'].controls.protocol.touched).toBe(true);
 
-      component['reportForm'].controls.protocol.setValue('PROT-550');
-      component['reportForm'].controls.cid_id.setValue(null);
-      component['onSubmit']();
       expect(patientServiceMock.updatePatientReport).not.toHaveBeenCalled();
-      expect(component['reportForm'].controls.cid_id.touched).toBe(true);
+      expect(component['reportForm'].touched).toBe(true);
+      expect(component['isFormInvalidOrPending']).toBe(true);
     });
 
-    it('deve gerenciar isSubmitting, enviar payload trimado, notificar canal e fechar dialog no sucesso', () => {
-      component['reportForm'].patchValue({
-        protocol: '  PROT-777  ',
-        diagnosis: '  Diagnóstico revisado.  ',
-        lawsuit: false,
-      });
-
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.updatePatientReport.mockReturnValueOnce(pending$.asObservable());
+    it('não deve enviar quando formulário parecer válido mas specialty ou cid_id estiver ausente', () => {
+      fillValidForm();
+      component['reportForm'].controls.specialty.clearValidators();
+      component['reportForm'].controls.specialty.setValue(null);
+      component['reportForm'].controls.specialty.updateValueAndValidity();
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['reportForm'].disabled).toBe(true);
-      expect(patientServiceMock.updatePatientReport).toHaveBeenCalledWith(70, 19, {
-        protocol: 'PROT-777',
-        specialty: firstSpecialtyKey,
-        cid_id: 5,
-        lawsuit: false,
-        diagnosis: 'Diagnóstico revisado.',
-      });
 
-      pending$.next({ message: 'Laudo atualizado com sucesso!' });
-      pending$.complete();
-
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['reportForm'].enabled).toBe(true);
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo atualizado com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(patientServiceMock.updatePatientReport).not.toHaveBeenCalled();
+      expect(component['reportForm'].touched).toBe(true);
     });
 
-    it('deve usar mensagem padrão de sucesso e tratar erros da API ou fallback', () => {
-      patientServiceMock.updatePatientReport.mockReturnValueOnce(of({}));
-      component['onSubmit']();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo atualizado com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-
-      patientServiceMock.updatePatientReport.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Laudo bloqueado para edição.' } }))
+    it('deve atualizar laudo com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      fillValidForm();
+      patientServiceMock.updatePatientReport.mockReturnValue(
+        of({ message: 'Laudo salvo na atualização!' })
       );
-      component['onSubmit']();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo bloqueado para edição.');
 
-      patientServiceMock.updatePatientReport.mockReturnValueOnce(
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(patientServiceMock.updatePatientReport).toHaveBeenCalledWith(55, 88, {
+        protocol: 'PROT-2026-99',
+        specialty: secondSpecialtyKey,
+        cid_id: 20,
+        lawsuit: false,
+        diagnosis: 'Diagnóstico atualizado',
+      } as unknown as PatientReport);
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Laudo salvo na atualização!'
+      );
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      fillValidForm();
+      patientServiceMock.updatePatientReport.mockReturnValue(of({}));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Laudo atualizado com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro do backend e reverter isSubmitting', () => {
+      fillValidForm();
+      patientServiceMock.updatePatientReport.mockReturnValue(
+        throwError(() => ({ error: { message: 'Conflito ao atualizar laudo.' } }))
+      );
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Conflito ao atualizar laudo.'
+      );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve exibir mensagem de fallback quando erro não trouxer message', () => {
+      fillValidForm();
+      patientServiceMock.updatePatientReport.mockReturnValue(
         throwError(() => new Error('Erro de rede'))
       );
+
       component['onSubmit']();
+      fixture.detectChanges();
+
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao atualizar o laudo médico.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

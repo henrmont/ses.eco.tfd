@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -40,9 +41,17 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  invalidIdsMessage: 'Identificadores do atendimento ou do laudo não encontrados.',
+  missingFileMessage: 'A seleção de um arquivo anexo é obrigatória.',
+  successMessage: 'Arquivo anexado com sucesso!',
+  errorMessage: 'Erro ao processar o upload do anexo.',
+  submittingLabel: 'Salvando...',
+  submitLabel: 'Criar',
 } as const;
 
-export interface ReportAttachmentCreateDialogData {
+interface ReportAttachmentCreateDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
 }
@@ -96,10 +105,14 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
 
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly selectedFile = signal<File | null>(null);
+  private readonly formInvalidOrPending = signal<boolean>(true);
 
   protected readonly hasFile = computed<boolean>(() => this.selectedFile() !== null);
   protected readonly fileLabel = computed<string>(
-    () => this.selectedFile()?.name ?? 'Nenhum arquivo selecionado'
+    () => this.selectedFile()?.name ?? COMPONENT_CONFIG.emptyFileLabel
+  );
+  protected readonly isFormInvalidOrPending = computed<boolean>(() =>
+    this.formInvalidOrPending()
   );
 
   private readonly patientCareId = this.data?.patient_care?.id ?? null;
@@ -117,6 +130,8 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForm();
+    this.syncFormState();
+    this.setupFormStateListener();
   }
 
   ngOnDestroy(): void {
@@ -126,10 +141,6 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected get isFormInvalidOrPending(): boolean {
-    return this.attachmentForm.invalid || this.attachmentForm.pending;
-  }
-
   protected onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
@@ -147,20 +158,22 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
     }
 
     input.value = '';
+    this.syncFormState();
   }
 
   protected onSubmit(): void {
     if (!this.patientCareId || !this.reportId) {
-      this.messageService.showMessage('Identificadores do atendimento ou do laudo não encontrados.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdsMessage);
       return;
     }
 
     const file = this.selectedFile();
-    if (this.isFormInvalidOrPending || !file) {
+    if (this.isFormInvalidOrPending() || !file) {
       this.attachmentForm.markAllAsTouched();
       if (!file) {
-        this.messageService.showMessage('A seleção de um arquivo anexo é obrigatória.');
+        this.messageService.showMessage(COMPONENT_CONFIG.missingFileMessage);
       }
+      this.syncFormState();
       return;
     }
 
@@ -175,18 +188,22 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
         finalize(() => {
           this.isSubmitting.set(false);
           this.attachmentForm.enable({ emitEvent: false });
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Arquivo anexado com sucesso!');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar o upload do anexo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -198,6 +215,22 @@ export class ReportAttachmentCreateComponent implements OnInit, OnDestroy {
     this.attachmentForm = this.fb.group<AttachmentForm>({
       name: this.fb.control('', [Validators.required]),
     });
+  }
+
+  private setupFormStateListener(): void {
+    this.attachmentForm.statusChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+
+    this.attachmentForm.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+  }
+
+  private syncFormState(): void {
+    this.formInvalidOrPending.set(
+      this.attachmentForm.invalid || this.attachmentForm.pending
+    );
   }
 
   private getCreatePayload(file: File): ReportAttachment {

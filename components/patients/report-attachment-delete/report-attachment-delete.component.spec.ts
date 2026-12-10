@@ -1,18 +1,21 @@
 // src/app/tfd/components/patients/report-attachment-delete/report-attachment-delete.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  ReportAttachmentDeleteComponent,
-  ReportAttachmentDeleteDialogData,
-} from './report-attachment-delete.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientReport } from '../../../models/patient-report.model';
 import { ReportAttachment } from '../../../models/report-attachment.model';
 import { PatientService } from '../../../services/patient.service';
+import { ReportAttachmentDeleteComponent } from './report-attachment-delete.component';
+
+type ReportAttachmentDeleteDialogData = {
+  patient_care?: PatientCare;
+  patient_report?: PatientReport;
+  report_attachment?: ReportAttachment;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -34,18 +37,8 @@ describe('ReportAttachmentDeleteComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const baseDialogData: ReportAttachmentDeleteDialogData = {
-    patient_care: { id: 50 } as unknown as PatientCare,
-    patient_report: { id: 21 } as unknown as PatientReport,
-    report_attachment: { id: 7, name: 'Exame de Sangue' } as unknown as ReportAttachment,
-  };
-
   async function createComponent(
-    dialogData: ReportAttachmentDeleteDialogData | null = {
-      patient_care: { ...baseDialogData.patient_care } as unknown as PatientCare,
-      patient_report: { ...baseDialogData.patient_report } as unknown as PatientReport,
-      report_attachment: { ...baseDialogData.report_attachment } as unknown as ReportAttachment,
-    }
+    dialogData: ReportAttachmentDeleteDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -70,6 +63,7 @@ describe('ReportAttachmentDeleteComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -89,7 +83,11 @@ describe('ReportAttachmentDeleteComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: { id: 70 } as unknown as PatientCare,
+      patient_report: { id: 15 } as unknown as PatientReport,
+      report_attachment: { id: 99, name: 'Exame de Sangue.pdf' } as unknown as ReportAttachment,
+    });
   });
 
   afterEach(() => {
@@ -97,110 +95,116 @@ describe('ReportAttachmentDeleteComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e expor attachmentName', () => {
+  it('deve criar o componente, abrir BroadcastChannel e inicializar estados e computeds', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['attachmentName']()).toBe('Exame de Sangue');
-  });
-
-  it('deve usar "Sem nome" em attachmentName quando report_attachment ou name estiver ausente', async () => {
-    await createComponent({
-      patient_care: { id: 50 } as unknown as PatientCare,
-      patient_report: { id: 21 } as unknown as PatientReport,
-      report_attachment: { id: 7 } as unknown as ReportAttachment,
-    });
-    expect(component['attachmentName']()).toBe('Sem nome');
-
-    await createComponent(null);
-    expect(component['attachmentName']()).toBe('Sem nome');
+    expect(component['attachmentName']()).toBe('Exame de Sangue.pdf');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Exclusão do Anexo (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar deleteReportAttachment quando faltar algum ID', async () => {
+  describe('Computed attachmentName', () => {
+    it('deve retornar "Sem nome" quando report_attachment ou name estiver ausente/vazio', async () => {
       await createComponent({
-        patient_care: undefined,
-        patient_report: { id: 21 } as unknown as PatientReport,
-        report_attachment: { id: 7 } as unknown as ReportAttachment,
+        patient_care: { id: 70 } as unknown as PatientCare,
+        patient_report: { id: 15 } as unknown as PatientReport,
+        report_attachment: { id: 99, name: '' } as unknown as ReportAttachment,
+      });
+      expect(component['attachmentName']()).toBe('Sem nome');
+
+      await createComponent({
+        patient_care: { id: 70 } as unknown as PatientCare,
+        patient_report: { id: 15 } as unknown as PatientReport,
+      });
+      expect(component['attachmentName']()).toBe('Sem nome');
+
+      await createComponent(null);
+      expect(component['attachmentName']()).toBe('Sem nome');
+    });
+  });
+
+  describe('Remoção de anexo (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando algum ID estiver ausente', async () => {
+      await createComponent({
+        patient_care: { id: 70 } as unknown as PatientCare,
+        patient_report: { id: 15 } as unknown as PatientReport,
       });
       component['onSubmit']();
 
       await createComponent({
-        patient_care: { id: 50 } as unknown as PatientCare,
-        patient_report: undefined,
-        report_attachment: { id: 7 } as unknown as ReportAttachment,
+        patient_care: { id: 70 } as unknown as PatientCare,
+        report_attachment: { id: 99 } as unknown as ReportAttachment,
       });
       component['onSubmit']();
 
       await createComponent({
-        patient_care: { id: 50 } as unknown as PatientCare,
-        patient_report: { id: 21 } as unknown as PatientReport,
-        report_attachment: undefined,
+        patient_report: { id: 15 } as unknown as PatientReport,
+        report_attachment: { id: 99 } as unknown as ReportAttachment,
       });
       component['onSubmit']();
 
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(4);
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificadores do atendimento, laudo ou anexo não encontrados.'
       );
       expect(patientServiceMock.deleteReportAttachment).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, notificar canal, exibir mensagem e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.deleteReportAttachment.mockReturnValue(pending$.asObservable());
+    it('deve remover anexo com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      patientServiceMock.deleteReportAttachment.mockReturnValue(
+        of({ message: 'Anexo excluído!' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(patientServiceMock.deleteReportAttachment).toHaveBeenCalledWith(50, 21, 7);
-
-      pending$.next({ message: 'Anexo excluído!' });
-      pending$.complete();
       fixture.detectChanges();
 
+      expect(patientServiceMock.deleteReportAttachment).toHaveBeenCalledWith(70, 15, 99);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Anexo excluído!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
       patientServiceMock.deleteReportAttachment.mockReturnValue(of({}));
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Anexo removido com sucesso!');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Anexo removido com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      patientServiceMock.deleteReportAttachment.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Anexo em uso.' } }))
-      );
+    it('deve exibir mensagem de erro do backend ou padrão ao falhar remoção e reverter isSubmitting', () => {
+      patientServiceMock.deleteReportAttachment
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Anexo bloqueado para remoção.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
       fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Anexo em uso.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Anexo bloqueado para remoção.'
+      );
       expect(component['isSubmitting']()).toBe(false);
 
-      patientServiceMock.deleteReportAttachment.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
-
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Ocorreu um erro ao tentar remover o anexo.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

@@ -118,7 +118,7 @@
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Atualizar laudo
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Atualizar laudo' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

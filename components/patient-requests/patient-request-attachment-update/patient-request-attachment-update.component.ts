@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -16,7 +17,7 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, merge } from 'rxjs';
 import { saveAs } from 'file-saver';
 
 // Angular Material
@@ -41,9 +42,17 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  storageContext: 'tfd',
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  fallbackFileNamePrefix: 'anexo',
+  invalidIdMessage: 'Identificador do anexo não encontrado.',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+  successMessage: 'Anexo atualizado com sucesso!',
+  errorMessage: 'Erro ao processar a atualização do anexo.',
 } as const;
 
-export interface PatientRequestAttachmentUpdateDialogData {
+interface PatientRequestAttachmentUpdateDialogData {
   patient_request?: PatientRequest;
   patient_request_attachment?: PatientRequestAttachment;
 }
@@ -100,10 +109,18 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isDownloading = signal<boolean>(false);
   protected readonly selectedFile = signal<File | null>(null);
+  private readonly formInvalidOrPending = signal<boolean>(true);
+  private readonly formPristine = signal<boolean>(true);
 
   protected readonly hasFile = computed<boolean>(() => this.selectedFile() !== null);
   protected readonly fileLabel = computed<string>(
-    () => this.selectedFile()?.name ?? 'Nenhum arquivo selecionado'
+    () => this.selectedFile()?.name ?? COMPONENT_CONFIG.emptyFileLabel
+  );
+  protected readonly isFormInvalidOrPending = computed<boolean>(() =>
+    this.formInvalidOrPending()
+  );
+  protected readonly isFormPristine = computed<boolean>(
+    () => this.formPristine() && !this.hasFile()
   );
 
   private readonly attachmentId = computed<number | null>(() => {
@@ -123,6 +140,8 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
   // ==========================================
   ngOnInit(): void {
     this.initForm();
+    this.syncFormState();
+    this.setupFormStateListener();
   }
 
   ngOnDestroy(): void {
@@ -132,14 +151,6 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected get isFormInvalidOrPending(): boolean {
-    return this.attachmentForm.invalid || this.attachmentForm.pending;
-  }
-
-  protected isFormPristine(): boolean {
-    return this.attachmentForm.pristine && !this.hasFile();
-  }
-
   protected onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
@@ -157,6 +168,7 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
 
     this.attachmentForm.markAsDirty();
     input.value = '';
+    this.syncFormState();
   }
 
   protected download(archiveId: number | null | undefined, name?: string): void {
@@ -165,7 +177,7 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
     this.isDownloading.set(true);
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageContext, archiveId)
       .pipe(
         finalize(() => this.isDownloading.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -173,12 +185,16 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
       .subscribe({
         next: (response) => {
           if (response?.archive) {
-            saveAs(response.archive, name?.trim() || `anexo-${archiveId}`);
+            saveAs(
+              response.archive,
+              name?.trim() || `${COMPONENT_CONFIG.fallbackFileNamePrefix}-${archiveId}`
+            );
           }
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao realizar o download do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
         },
       });
   }
@@ -187,12 +203,13 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
     const id = this.attachmentId();
 
     if (!id) {
-      this.messageService.showMessage('Identificador do anexo não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
-    if (this.isFormInvalidOrPending) {
+    if (this.isFormInvalidOrPending()) {
       this.attachmentForm.markAllAsTouched();
+      this.syncFormState();
       return;
     }
 
@@ -207,18 +224,22 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
         finalize(() => {
           this.isSubmitting.set(false);
           this.attachmentForm.enable({ emitEvent: false });
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.requestsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Anexo atualizado com sucesso!');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar a atualização do anexo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -231,6 +252,19 @@ export class PatientRequestAttachmentUpdateComponent implements OnInit, OnDestro
     this.attachmentForm = this.fb.group<AttachmentForm>({
       name: this.fb.control(currentName, [Validators.required]),
     });
+  }
+
+  private setupFormStateListener(): void {
+    merge(this.attachmentForm.statusChanges, this.attachmentForm.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+  }
+
+  private syncFormState(): void {
+    this.formInvalidOrPending.set(
+      this.attachmentForm.invalid || this.attachmentForm.pending
+    );
+    this.formPristine.set(this.attachmentForm.pristine);
   }
 
   private getUpdatePayload(): PatientRequestAttachment {

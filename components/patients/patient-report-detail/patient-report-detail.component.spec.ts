@@ -1,19 +1,23 @@
 // src/app/tfd/components/patients/patient-report-detail/patient-report-detail.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
 import { saveAs } from 'file-saver';
+import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PatientReportDetailComponent } from './patient-report-detail.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { Specialty } from '../../../enums/specialties';
 import { PatientReport } from '../../../models/patient-report.model';
+import { PatientReportDetailComponent } from './patient-report-detail.component';
 
 vi.mock('file-saver', () => ({
   saveAs: vi.fn(),
 }));
+
+type PatientReportDetailDialogData = {
+  patient_report?: PatientReport;
+};
 
 describe('PatientReportDetailComponent', () => {
   let component: PatientReportDetailComponent;
@@ -27,16 +31,14 @@ describe('PatientReportDetailComponent', () => {
   };
 
   const sampleReport: PatientReport = {
-    id: 15,
-    protocol: 'PROT-777',
+    id: 10,
+    protocol: 'PROT-2026-10',
     specialty: Object.keys(Specialty)[0],
-    diagnosis: 'Diagnóstico detalhado',
+    diagnosis: 'Diagnóstico de exemplo',
   } as unknown as PatientReport;
 
   async function createComponent(
-    dialogData: { patient_report?: PatientReport } | null = {
-      patient_report: { ...sampleReport },
-    }
+    dialogData: PatientReportDetailDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -59,8 +61,6 @@ describe('PatientReportDetailComponent', () => {
   }
 
   beforeEach(async () => {
-    vi.mocked(saveAs).mockClear();
-
     storageServiceMock = {
       download: vi.fn(),
     };
@@ -69,97 +69,100 @@ describe('PatientReportDetailComponent', () => {
       showMessage: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_report: { ...sampleReport },
+    });
   });
 
   afterEach(() => {
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, expor report e resolver specialtyLabel pelo enum', () => {
-    const firstKey = Object.keys(Specialty)[0] as keyof typeof Specialty;
-
+  it('deve criar o componente e inicializar estados e computeds corretamente', () => {
     expect(component).toBeTruthy();
     expect(component['downloadingArchiveId']()).toBeNull();
-    expect(component['report']()?.id).toBe(15);
+    expect(component['report']()).toEqual(sampleReport);
+
+    const firstKey = Object.keys(Specialty)[0] as keyof typeof Specialty;
     expect(component['specialtyLabel']()).toBe(Specialty[firstKey]);
   });
 
-  it('deve retornar string bruta ou "Não informado" em specialtyLabel e lidar com data nulo', async () => {
-    await createComponent({
-      patient_report: { specialty: 'ESPECIALIDADE_CUSTOM' } as unknown as PatientReport,
-    });
-    expect(component['specialtyLabel']()).toBe('ESPECIALIDADE_CUSTOM');
+  describe('Computed specialtyLabel e report', () => {
+    it('deve retornar rawSpecialty quando não encontrado no enum Specialty', async () => {
+      await createComponent({
+        patient_report: { specialty: 'ESPECIALIDADE_CUSTOM' } as unknown as PatientReport,
+      });
 
-    await createComponent({
-      patient_report: {} as unknown as PatientReport,
+      expect(component['specialtyLabel']()).toBe('ESPECIALIDADE_CUSTOM');
     });
-    expect(component['specialtyLabel']()).toBe('Não informado');
 
-    await createComponent(null);
-    expect(component['report']()).toBeUndefined();
-    expect(component['specialtyLabel']()).toBe('Não informado');
+    it('deve retornar "Não informado" quando specialty ou patient_report estiver ausente', async () => {
+      await createComponent({ patient_report: {} as PatientReport });
+      expect(component['specialtyLabel']()).toBe('Não informado');
+
+      await createComponent(null);
+      expect(component['report']()).toBeUndefined();
+      expect(component['specialtyLabel']()).toBe('Não informado');
+    });
   });
 
-  describe('Download de Anexo (download)', () => {
-    it('deve ignorar quando archiveId for inválido ou já estiver em download', () => {
-      component['download'](null, 'doc.pdf');
-      component['download'](undefined, 'doc.pdf');
-      component['download'](0, 'doc.pdf');
+  describe('Download de arquivo', () => {
+    it('não deve iniciar download quando archiveId for nulo/indefinido ou já estiver em andamento para o mesmo id', () => {
+      component['download'](null, 'arquivo.pdf');
+      component['download'](undefined, 'arquivo.pdf');
+      component['download'](0, 'arquivo.pdf');
       expect(storageServiceMock.download).not.toHaveBeenCalled();
 
       const pending$ = new Subject<{ archive?: Blob }>();
-      storageServiceMock.download.mockReturnValueOnce(pending$.asObservable());
+      storageServiceMock.download.mockReturnValue(pending$.asObservable());
 
-      component['download'](30, 'laudo.pdf');
-      expect(component['downloadingArchiveId']()).toBe(30);
-
-      component['download'](30, 'laudo.pdf');
+      component['download'](77, 'laudo.pdf');
+      expect(component['downloadingArchiveId']()).toBe(77);
       expect(storageServiceMock.download).toHaveBeenCalledTimes(1);
 
+      component['download'](77, 'laudo.pdf');
+      expect(storageServiceMock.download).toHaveBeenCalledTimes(1);
+
+      pending$.next({});
       pending$.complete();
+      expect(component['downloadingArchiveId']()).toBeNull();
+      expect(saveAs).not.toHaveBeenCalled();
+    });
+
+    it('deve baixar arquivo com nome informado ou usar prefixo padrão "anexo-<id>"', () => {
+      const blob1 = new Blob(['conteudo-1'], { type: 'application/pdf' });
+      const blob2 = new Blob(['conteudo-2'], { type: 'application/pdf' });
+
+      storageServiceMock.download
+        .mockReturnValueOnce(of({ archive: blob1 }))
+        .mockReturnValueOnce(of({ archive: blob2 }));
+
+      component['download'](101, 'exame-sangue.pdf');
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 101);
+      expect(saveAs).toHaveBeenCalledWith(blob1, 'exame-sangue.pdf');
+      expect(component['downloadingArchiveId']()).toBeNull();
+
+      component['download'](202);
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 202);
+      expect(saveAs).toHaveBeenCalledWith(blob2, 'anexo-202');
       expect(component['downloadingArchiveId']()).toBeNull();
     });
 
-    it('deve gerenciar downloadingArchiveId e chamar saveAs com nome informado ou padrão', () => {
-      const pending$ = new Subject<{ archive?: Blob }>();
-      storageServiceMock.download.mockReturnValueOnce(pending$.asObservable());
+    it('deve exibir mensagem de erro do backend ou mensagem padrão ao falhar download e limpar downloadingArchiveId', () => {
+      storageServiceMock.download
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Arquivo não encontrado no servidor.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
 
-      component['download'](41, 'relatorio.pdf');
-      expect(component['downloadingArchiveId']()).toBe(41);
-      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 41);
-
-      const blob = new Blob(['pdf']);
-      pending$.next({ archive: blob });
-      pending$.complete();
-
-      expect(saveAs).toHaveBeenCalledWith(blob, 'relatorio.pdf');
-      expect(component['downloadingArchiveId']()).toBeNull();
-
-      const fallbackBlob = new Blob(['txt']);
-      storageServiceMock.download.mockReturnValueOnce(of({ archive: fallbackBlob }));
-      component['download'](42);
-      expect(saveAs).toHaveBeenCalledWith(fallbackBlob, 'anexo-42');
-
-      storageServiceMock.download.mockReturnValueOnce(of({}));
-      component['download'](43, 'sem-arquivo.pdf');
-      expect(saveAs).toHaveBeenCalledTimes(2);
-    });
-
-    it('deve exibir mensagem de erro da API ou fallback em caso de falha no download', () => {
-      storageServiceMock.download.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Arquivo indisponível no storage.' } }))
-      );
-      component['download'](50, 'arq.pdf');
+      component['download'](303, 'doc.pdf');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Arquivo indisponível no storage.'
+        'Arquivo não encontrado no servidor.'
       );
       expect(component['downloadingArchiveId']()).toBeNull();
 
-      storageServiceMock.download.mockReturnValueOnce(
-        throwError(() => new Error('Erro inesperado'))
-      );
-      component['download'](51, 'arq2.pdf');
+      component['download'](404, 'doc2.pdf');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao realizar o download do arquivo.'
       );

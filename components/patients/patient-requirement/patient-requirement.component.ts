@@ -9,7 +9,24 @@ import { MatListModule } from '@angular/material/list';
 // Models
 import { PatientCare } from '../../../models/patient-care.model';
 
-export type PatientRequirementDialogData = {
+const COMPONENT_CONFIG = {
+  requirementLabels: {
+    maritalStatus: 'Estado civil',
+    contactPhone: 'Telefone ou celular de contato',
+    email: 'E-mail',
+    motherName: 'Nome da mãe',
+    city: 'Cidade',
+    state: 'Estado (UF)',
+    controlNumber: 'Número de controle',
+    hasReports: 'Laudo cadastrado',
+    cnsProof: 'Comprovante do CNS',
+    documentAttachment: 'Documento anexado (CPF/Certidão)',
+    addressProof: 'Comprovante de endereço anexado',
+    sigadocAttachment: 'SigaDoc anexado',
+  },
+} as const;
+
+type PatientRequirementDialogData = {
   patient_care?: PatientCare;
 };
 
@@ -52,54 +69,55 @@ export class PatientRequirementComponent {
 
     const patient = care.patient;
     const patientInfo = patient?.patient_info;
+    const labels = COMPONENT_CONFIG.requirementLabels;
 
     return [
       {
-        label: 'Estado civil',
+        label: labels.maritalStatus,
         fulfilled: this.hasValue(patient?.marital_status),
       },
       {
-        label: 'Telefone ou celular de contato',
+        label: labels.contactPhone,
         fulfilled: this.hasValue(patient?.phone) || this.hasValue(patient?.cell_phone),
       },
       {
-        label: 'E-mail',
+        label: labels.email,
         fulfilled: this.hasValue(patient?.email),
       },
       {
-        label: 'Nome da mãe',
+        label: labels.motherName,
         fulfilled: this.hasValue(patient?.mother_name),
       },
       {
-        label: 'Cidade',
+        label: labels.city,
         fulfilled: this.hasValue(patient?.city),
       },
       {
-        label: 'Estado (UF)',
+        label: labels.state,
         fulfilled: this.hasValue(patient?.state),
       },
       {
-        label: 'Número de controle',
+        label: labels.controlNumber,
         fulfilled: this.hasValue(patientInfo?.control_number),
       },
       {
-        label: 'Laudo cadastrado',
+        label: labels.hasReports,
         fulfilled: Boolean(care.has_reports),
       },
       {
-        label: 'Comprovante do CNS',
+        label: labels.cnsProof,
         fulfilled: patient?.file_cns_id != null,
       },
       {
-        label: 'Documento anexado (CPF/Certidão)',
+        label: labels.documentAttachment,
         fulfilled: patient?.file_document_id != null,
       },
       {
-        label: 'Comprovante de endereço anexado',
+        label: labels.addressProof,
         fulfilled: patient?.file_address_id != null,
       },
       {
-        label: 'SigaDoc anexado',
+        label: labels.sigadocAttachment,
         fulfilled: patientInfo?.file_sigadoc_id != null,
       },
     ];

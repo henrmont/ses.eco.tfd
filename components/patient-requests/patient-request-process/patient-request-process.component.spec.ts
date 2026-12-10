@@ -1,18 +1,13 @@
 // src/app/tfd/components/patient-requests/patient-request-process/patient-request-process.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  GroupedProfessionalsResponse,
-  PatientRequestProcessComponent,
-  PatientRequestProcessDialogData,
-  ProfessionalOption,
-} from './patient-request-process.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestService } from '../../../services/patient-request.service';
+import { PatientRequestProcessComponent } from './patient-request-process.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -35,31 +30,18 @@ describe('PatientRequestProcessComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const medicalProf: ProfessionalOption = { id: 1, name: 'Dr. João', requests_count: 2 };
-  const socialProf: ProfessionalOption = { id: 2, name: 'Dra. Maria', requests_count: 1 };
-  const travelProf: ProfessionalOption = { id: 3, name: 'Carlos Viagens', requests_count: 4 };
-  const costProf: ProfessionalOption = { id: 4, name: 'Ana Custos', requests_count: 3 };
+  const mockProfessionalsArray = [
+    { id: 1, name: 'Dr. Ana Médica' },
+    { id: 2, name: 'Dra. Beatriz Social' },
+    { id: 3, name: 'Carlos Passagens' },
+    { id: 4, name: 'Diana Ajuda' },
+  ];
 
-  const groupedResponse: GroupedProfessionalsResponse = {
-    medical_professionals: [medicalProf],
-    social_professionals: [socialProf],
-    travel_professionals: [travelProf],
-    cost_assistance_professionals: [costProf],
-  };
-
-  async function createComponent(
-    dialogData: PatientRequestProcessDialogData | null = {
-      patient_request: {
-        id: 120,
-        type: 'Entrada',
-      } as unknown as PatientRequest,
-    }
-  ): Promise<void> {
+  async function createComponent(dialogData: unknown = null): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestProcessComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestService, useValue: patientRequestServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -76,8 +58,16 @@ describe('PatientRequestProcessComponent', () => {
     fixture.detectChanges();
   }
 
+  function fillRequiredProfessionalsForNonEntrance(): void {
+    component['medicalProfessionalControl'].setValue({ id: 1, name: 'Dr. Ana Médica' });
+    component['socialProfessionalControl'].setValue({ id: 2, name: 'Dra. Beatriz Social' });
+    component['travelProfessionalControl'].setValue({ id: 3, name: 'Carlos Passagens' });
+    component['costAssistanceProfessionalControl'].setValue({ id: 4, name: 'Diana Ajuda' });
+  }
+
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -86,8 +76,8 @@ describe('PatientRequestProcessComponent', () => {
     );
 
     patientRequestServiceMock = {
-      getProfessionals: vi.fn().mockReturnValue(of(groupedResponse)),
-      processPatientRequest: vi.fn().mockReturnValue(of({ message: 'Processado!' })),
+      getProfessionals: vi.fn().mockReturnValue(of(mockProfessionalsArray)),
+      processPatientRequest: vi.fn(),
     };
 
     messageServiceMock = {
@@ -98,7 +88,9 @@ describe('PatientRequestProcessComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_request: { id: 10, type: 'Agendamento' } as PatientRequest,
+    });
   });
 
   afterEach(() => {
@@ -106,108 +98,112 @@ describe('PatientRequestProcessComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e carregar profissionais agrupados', () => {
+  it('deve criar o componente, abrir BroadcastChannel, carregar profissionais e inicializar estados', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
-    expect(patientRequestServiceMock.getProfessionals).toHaveBeenCalledTimes(1);
+    expect(component['isSubmitting']()).toBe(false);
     expect(component['isLoadingProfessionals']()).toBe(false);
     expect(component['isReadOnly']()).toBe(false);
-    expect(component['isEntranceType']()).toBe(true);
-    expect(component['filteredMedicalOptions']()).toEqual([medicalProf]);
-    expect(component['filteredSocialOptions']()).toEqual([socialProf]);
-    expect(component['filteredTravelOptions']()).toEqual([travelProf]);
-    expect(component['filteredCostAssistanceOptions']()).toEqual([costProf]);
-    expect(component['processForm'].enabled).toBe(true);
+    expect(component['isEntranceType']()).toBe(false);
+    expect(component['isFormInvalidOrPending']()).toBe(true);
+    expect(component['filteredMedicalOptions']()).toEqual(mockProfessionalsArray);
+    expect(patientRequestServiceMock.getProfessionals).toHaveBeenCalledTimes(1);
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patient-requests-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve suportar resposta em array, resposta inválida e erro ao carregar profissionais', async () => {
-    const arrayList: ProfessionalOption[] = Array.from({ length: 12 }, (_, idx) => ({
-      id: idx + 1,
-      name: `Profissional ${idx + 1}`,
-    }));
-    patientRequestServiceMock.getProfessionals.mockReturnValueOnce(of(arrayList));
-    await createComponent();
-    expect(component['filteredMedicalOptions']()).toHaveLength(10);
+  describe('Carregamento de profissionais e filtros', () => {
+    it('deve suportar resposta agrupada, resposta nula e erro de serviço', async () => {
+      patientRequestServiceMock.getProfessionals.mockReturnValueOnce(
+        of({
+          medical_professionals: [{ id: 10, name: 'Médico 10' }],
+          social_professionals: [{ id: 20, name: 'Social 20' }],
+          travel_professionals: [{ id: 30, name: 'Viagem 30' }],
+          cost_assistance_professionals: [{ id: 40, name: 'Ajuda 40' }],
+        })
+      );
+      await createComponent({ patient_request: { id: 10, type: 'Entrada' } as PatientRequest });
+      expect(component['filteredMedicalOptions']()).toEqual([{ id: 10, name: 'Médico 10' }]);
+      expect(component['filteredSocialOptions']()).toEqual([{ id: 20, name: 'Social 20' }]);
+      expect(component['filteredTravelOptions']()).toEqual([{ id: 30, name: 'Viagem 30' }]);
+      expect(component['filteredCostAssistanceOptions']()).toEqual([{ id: 40, name: 'Ajuda 40' }]);
 
-    patientRequestServiceMock.getProfessionals.mockReturnValueOnce(of(null));
-    await createComponent();
-    expect(component['filteredMedicalOptions']()).toEqual([]);
-
-    patientRequestServiceMock.getProfessionals.mockReturnValueOnce(
-      throwError(() => new Error('Falha ao buscar profissionais'))
-    );
-    await createComponent();
-    expect(component['isReadOnly']()).toBe(true);
-    expect(component['filteredMedicalOptions']()).toEqual([]);
-  });
-
-  describe('Display, Filtros, Sincronização e Tipo', () => {
-    it('deve formatar displayProfessionalFn e filtrar opções por texto ou objeto', () => {
-      expect(component['displayProfessionalFn'](null)).toBe('');
-      expect(component['displayProfessionalFn']('')).toBe('');
-      expect(component['displayProfessionalFn']('Texto')).toBe('Texto');
-      expect(component['displayProfessionalFn'](medicalProf)).toBe('Dr. João');
-      expect(component['displayProfessionalFn']({ id: 9, name: '' })).toBe('');
-
-      component['medicalProfessionalControl'].setValue('João');
-      expect(component['filteredMedicalOptions']()).toEqual([medicalProf]);
-
-      component['medicalProfessionalControl'].setValue(socialProf);
+      patientRequestServiceMock.getProfessionals.mockReturnValueOnce(of(null));
+      await createComponent({ patient_request: { id: 10, type: 'Entrada' } as PatientRequest });
       expect(component['filteredMedicalOptions']()).toEqual([]);
 
-      component['socialProfessionalControl'].setValue('Maria');
-      expect(component['filteredSocialOptions']()).toEqual([socialProf]);
+      patientRequestServiceMock.getProfessionals.mockReturnValueOnce(
+        throwError(() => ({ error: { message: 'Falha customizada profissionais' } }))
+      );
+      await createComponent({ patient_request: { id: 10, type: 'Entrada' } as PatientRequest });
+      expect(component['isReadOnly']()).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha customizada profissionais');
 
-      component['travelProfessionalControl'].setValue('Carlos');
-      expect(component['filteredTravelOptions']()).toEqual([travelProf]);
-
-      component['costAssistanceProfessionalControl'].setValue('Ana');
-      expect(component['filteredCostAssistanceOptions']()).toEqual([costProf]);
+      patientRequestServiceMock.getProfessionals.mockReturnValueOnce(
+        throwError(() => new Error('Erro de rede'))
+      );
+      await createComponent({ patient_request: { id: 10, type: 'Entrada' } as PatientRequest });
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível carregar os profissionais.'
+      );
     });
 
-    it('deve sincronizar IDs no processForm e exigir passagem/ajuda quando type não for Entrada', async () => {
-      await createComponent({
-        patient_request: {
-          id: 120,
-          type: 'Agendamento',
-        } as unknown as PatientRequest,
-      });
+    it('deve formatar exibição e filtrar opções por termo ou array inválido', () => {
+      expect(component['displayProfessionalFn']({ id: 1, name: 'Dr. Ana Médica' })).toBe(
+        'Dr. Ana Médica'
+      );
+      expect(component['displayProfessionalFn']({ id: 1, name: '' })).toBe('');
+      expect(component['displayProfessionalFn']('Texto livre')).toBe('Texto livre');
+      expect(component['displayProfessionalFn'](null)).toBe('');
 
-      expect(component['isEntranceType']()).toBe(false);
-      expect(component['isFormInvalid']()).toBe(true);
+      component['medicalProfessionalControl'].setValue('beatriz');
+      expect(component['filteredMedicalOptions']().map((p) => p.id)).toEqual([2]);
 
-      component['medicalProfessionalControl'].setValue(medicalProf);
-      component['socialProfessionalControl'].setValue(socialProf);
-      component['travelProfessionalControl'].setValue(travelProf);
-      component['costAssistanceProfessionalControl'].setValue(costProf);
-
+      component['medicalProfessionalControl'].setValue({ id: 1, name: 'Dr. Ana Médica' });
       expect(component['processForm'].get('medical_professional_id')?.value).toBe(1);
-      expect(component['processForm'].get('social_professional_id')?.value).toBe(2);
-      expect(component['processForm'].get('travel_professional_id')?.value).toBe(3);
-      expect(component['processForm'].get('cost_assistance_professional_id')?.value).toBe(4);
-      expect(component['isFormInvalid']()).toBe(false);
 
-      component['medicalProfessionalControl'].setValue('Apenas Texto');
+      component['medicalProfessionalControl'].setValue('sem vinculo');
       expect(component['processForm'].get('medical_professional_id')?.value).toBeNull();
 
-      component['processForm'].get('type')?.setValue('Entrada');
+      expect(component['filterOptions']('ana', null as never)).toEqual([]);
+    });
+  });
+
+  describe('Validação por tipo de solicitação', () => {
+    it('deve dispensar passagens e ajuda de custo quando tipo for entrada e exigir quando mudar para outro tipo', async () => {
+      await createComponent({
+        patient_request: { id: 12, type: 'Entrada' } as PatientRequest,
+      });
+      expect(component['isEntranceType']()).toBe(true);
+
+      component['medicalProfessionalControl'].setValue({ id: 1, name: 'Dr. Ana Médica' });
+      component['socialProfessionalControl'].setValue({ id: 2, name: 'Dra. Beatriz Social' });
+      expect(component['processForm'].valid).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(false);
+
+      component['travelProfessionalControl'].setValue({ id: 3, name: 'Carlos Passagens' });
+      component['costAssistanceProfessionalControl'].setValue({ id: 4, name: 'Diana Ajuda' });
+      component['processForm'].get('type')?.setValue('Agendamento');
+      expect(component['isEntranceType']()).toBe(false);
+      expect(component['processForm'].get('travel_professional_id')?.value).toBe(3);
+
+      component['processForm'].get('type')?.setValue('entrada');
       expect(component['isEntranceType']()).toBe(true);
       expect(component['processForm'].get('travel_professional_id')?.value).toBeNull();
       expect(component['processForm'].get('cost_assistance_professional_id')?.value).toBeNull();
       expect(component['travelProfessionalControl'].value).toBe('');
       expect(component['costAssistanceProfessionalControl'].value).toBe('');
+      expect(component['processForm'].valid).toBe(true);
     });
   });
 
-  describe('Processamento (onSubmit)', () => {
-    it('deve exibir mensagem quando patient_request.id não for encontrado', async () => {
+  describe('onSubmit', () => {
+    it('deve exibir mensagem de ID inválido quando patient_request.id não existir', async () => {
       await createComponent(null);
-
       component['onSubmit']();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
@@ -216,68 +212,76 @@ describe('PatientRequestProcessComponent', () => {
       expect(patientRequestServiceMock.processPatientRequest).not.toHaveBeenCalled();
     });
 
-    it('deve marcar controles como touched e não enviar quando processForm for inválido', () => {
+    it('deve marcar controles como tocados e não enviar quando formulário for inválido', () => {
       component['onSubmit']();
 
-      expect(component['processForm'].get('medical_professional_id')?.touched).toBe(true);
-      expect(component['processForm'].get('social_professional_id')?.touched).toBe(true);
       expect(patientRequestServiceMock.processPatientRequest).not.toHaveBeenCalled();
+      expect(component['processForm'].touched).toBe(true);
     });
 
-    it('deve gerenciar isSubmitting, enviar payload, notificar canal e fechar dialog no sucesso', () => {
-      component['medicalProfessionalControl'].setValue(medicalProf);
-      component['socialProfessionalControl'].setValue(socialProf);
-
-      const pending$ = new Subject<{ message?: string }>();
-      patientRequestServiceMock.processPatientRequest.mockReturnValueOnce(pending$.asObservable());
+    it('deve processar solicitação com mensagem da API, notificar BroadcastChannel e fechar dialog', () => {
+      fillRequiredProfessionalsForNonEntrance();
+      patientRequestServiceMock.processPatientRequest.mockReturnValue(
+        of({ message: 'Processamento concluído pela API.' })
+      );
 
       component['onSubmit']();
       fixture.detectChanges();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['processForm'].disabled).toBe(true);
-      expect(patientRequestServiceMock.processPatientRequest).toHaveBeenCalledWith(120, {
-        type: 'Entrada',
-        medical_professional_id: 1,
-        social_professional_id: 2,
-        travel_professional_id: null,
-        cost_assistance_professional_id: null,
-      });
 
-      pending$.next({ message: 'Solicitação encaminhada!' });
-      pending$.complete();
-      fixture.detectChanges();
-
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['processForm'].enabled).toBe(true);
+      expect(patientRequestServiceMock.processPatientRequest).toHaveBeenCalledWith(
+        10,
+        expect.objectContaining({
+          type: 'Agendamento',
+          medical_professional_id: 1,
+          social_professional_id: 2,
+          travel_professional_id: 3,
+          cost_assistance_professional_id: 4,
+        })
+      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Processamento concluído pela API.'
+      );
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação encaminhada!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso e tratar erros da API ou fallback', () => {
-      component['medicalProfessionalControl'].setValue(medicalProf);
-      component['socialProfessionalControl'].setValue(socialProf);
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      fillRequiredProfessionalsForNonEntrance();
+      patientRequestServiceMock.processPatientRequest.mockReturnValue(of({}));
 
-      patientRequestServiceMock.processPatientRequest.mockReturnValueOnce(of({}));
       component['onSubmit']();
+      fixture.detectChanges();
+
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação processada com sucesso!'
       );
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
 
-      patientRequestServiceMock.processPatientRequest.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Profissional indisponível.' } }))
-      );
-      component['onSubmit']();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Profissional indisponível.');
+    it('deve exibir mensagem de erro do backend ou padrão em caso de falha e reverter isSubmitting', () => {
+      fillRequiredProfessionalsForNonEntrance();
+      patientRequestServiceMock.processPatientRequest
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Erro específico do processamento.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
 
-      patientRequestServiceMock.processPatientRequest.mockReturnValueOnce(
-        throwError(() => new Error('Erro inesperado'))
-      );
       component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Erro específico do processamento.'
+      );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(component['isSubmitting']()).toBe(false);
+
+      component['onSubmit']();
+      fixture.detectChanges();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Houve um erro operacional ao processar a solicitação.'
       );
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

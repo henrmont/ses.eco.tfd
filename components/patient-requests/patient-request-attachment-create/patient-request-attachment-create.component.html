@@ -55,13 +55,13 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="isFormInvalidOrPending || !hasFile() || isSubmitting()"
+    [disabled]="isFormInvalidOrPending() || !hasFile() || isSubmitting()"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Criar
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Criar' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

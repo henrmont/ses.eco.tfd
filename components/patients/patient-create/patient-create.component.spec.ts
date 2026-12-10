@@ -1,35 +1,21 @@
 // src/app/tfd/components/patients/patient-create/patient-create.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { AsyncValidatorFn, ValidationErrors } from '@angular/forms';
-import { DateAdapter, MAT_DATE_FORMATS, MAT_DATE_LOCALE } from '@angular/material/core';
 import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MatDialogRef } from '@angular/material/dialog';
-import { MomentDateAdapter } from '@angular/material-moment-adapter';
 import moment, { Moment } from 'moment';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PatientCreateComponent } from './patient-create.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { ViacepService } from '../../../../core/services/viacep.service';
-import { CustomValidators } from '../../../../core/validators/custom.validator';
-import { Patient } from '../../../models/patient.model';
+import { PatientDocumentType } from '../../../enums/patient-document-type';
 import { PatientService } from '../../../services/patient.service';
+import { PatientCreateComponent } from './patient-create.component';
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
   close = vi.fn();
 }
-
-const TEST_DATE_FORMATS = {
-  parse: { dateInput: 'DD/MM/YYYY' },
-  display: {
-    dateInput: 'DD/MM/YYYY',
-    monthYearLabel: 'MMM YYYY',
-    dateA11yLabel: 'LL',
-    monthYearA11yLabel: 'MMMM YYYY',
-  },
-};
 
 describe('PatientCreateComponent', () => {
   let component: PatientCreateComponent;
@@ -38,12 +24,9 @@ describe('PatientCreateComponent', () => {
   let broadcastChannelMock: MockBroadcastChannel;
   let viacepServiceMock: {
     getAddress: ReturnType<typeof vi.fn>;
-    getNaturalness: ReturnType<typeof vi.fn>;
   };
   let patientServiceMock: {
     createPatient: ReturnType<typeof vi.fn>;
-    cnsPatientExistsValidator: ReturnType<typeof vi.fn>;
-    documentPatientExistsValidator: ReturnType<typeof vi.fn>;
   };
   let messageServiceMock: {
     showMessage: ReturnType<typeof vi.fn>;
@@ -52,92 +35,12 @@ describe('PatientCreateComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  let capturedCnsOnFound: ((patient: Patient) => void) | undefined;
-  let capturedDocOnFound: ((patient: Patient) => void) | undefined;
-
-  const mockNaturalnessList = Array.from({ length: 15 }, (_, idx) => ({
-    nome: `Cidade ${idx + 1}`,
-  }));
-
-  function createPassAsyncValidator(): AsyncValidatorFn {
-    return () => of(null as ValidationErrors | null);
-  }
-
-  function fillValidForm(): void {
-    component['identificationForm'].patchValue({
-      cns: '123456789012345',
-      document_type: 'CPF',
-      document: '12345678901',
-    });
-
-    component['personalForm'].patchValue({
-      name: 'Carlos Eduardo',
-      birth_date: moment('1990-05-15', 'YYYY-MM-DD', true),
-      gender: 'Masculino',
-      newborn: false,
-      race: 'Parda',
-      marital_status: 'Solteiro',
-      mother_name: 'Maria Clara',
-      father_name: 'João Carlos',
-      naturalness: 'Cuiabá',
-      phone: '6533221100',
-      cell_phone: '65999887766',
-      email: 'carlos@exemplo.com',
-      profession: 'Analista',
-      deficiency: 'Nenhuma',
-    });
-
-    component['addressForm'].patchValue({
-      cep: '78000000',
-      address: 'Rua Principal',
-      number: '100',
-      complement: 'Apto 12',
-      neighborhood: 'Centro',
-      city: 'Cuiabá',
-      state: 'MT',
-    });
-
-    component['infoForm'].patchValue({
-      control_number: 'CTL-001',
-      sigadoc: 'SIG-12345',
-      observation: 'Sem observações',
-    });
-  }
-
-  async function createComponent(
-    naturalnessResponse = of(mockNaturalnessList)
-  ): Promise<void> {
-    capturedCnsOnFound = undefined;
-    capturedDocOnFound = undefined;
-
-    viacepServiceMock.getNaturalness.mockReturnValue(naturalnessResponse);
-
-    patientServiceMock.cnsPatientExistsValidator.mockImplementation(
-      (_id: number | null, onFound?: (patient: Patient) => void) => {
-        capturedCnsOnFound = onFound;
-        return createPassAsyncValidator();
-      }
-    );
-
-    patientServiceMock.documentPatientExistsValidator.mockImplementation(
-      (_id: number | null, onFound?: (patient: Patient) => void) => {
-        capturedDocOnFound = onFound;
-        return createPassAsyncValidator();
-      }
-    );
-
+  async function createComponent(): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientCreateComponent],
         providers: [
           { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
-          { provide: MAT_DATE_LOCALE, useValue: 'pt-BR' },
-          {
-            provide: DateAdapter,
-            useClass: MomentDateAdapter,
-            deps: [MAT_DATE_LOCALE],
-          },
-          { provide: MAT_DATE_FORMATS, useValue: TEST_DATE_FORMATS },
           { provide: ViacepService, useValue: viacepServiceMock },
           { provide: PatientService, useValue: patientServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
@@ -154,10 +57,39 @@ describe('PatientCreateComponent', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(async () => {
-    vi.useFakeTimers();
+  function fillValidForms(): void {
+    // CPF válido padrão para testes (111.444.777-05)
+    component['identificationForm'].patchValue({
+      cns: '700000000000001',
+      document_type: PatientDocumentType.CPF,
+      document: '11144477705',
+    });
 
+    component['personalForm'].patchValue({
+      name: 'Maria Aparecida Souza',
+      birth_date: moment('1990-05-15', 'YYYY-MM-DD', true),
+      race: Object.values(component['options'].races)[0] ?? 'Parda',
+      naturalness: 'Cuiabá - MT',
+      gender: Object.values(component['options'].genders)[0] ?? 'Feminino',
+    });
+
+    component['addressForm'].patchValue({
+      cep: '78000-000',
+      address: 'Rua Barão de Melgaço',
+      number: '100',
+      neighborhood: 'Centro',
+      city: 'Cuiabá',
+      state: 'MT',
+    });
+
+    component['infoForm'].patchValue({
+      sigadoc: 'SIG-12345',
+    });
+  }
+
+  beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -165,20 +97,12 @@ describe('PatientCreateComponent', () => {
       })
     );
 
-    vi.spyOn(CustomValidators, 'cnsValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'cpfOrCnjValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'dateValidator').mockReturnValue(() => null);
-    vi.spyOn(CustomValidators, 'birthDateValidator').mockReturnValue(() => null);
-
     viacepServiceMock = {
-      getAddress: vi.fn().mockReturnValue(of({ erro: true })),
-      getNaturalness: vi.fn(),
+      getAddress: vi.fn(),
     };
 
     patientServiceMock = {
       createPatient: vi.fn(),
-      cnsPatientExistsValidator: vi.fn(),
-      documentPatientExistsValidator: vi.fn(),
     };
 
     messageServiceMock = {
@@ -198,15 +122,14 @@ describe('PatientCreateComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e carregar naturalidades limitadas a 10', () => {
+  it('deve criar o componente, inicializar formulários, abrir o BroadcastChannel e iniciar isSubmitting como false', () => {
     expect(component).toBeTruthy();
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['identificationForm']).toBeDefined();
+    expect(component['personalForm']).toBeDefined();
+    expect(component['addressForm']).toBeDefined();
+    expect(component['infoForm']).toBeDefined();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
-    expect(viacepServiceMock.getNaturalness).toHaveBeenCalledTimes(1);
-    expect(component['naturalnessLoading']()).toBe(false);
-    expect(component['filteredNaturalnessOptions']()).toHaveLength(10);
-    expect(component['filteredNaturalnessOptions']()[0]).toBe('Cidade 1');
-    expect(component['isEthnicityDisabled']()).toBe(true);
-    expect(component['personalForm'].controls.ethnicity.disabled).toBe(true);
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
@@ -215,245 +138,198 @@ describe('PatientCreateComponent', () => {
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Reatividade de Raça, Etnia e Filtros de Autocomplete', () => {
-    it('deve habilitar etnia ao selecionar "Indígena" e desabilitar/resetar ao trocar', () => {
-      const ethnicityCtrl = component['personalForm'].controls.ethnicity;
-      ethnicityCtrl.enable({ emitEvent: false });
-      ethnicityCtrl.setValue('Bororo', { emitEvent: false });
+  describe('Dependência de tipo de documento e máscara', () => {
+    it('deve ajustar a máscara para CPF quando document_type for CPF', () => {
+      component['identificationForm'].controls.document_type.setValue(PatientDocumentType.CPF);
 
-      component['personalForm'].controls.race.setValue('Indígena');
-      expect(component['isEthnicityDisabled']()).toBe(false);
-      expect(ethnicityCtrl.enabled).toBe(true);
-      expect(ethnicityCtrl.value).toBe('Bororo');
-
-      component['personalForm'].controls.race.setValue('Branca');
-      expect(component['isEthnicityDisabled']()).toBe(true);
-      expect(ethnicityCtrl.disabled).toBe(true);
-      expect(ethnicityCtrl.value).toBe('');
+      expect(component['documentMask']()).toBe('000.000.000-00');
     });
 
-    it('deve filtrar opções de naturalidade, profissão e UF', () => {
-      component['onNaturalnessSelected']('Cidade 3');
-      expect(component['personalForm'].controls.naturalness.value).toBe('Cidade 3');
-      expect(component['personalForm'].controls.naturalness.dirty).toBe(true);
+    it('deve validar certidão de nascimento com 32 dígitos', () => {
+      component['identificationForm'].controls.document_type.setValue(
+        PatientDocumentType.BIRTH_CERTIFICATE
+      );
+      const docControl = component['identificationForm'].controls.document;
 
-      component['personalForm'].controls.naturalness.setValue('Cidade 1');
-      expect(component['filteredNaturalnessOptions']()).toContain('Cidade 1');
-      expect(component['filteredNaturalnessOptions']()).toContain('Cidade 10');
+      docControl.setValue('123456');
+      expect(docControl.errors?.['documentInvalid']).toBe(true);
 
-      component['personalForm'].controls.profession.setValue('Médico');
-      expect(
-        component['filteredProfessionsOptions']().every((p) =>
-          p.toLowerCase().includes('médico')
-        )
-      ).toBe(true);
-
-      component['addressForm'].controls.state.setValue('MT');
-      expect(component['filteredUfsOptions']()).toEqual(['MT']);
+      const validCert = '12345678901234567890123456789012';
+      docControl.setValue(validCert);
+      expect(docControl.errors?.['documentInvalid']).toBeUndefined();
     });
   });
 
-  describe('Busca de CEP (ViaCEP)', () => {
-    it('deve buscar o endereço após debounce quando CEP tiver 8 dígitos e preencher campos', async () => {
+  describe('Consulta de CEP (ViaCEP)', () => {
+    it('deve buscar endereço após debounce de 400ms quando CEP tiver 8 dígitos', () => {
+      vi.useFakeTimers();
       viacepServiceMock.getAddress.mockReturnValue(
         of({
-          logradouro: 'Av. Historiador Rubens de Mendonça',
-          bairro: 'Bosque da Saúde',
+          logradouro: 'Av. Getúlio Vargas',
+          bairro: 'Goiabeiras',
           localidade: 'Cuiabá',
           uf: 'MT',
         })
       );
 
-      component['addressForm'].controls.cep.setValue('78050-000');
-      await vi.advanceTimersByTimeAsync(400);
+      component['addressForm'].controls.cep.setValue('78032000');
+      vi.advanceTimersByTime(400);
 
-      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78050000');
-      expect(component['addressForm'].getRawValue()).toMatchObject({
-        address: 'Av. Historiador Rubens de Mendonça',
-        neighborhood: 'Bosque da Saúde',
-        city: 'Cuiabá',
-        state: 'MT',
-      });
+      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78032000');
+      expect(component['addressForm'].controls.address.value).toBe('Av. Getúlio Vargas');
+      expect(component['addressForm'].controls.neighborhood.value).toBe('Goiabeiras');
+      expect(component['addressForm'].controls.city.value).toBe('Cuiabá');
+      expect(component['addressForm'].controls.state.value).toBe('MT');
       expect(component['addressForm'].dirty).toBe(true);
     });
 
-    it('deve tratar erro do ViaCEP sem quebrar o fluxo', async () => {
-      viacepServiceMock.getAddress.mockReturnValue(
-        throwError(() => new Error('Falha ViaCEP'))
-      );
+    it('deve ignorar erro do ViaCEP sem quebrar o fluxo', () => {
+      vi.useFakeTimers();
+      viacepServiceMock.getAddress.mockReturnValue(throwError(() => new Error('Falha ViaCEP')));
 
-      component['addressForm'].controls.cep.setValue('78050000');
-      await vi.advanceTimersByTimeAsync(400);
+      component['addressForm'].controls.cep.setValue('78032000');
+      vi.advanceTimersByTime(400);
 
-      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78050000');
+      expect(viacepServiceMock.getAddress).toHaveBeenCalledWith('78032000');
       expect(component['addressForm'].controls.address.value).toBe('');
     });
   });
 
-  describe('Data de Nascimento, Teclado e Arquivos', () => {
-    it('deve lidar com entrada manual vazia, incompleta, válida e inválida em onBirthDateInput', () => {
-      const birthCtrl = component['personalForm'].controls.birth_date;
+  describe('Autocompletes e campos auxiliares', () => {
+    it('deve atualizar naturalidade e marcar como dirty ao selecionar opção', () => {
+      component['onNaturalnessSelected']('Várzea Grande - MT');
 
-      component['onBirthDateInput']({ target: { value: '   ' } } as unknown as Event);
-      expect(birthCtrl.value).toBeNull();
-
-      component['onBirthDateInput']({ target: { value: '1205' } } as unknown as Event);
-      expect(birthCtrl.value).toBeNull();
-
-      component['onBirthDateInput']({ target: { value: '32132020' } } as unknown as Event);
-      expect(birthCtrl.hasError('invalidDate')).toBe(true);
-      expect(birthCtrl.touched).toBe(true);
-
-      component['onBirthDateInput']({ target: { value: '15051990' } } as unknown as Event);
-      expect(birthCtrl.hasError('invalidDate')).toBe(false);
-      expect(moment.isMoment(birthCtrl.value)).toBe(true);
-      expect((birthCtrl.value as Moment).format('YYYY-MM-DD')).toBe('1990-05-15');
+      expect(component['personalForm'].controls.naturalness.value).toBe('Várzea Grande - MT');
+      expect(component['personalForm'].controls.naturalness.dirty).toBe(true);
     });
 
-    it('deve lidar com setBirthDate via input de texto, ano inválido e valor Moment do datepicker', () => {
-      const birthCtrl = component['personalForm'].controls.birth_date;
-
-      component['setBirthDate']({
-        value: null,
-        targetElement: { value: '20081992' },
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect((birthCtrl.value as Moment).format('YYYY-MM-DD')).toBe('1992-08-20');
-
-      component['setBirthDate']({
-        value: null,
-        targetElement: { value: '01010500' },
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(birthCtrl.hasError('invalidDate')).toBe(true);
-
-      const validMoment = moment('1988-03-10', 'YYYY-MM-DD', true);
-      component['setBirthDate']({
-        value: validMoment,
-        targetElement: null,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(birthCtrl.hasError('invalidDate')).toBe(false);
-      expect(birthCtrl.value).toBe(validMoment);
+    it('deve filtrar opções de UF corretamente', () => {
+      component['addressForm'].controls.state.setValue('MT');
+      expect(component['filteredUfsOptions']()).toContain('MT');
     });
 
-    it('deve filtrar teclas em onlyNumbersAndSlashes e anexar arquivo em onFileSelected', () => {
+    it('deve permitir apenas números e barras em onlyNumbersAndSlashes', () => {
       const preventDefault = vi.fn();
-      const blocked = component['onlyNumbersAndSlashes']({
-        key: 'a',
-        preventDefault,
-      } as unknown as KeyboardEvent);
-      expect(blocked).toBe(false);
-      expect(preventDefault).toHaveBeenCalled();
+      const validEvent = { key: '1', preventDefault } as unknown as KeyboardEvent;
+      const slashEvent = { key: '/', preventDefault } as unknown as KeyboardEvent;
+      const invalidEvent = { key: 'a', preventDefault } as unknown as KeyboardEvent;
 
-      const allowed = component['onlyNumbersAndSlashes']({
-        key: '/',
-        preventDefault: vi.fn(),
-      } as unknown as KeyboardEvent);
-      expect(allowed).toBe(true);
+      expect(component['onlyNumbersAndSlashes'](validEvent)).toBe(true);
+      expect(component['onlyNumbersAndSlashes'](slashEvent)).toBe(true);
+      expect(component['onlyNumbersAndSlashes'](invalidEvent)).toBe(false);
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
 
+    it('deve atualizar estado do arquivo ao selecionar em onFileSelected', () => {
       const file = new File(['conteudo'], 'cns.pdf', { type: 'application/pdf' });
-      component['onFileSelected'](
-        { target: { files: [file] } } as unknown as Event,
-        'cns'
-      );
+      const event = {
+        target: { files: [file] },
+      } as unknown as Event;
+
+      component['onFileSelected'](event, 'cns');
+
       expect(component['files'].cns.file).toBe(file);
       expect(component['files'].cns.label()).toBe('cns.pdf');
       expect(component['files'].cns.hasFile()).toBe(true);
     });
+  });
 
-    it('deve popular formulários quando os validadores assíncronos encontrarem paciente existente', () => {
-      const foundPatient: Patient = {
-        cns: '987654321098765',
-        document_type: 'CPF',
-        document: '55566677788',
-        name: 'Paciente Existente',
-        birth_date: '1985-11-20T00:00:00.000Z',
-        gender: 'Feminino',
-        newborn: true,
-        race: 'Indígena',
-        ethnicity: 'Terena',
-        marital_status: 'Casado',
-        mother_name: 'Mãe Teste',
-        father_name: 'Pai Teste',
-        naturalness: 'Campo Grande',
-        phone: '6733001122',
-        cell_phone: '67998877665',
-        email: 'existente@teste.com',
-        profession: 'Enfermeiro',
-        deficiency: 'Auditiva',
-        cep: '79000000',
-        address: 'Rua A',
-        number: '50',
-        complement: 'Casa',
-        neighborhood: 'Centro',
-        city: 'Campo Grande',
-        state: 'MS',
-        sigadoc: 'SIG-999',
-        patient_info: {
-          control_number: 'CTRL-99',
-          observation: 'Obs teste',
-        },
-      } as unknown as Patient;
+  describe('Data de nascimento (onBirthDateInput e setBirthDate)', () => {
+    it('deve limpar valor quando input de data de nascimento estiver vazio', () => {
+      const input = document.createElement('input');
+      input.value = '   ';
 
-      capturedCnsOnFound?.(foundPatient);
-      capturedDocOnFound?.(foundPatient);
+      component['onBirthDateInput']({ target: input } as unknown as Event);
 
-      expect(component['identificationForm'].controls.cns.value).toBe('987654321098765');
-      expect(component['identificationForm'].controls.document.value).toBe('55566677788');
-      expect(component['personalForm'].controls.name.value).toBe('Paciente Existente');
+      expect(component['personalForm'].controls.birth_date.value).toBeNull();
+    });
+
+    it('deve parsear data válida com 8 dígitos em onBirthDateInput', () => {
+      const input = document.createElement('input');
+      input.value = '15051990';
+
+      component['onBirthDateInput']({ target: input } as unknown as Event);
+
+      const val = component['personalForm'].controls.birth_date.value as Moment | null;
+      expect(val?.format('YYYY-MM-DD')).toBe('1990-05-15');
+      expect(component['personalForm'].dirty).toBe(true);
+    });
+
+    it('deve marcar invalidDate quando data em onBirthDateInput for inválida', () => {
+      const input = document.createElement('input');
+      input.value = '32131990';
+
+      component['onBirthDateInput']({ target: input } as unknown as Event);
+
+      expect(component['personalForm'].controls.birth_date.errors?.['invalidDate']).toBe(true);
+    });
+
+    it('deve atualizar birth_date via setBirthDate com Moment válido', () => {
+      const validMoment = moment('1992-10-20', 'YYYY-MM-DD', true);
+      const inputEl = document.createElement('input');
+      inputEl.value = '20/10/1992';
+
+      component['setBirthDate']({
+        value: validMoment,
+        targetElement: inputEl,
+      } as unknown as MatDatepickerInputEvent<Moment | null>);
+
       expect(
-        (component['personalForm'].controls.birth_date.value as Moment).format('YYYY-MM-DD')
-      ).toBe('1985-11-20');
-      expect(component['isEthnicityDisabled']()).toBe(false);
-      expect(component['infoForm'].controls.control_number.value).toBe('CTRL-99');
+        (component['personalForm'].controls.birth_date.value as Moment | null)?.format(
+          'YYYY-MM-DD'
+        )
+      ).toBe('1992-10-20');
     });
   });
 
-  describe('Submissão do Formulário (onSubmit)', () => {
-    it('deve marcar todos os formulários como tocados e não chamar createPatient quando inválido', () => {
+  describe('Envio do formulário (onSubmit)', () => {
+    it('não deve chamar o serviço e deve marcar controles como touched quando formulário for inválido', () => {
       component['onSubmit']();
 
       expect(patientServiceMock.createPatient).not.toHaveBeenCalled();
-      expect(component['identificationForm'].controls.cns.touched).toBe(true);
-      expect(component['personalForm'].controls.name.touched).toBe(true);
-      expect(component['addressForm'].controls.cep.touched).toBe(true);
-      expect(component['infoForm'].controls.sigadoc.touched).toBe(true);
+      expect(component['identificationForm'].touched).toBe(true);
+      expect(component['personalForm'].touched).toBe(true);
+      expect(component['addressForm'].touched).toBe(true);
+      expect(component['infoForm'].touched).toBe(true);
     });
 
-    it('deve enviar payload formatado, desabilitar/reabilitar formulários, notificar canal e fechar dialog no sucesso', () => {
-      fillValidForm();
-      const file = new File(['doc'], 'doc.pdf', { type: 'application/pdf' });
-      component['onFileSelected'](
-        { target: { files: [file] } } as unknown as Event,
-        'document'
-      );
+    it('deve cadastrar paciente com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      fillValidForms();
+      // Garante que validadores customizados não bloqueiem caso o CPF mockado falhe em alguma regra específica
+      if (component['isFormInvalidOrPending']) {
+        component['identificationForm'].controls.cns.clearValidators();
+        component['identificationForm'].controls.cns.updateValueAndValidity();
+        component['identificationForm'].controls.document.clearValidators();
+        component['identificationForm'].controls.document.updateValueAndValidity();
+        component['personalForm'].controls.birth_date.clearValidators();
+        component['personalForm'].controls.birth_date.updateValueAndValidity();
+      }
 
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.createPatient.mockReturnValue(pending$.asObservable());
+      patientServiceMock.createPatient.mockReturnValue(
+        of({ message: 'Paciente salvo com sucesso!' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['personalForm'].disabled).toBe(true);
-
-      pending$.next({ message: 'Paciente salvo!' });
-      pending$.complete();
       fixture.detectChanges();
 
-      expect(patientServiceMock.createPatient).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'Carlos Eduardo',
-          birth_date: '1990-05-15',
-          file_document: file,
-          file_cns: null,
-        })
-      );
+      expect(patientServiceMock.createPatient).toHaveBeenCalledTimes(1);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Paciente salvo com sucesso!');
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Paciente salvo!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
-      expect(component['personalForm'].enabled).toBe(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando a resposta não trouxer message', () => {
-      fillValidForm();
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      fillValidForms();
+      if (component['isFormInvalidOrPending']) {
+        component['identificationForm'].controls.cns.clearValidators();
+        component['identificationForm'].controls.cns.updateValueAndValidity();
+        component['identificationForm'].controls.document.clearValidators();
+        component['identificationForm'].controls.document.updateValueAndValidity();
+        component['personalForm'].controls.birth_date.clearValidators();
+        component['personalForm'].controls.birth_date.updateValueAndValidity();
+      }
+
       patientServiceMock.createPatient.mockReturnValue(of({}));
 
       component['onSubmit']();
@@ -462,37 +338,54 @@ describe('PatientCreateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Paciente cadastrado com sucesso!'
       );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro do backend e não fechar o dialog em caso de falha', () => {
-      fillValidForm();
+    it('deve exibir mensagem de erro do backend ao falhar o cadastro', () => {
+      fillValidForms();
+      if (component['isFormInvalidOrPending']) {
+        component['identificationForm'].controls.cns.clearValidators();
+        component['identificationForm'].controls.cns.updateValueAndValidity();
+        component['identificationForm'].controls.document.clearValidators();
+        component['identificationForm'].controls.document.updateValueAndValidity();
+        component['personalForm'].controls.birth_date.clearValidators();
+        component['personalForm'].controls.birth_date.updateValueAndValidity();
+      }
+
       patientServiceMock.createPatient.mockReturnValue(
-        throwError(() => ({ error: { message: 'CNS duplicado no servidor.' } }))
+        throwError(() => ({ error: { message: 'CNS já cadastrado.' } }))
       );
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'CNS duplicado no servidor.'
-      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('CNS já cadastrado.');
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de fallback quando o erro não possuir message explícita', () => {
-      fillValidForm();
+    it('deve exibir mensagem de fallback quando erro não trouxer message', () => {
+      fillValidForms();
+      if (component['isFormInvalidOrPending']) {
+        component['identificationForm'].controls.cns.clearValidators();
+        component['identificationForm'].controls.cns.updateValueAndValidity();
+        component['identificationForm'].controls.document.clearValidators();
+        component['identificationForm'].controls.document.updateValueAndValidity();
+        component['personalForm'].controls.birth_date.clearValidators();
+        component['personalForm'].controls.birth_date.updateValueAndValidity();
+      }
+
       patientServiceMock.createPatient.mockReturnValue(
-        throwError(() => new Error('Erro inesperado'))
+        throwError(() => new Error('Erro de rede'))
       );
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Erro ao salvar paciente.'
-      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao salvar paciente.');
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

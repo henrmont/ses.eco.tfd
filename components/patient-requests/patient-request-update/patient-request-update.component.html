@@ -20,7 +20,7 @@
           }
 
           <mat-autocomplete #patientAuto="matAutocomplete" [displayWith]="displayPatient">
-            @for (option of filteredPatientOptions(); track option.id ?? $index) {
+            @for (option of filteredPatientOptions(); track option.id ?? option.name) {
               <mat-option
                 [value]="option"
                 (onSelectionChange)="$event.isUserInput && $event.source.selected && setPatient(option)">
@@ -29,7 +29,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['patient_search']; track $index) {
+          @for (item of errorMessages['patient_search']; track item.type) {
             <mat-error [hidden]="!patientRequestForm.get('patient_search')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -53,7 +53,7 @@
           }
 
           <mat-autocomplete #cidAuto="matAutocomplete" [displayWith]="displayCid">
-            @for (option of filteredCidOptions(); track option.id ?? $index) {
+            @for (option of filteredCidOptions(); track option.id ?? option.code) {
               <mat-option
                 [value]="option"
                 (onSelectionChange)="$event.isUserInput && $event.source.selected && setCid(option)">
@@ -62,7 +62,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['cid_search']; track $index) {
+          @for (item of errorMessages['cid_search']; track item.type) {
             <mat-error [hidden]="!patientRequestForm.get('cid_search')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -86,7 +86,7 @@
           }
 
           <mat-autocomplete #hospitalAuto="matAutocomplete" [displayWith]="displayHospitalUnity">
-            @for (option of filteredHospitalOptions(); track option.id ?? $index) {
+            @for (option of filteredHospitalOptions(); track option.id ?? option.name) {
               <mat-option
                 [value]="option"
                 (onSelectionChange)="$event.isUserInput && $event.source.selected && setHospitalUnity(option)">
@@ -95,7 +95,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['hospital_search']; track $index) {
+          @for (item of errorMessages['hospital_search']; track item.type) {
             <mat-error [hidden]="!patientRequestForm.get('hospital_search')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -113,8 +113,8 @@
             placeholder="Sem solicitação de entrada aprovada">
           <mat-icon matSuffix class="locked-icon">lock</mat-icon>
 
-          @for (item of errorMessages['type']; track $index) {
-            <mat-error [hidden]="patientRequestForm.getRawValue().type">
+          @for (item of errorMessages['type']; track item.type) {
+            <mat-error [hidden]="selectedRequestType()">
               {{ item.message }}
             </mat-error>
           }
@@ -133,7 +133,7 @@
           <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
           <mat-datepicker #picker></mat-datepicker>
 
-          @for (item of errorMessages['consultation_date']; track $index) {
+          @for (item of errorMessages['consultation_date']; track item.type) {
             <mat-error [hidden]="!patientRequestForm.get('consultation_date')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -147,7 +147,7 @@
           <mat-label>Observação</mat-label>
           <textarea matInput rows="4" formControlName="observation"></textarea>
 
-          @for (item of errorMessages['observation']; track $index) {
+          @for (item of errorMessages['observation']; track item.type) {
             <mat-error [hidden]="!patientRequestForm.get('observation')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -165,13 +165,13 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="isFormInvalid()"
+    [disabled]="isFormInvalidOrPending()"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Salvar alterações
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Salvar alterações' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

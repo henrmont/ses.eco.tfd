@@ -10,12 +10,17 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
   Validators,
 } from '@angular/forms';
+import moment, { Moment } from 'moment';
+import { NgxMaskDirective } from 'ngx-mask';
 import {
   EMPTY,
   catchError,
@@ -27,13 +32,10 @@ import {
   startWith,
   switchMap,
 } from 'rxjs';
-import moment, { Moment } from 'moment';
-import { NgxMaskDirective } from 'ngx-mask';
 
 // Angular Material
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
-import { MatMomentDateModule } from '@angular/material-moment-adapter';
 import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -45,18 +47,18 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatStepperModule } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core & Models
+// Core, Services & Validators
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { ViacepService } from '../../../../core/services/viacep.service';
 import { CustomValidators } from '../../../../core/validators/custom.validator';
 
-// Services, Enums & Models
+// Enums & Models
 import { Deficiency } from '../../../enums/deficiency';
 import { Ethnicity } from '../../../enums/ethnicity';
 import { Gender } from '../../../enums/gender';
 import { MaritalStatus } from '../../../enums/marital-status';
-import { Profession } from '../../../enums/profession';
+import { PatientDocumentType } from '../../../enums/patient-document-type';
 import { Race } from '../../../enums/race';
 import { Ufs } from '../../../enums/ufs';
 import { Patient } from '../../../models/patient.model';
@@ -67,39 +69,52 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  dateFormat: 'DD/MM/YYYY',
+  isoDateFormat: 'YYYY-MM-DD',
+  cpfMask: '000.000.000-00',
+  birthCertificateMask: '000000 00 00 0000 0 00000 000 0000000 00',
+  birthCertificateDigitsLength: 32,
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  successMessage: 'Paciente cadastrado com sucesso!',
+  createErrorMessage: 'Erro ao salvar paciente.',
 } as const;
 
 type FileType = 'cns' | 'document' | 'deficiency' | 'address' | 'sigadoc';
 
 interface IdentificationForm {
   cns: FormControl<string>;
+  file_cns_id: FormControl<number | null>;
   document_type: FormControl<string>;
   document: FormControl<string>;
+  file_document_id: FormControl<number | null>;
 }
 
 interface PersonalForm {
   name: FormControl<string>;
   birth_date: FormControl<Moment | null>;
-  gender: FormControl<string>;
-  newborn: FormControl<boolean>;
+  marital_status: FormControl<string>;
   race: FormControl<string>;
   ethnicity: FormControl<string>;
-  marital_status: FormControl<string>;
-  mother_name: FormControl<string>;
-  father_name: FormControl<string>;
   naturalness: FormControl<string>;
+  gender: FormControl<string>;
+  profession: FormControl<string>;
+  email: FormControl<string>;
   phone: FormControl<string>;
   cell_phone: FormControl<string>;
-  email: FormControl<string>;
-  profession: FormControl<string>;
+  mother_name: FormControl<string>;
+  father_name: FormControl<string>;
+  newborn: FormControl<boolean>;
   deficiency: FormControl<string>;
+  file_deficiency_id: FormControl<number | null>;
 }
 
 interface AddressForm {
   cep: FormControl<string>;
   address: FormControl<string>;
-  number: FormControl<string>;
+  file_address_id: FormControl<number | null>;
   complement: FormControl<string>;
+  number: FormControl<string>;
   neighborhood: FormControl<string>;
   city: FormControl<string>;
   state: FormControl<string>;
@@ -108,11 +123,8 @@ interface AddressForm {
 interface InfoForm {
   control_number: FormControl<string>;
   sigadoc: FormControl<string>;
+  file_sigadoc_id: FormControl<number | null>;
   observation: FormControl<string>;
-}
-
-interface NaturalnessOption {
-  nome: string;
 }
 
 interface AttachedFileState {
@@ -137,7 +149,6 @@ interface ErrorMessage {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatMomentDateModule,
     MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
@@ -176,42 +187,41 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
   protected infoForm!: FormGroup<InfoForm>;
 
   protected readonly isSubmitting = signal<boolean>(false);
-  protected readonly isEthnicityDisabled = signal<boolean>(true);
   protected readonly naturalnessLoading = signal<boolean>(false);
+  protected readonly documentMask = signal<string>(COMPONENT_CONFIG.birthCertificateMask);
 
+  private readonly naturalnessOptions = signal<string[]>([]);
   protected readonly filteredNaturalnessOptions = signal<string[]>([]);
-  protected readonly filteredProfessionsOptions = signal<string[]>(Object.values(Profession));
+  protected readonly filteredProfessionsOptions = signal<string[]>([]);
   protected readonly filteredUfsOptions = signal<string[]>(Object.keys(Ufs));
 
-  private naturalnessOptions: string[] = [];
-
+  // Opções dos Enums Centralizadas
   protected readonly options = {
-    races: Object.values(Race),
-    deficiencies: Object.values(Deficiency),
+    documentTypes: Object.values(PatientDocumentType),
     maritalStatuses: Object.values(MaritalStatus),
-    genders: Object.values(Gender),
+    races: Object.values(Race),
     ethnicities: Object.values(Ethnicity),
-    professions: Object.values(Profession),
+    genders: Object.values(Gender),
+    deficiencies: Object.values(Deficiency),
+    professions: [] as string[],
     ufs: Object.keys(Ufs),
   } as const;
 
+  // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     cns: [
       { type: 'required', message: 'O número do CNS é obrigatório.' },
       { type: 'cnsInvalid', message: 'Número de CNS inválido.' },
-      { type: 'cnsExists', message: 'Este CNS já está cadastrado.' },
+      { type: 'cnsExists', message: 'CNS já está cadastrado no sistema.' },
     ],
     document_type: [
       { type: 'required', message: 'Selecione o tipo de documento.' },
     ],
     document: [
-      { type: 'required', message: 'O documento é obrigatório.' },
+      { type: 'required', message: 'O número do documento é obrigatório.' },
       { type: 'cpfInvalid', message: 'Formato de CPF inválido.' },
-      { type: 'cnjInvalid', message: 'Formato de CNJ inválido.' },
-      { type: 'documentExists', message: 'Este documento já está cadastrado.' },
-    ],
-    sigadoc: [
-      { type: 'required', message: 'O número do SigaDoc é obrigatório.' },
+      { type: 'documentInvalid', message: 'Número de certidão de nascimento inválido.' },
+      { type: 'documentExists', message: 'Documento já está cadastrado no sistema.' },
     ],
     name: [
       { type: 'required', message: 'O nome do paciente é obrigatório.' },
@@ -221,14 +231,14 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       { type: 'invalidDate', message: 'Digite uma data válida.' },
       { type: 'futureDate', message: 'A data de nascimento está no futuro.' },
     ],
-    gender: [
-      { type: 'required', message: 'Selecione o gênero.' },
-    ],
     race: [
-      { type: 'required', message: 'A raça/cor é obrigatória.' },
+      { type: 'required', message: 'Selecione a raça.' },
     ],
     naturalness: [
       { type: 'required', message: 'A naturalidade é obrigatória.' },
+    ],
+    gender: [
+      { type: 'required', message: 'Selecione o gênero.' },
     ],
     cep: [
       { type: 'required', message: 'O CEP é obrigatório.' },
@@ -243,14 +253,19 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
     neighborhood: [
       { type: 'required', message: 'O bairro é obrigatório.' },
     ],
+    sigadoc: [
+      { type: 'required', message: 'O número do SigaDoc é obrigatório.' },
+      { type: 'pattern', message: 'Formato do SigaDoc inválido.' },
+    ],
   };
 
+  // Gerenciamento de Anexos/Arquivos
   protected readonly files: Record<FileType, AttachedFileState> = {
-    cns: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    document: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    deficiency: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    address: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    sigadoc: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
+    cns: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    document: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    deficiency: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    address: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    sigadoc: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
   };
 
   // ==========================================
@@ -258,10 +273,9 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForms();
-    this.setupRaceListener();
+    this.registerDocumentTypeDependency();
+    this.registerCepListener();
     this.setupAutocompleteFilters();
-    this.setupCepListener();
-    this.fetchNaturalness();
   }
 
   ngOnDestroy(): void {
@@ -269,7 +283,7 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
+  // Getters para Facilitação do Template
   // ==========================================
   protected get isFormInvalidOrPending(): boolean {
     return (
@@ -282,6 +296,14 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       this.infoForm.invalid ||
       this.infoForm.pending
     );
+  }
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
+  protected onNaturalnessSelected(value: string): void {
+    this.personalForm.controls.naturalness.setValue(value);
+    this.personalForm.controls.naturalness.markAsDirty();
   }
 
   protected onBirthDateInput(event: Event): void {
@@ -301,7 +323,7 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
     }
 
     const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, 'DD/MM/YYYY', true);
+    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormat, true);
 
     if (!parsed.isValid() || parsed.year() < 1000) {
       control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
@@ -316,40 +338,53 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
   }
 
   protected setBirthDate(event: MatDatepickerInputEvent<Moment | null>): void {
-    const control = this.personalForm.controls.birth_date;
     const inputEl = event.targetElement as HTMLInputElement | null;
     const rawValue = inputEl?.value.trim() ?? '';
+    const control = this.personalForm.controls.birth_date;
 
-    if (rawValue) {
-      const digitsOnly = rawValue.replace(/\D/g, '');
-      const formatted =
-        digitsOnly.length === 8
-          ? `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`
-          : rawValue;
-      const parsed = moment(formatted, 'DD/MM/YYYY', true);
-
-      if (!parsed.isValid() || parsed.year() < 1000) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        return;
-      }
-
-      this.clearBirthDateError('invalidDate');
-      control.setValue(parsed, { emitEvent: false });
+    if (!rawValue && !event.value) {
+      control.setValue(null, { emitEvent: false });
       control.updateValueAndValidity();
-      this.personalForm.markAsDirty();
       return;
     }
 
-    if (event.value && moment.isMoment(event.value) && event.value.isValid()) {
-      if (event.value.year() < 1000) {
+    if (rawValue && !/^\d{2}\/\d{2}\/\d{4}$/.test(rawValue)) {
+      control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
+      control.markAsTouched();
+      if (inputEl) {
+        inputEl.value = rawValue;
+      }
+      return;
+    }
+
+    const value = event.value;
+    if (value && moment.isMoment(value)) {
+      if (value.year() < 1000 || !value.isValid()) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
+        if (inputEl && rawValue) {
+          inputEl.value = rawValue;
+        }
         return;
       }
 
       this.clearBirthDateError('invalidDate');
-      control.setValue(event.value, { emitEvent: false });
+      control.setValue(value);
+      control.updateValueAndValidity();
+      this.personalForm.markAsDirty();
+    } else if (rawValue) {
+      const parsed = moment(rawValue, COMPONENT_CONFIG.dateFormat, true);
+      if (!parsed.isValid() || parsed.year() < 1000) {
+        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
+        control.markAsTouched();
+        if (inputEl) {
+          inputEl.value = rawValue;
+        }
+        return;
+      }
+
+      this.clearBirthDateError('invalidDate');
+      control.setValue(parsed);
       control.updateValueAndValidity();
       this.personalForm.markAsDirty();
     }
@@ -373,11 +408,6 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       this.files[type].label.set(file.name);
       this.files[type].hasFile.set(true);
     }
-  }
-
-  protected onNaturalnessSelected(option: string): void {
-    this.personalForm.controls.naturalness.setValue(option);
-    this.personalForm.controls.naturalness.markAsDirty();
   }
 
   protected onSubmit(): void {
@@ -405,15 +435,16 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
           this.messageService.showMessage(
-            response?.message || 'Paciente cadastrado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao salvar paciente.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.createErrorMessage
+          );
         },
       });
   }
@@ -421,54 +452,53 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
+  private resolveDocumentMask(documentType?: string | null): string {
+    if (documentType === PatientDocumentType.CPF) {
+      return COMPONENT_CONFIG.cpfMask;
+    }
+
+    return COMPONENT_CONFIG.birthCertificateMask;
+  }
+
+  private documentByTypeValidator(): ValidatorFn {
+    return (control: AbstractControl): ValidationErrors | null => {
+      const value = String(control.value ?? '').replace(/\D/g, '');
+      if (!value) {
+        return null;
+      }
+
+      const docType = this.identificationForm?.controls.document_type.value;
+      if (docType === PatientDocumentType.CPF) {
+        return CustomValidators.cpfValidator()(control);
+      }
+
+      if (docType === PatientDocumentType.BIRTH_CERTIFICATE) {
+        return value.length === COMPONENT_CONFIG.birthCertificateDigitsLength
+          ? null
+          : { documentInvalid: true };
+      }
+
+      return null;
+    };
+  }
+
   private clearBirthDateError(errorKey: string): void {
     const control = this.personalForm.controls.birth_date;
-    const currentErrors = control.errors;
-    if (!currentErrors || !(errorKey in currentErrors)) {
+    if (!control.errors || !(errorKey in control.errors)) {
       return;
     }
 
-    const { [errorKey]: _, ...remainingErrors } = currentErrors;
+    const { [errorKey]: _, ...remainingErrors } = control.errors;
     control.setErrors(Object.keys(remainingErrors).length > 0 ? remainingErrors : null);
   }
 
-  private getCreatePayload(): Patient {
-    const identification = this.identificationForm.getRawValue();
-    const personal = this.personalForm.getRawValue();
-    const address = this.addressForm.getRawValue();
-    const info = this.infoForm.getRawValue();
-
-    const payload: Record<string, unknown> = {
-      ...identification,
-      ...personal,
-      birth_date: this.formatDateToIso(personal.birth_date),
-      ...address,
-      ...info,
-      file_cns: this.files.cns.file,
-      file_document: this.files.document.file,
-      file_deficiency: this.files.deficiency.file,
-      file_address: this.files.address.file,
-      file_sigadoc: this.files.sigadoc.file,
-    };
-
-    return payload as unknown as Patient;
-  }
-
   private initForms(): void {
-    const handleFound = (patient: Patient) => this.populateFromResponse(patient);
-
     this.identificationForm = this.fb.group<IdentificationForm>({
-      cns: this.fb.control(
-        '',
-        [Validators.required, CustomValidators.cnsValidator()],
-        [this.patientService.cnsPatientExistsValidator(null, handleFound)]
-      ),
+      cns: this.fb.control('', [Validators.required, CustomValidators.cnsValidator()]),
+      file_cns_id: new FormControl<number | null>(null),
       document_type: this.fb.control('', [Validators.required]),
-      document: this.fb.control(
-        '',
-        [Validators.required, CustomValidators.cpfOrCnjValidator()],
-        [this.patientService.documentPatientExistsValidator(null, handleFound)]
-      ),
+      document: this.fb.control('', [Validators.required, this.documentByTypeValidator()]),
+      file_document_id: new FormControl<number | null>(null),
     });
 
     this.personalForm = this.fb.group<PersonalForm>({
@@ -478,26 +508,28 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
         CustomValidators.dateValidator(),
         CustomValidators.birthDateValidator(),
       ]),
-      gender: this.fb.control('', [Validators.required]),
-      newborn: this.fb.control(false),
-      race: this.fb.control('', [Validators.required]),
-      ethnicity: this.fb.control({ value: '', disabled: true }),
       marital_status: this.fb.control(''),
-      mother_name: this.fb.control(''),
-      father_name: this.fb.control(''),
+      race: this.fb.control('', [Validators.required]),
+      ethnicity: this.fb.control(''),
       naturalness: this.fb.control('', [Validators.required]),
+      gender: this.fb.control('', [Validators.required]),
+      profession: this.fb.control(''),
+      email: this.fb.control(''),
       phone: this.fb.control(''),
       cell_phone: this.fb.control(''),
-      email: this.fb.control('', [Validators.email]),
-      profession: this.fb.control(''),
+      mother_name: this.fb.control(''),
+      father_name: this.fb.control(''),
+      newborn: this.fb.control(false),
       deficiency: this.fb.control(''),
+      file_deficiency_id: new FormControl<number | null>(null),
     });
 
     this.addressForm = this.fb.group<AddressForm>({
       cep: this.fb.control('', [Validators.required, Validators.pattern(/^\d{5}-?\d{3}$/)]),
       address: this.fb.control('', [Validators.required]),
-      number: this.fb.control('', [Validators.required]),
+      file_address_id: new FormControl<number | null>(null),
       complement: this.fb.control(''),
+      number: this.fb.control('', [Validators.required]),
       neighborhood: this.fb.control('', [Validators.required]),
       city: this.fb.control(''),
       state: this.fb.control(''),
@@ -506,33 +538,25 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
     this.infoForm = this.fb.group<InfoForm>({
       control_number: this.fb.control(''),
       sigadoc: this.fb.control('', [Validators.required]),
+      file_sigadoc_id: new FormControl<number | null>(null),
       observation: this.fb.control(''),
     });
   }
 
-  private setupRaceListener(): void {
-    this.personalForm.controls.race.valueChanges
+  private registerDocumentTypeDependency(): void {
+    const docTypeControl = this.identificationForm.controls.document_type;
+    this.documentMask.set(this.resolveDocumentMask(docTypeControl.value));
+
+    docTypeControl.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((selectedRace) => {
-        this.evaluateEthnicityControl(selectedRace);
+      .subscribe((docType) => {
+        this.documentMask.set(this.resolveDocumentMask(docType));
+        const docControl = this.identificationForm.controls.document;
+        docControl.updateValueAndValidity();
       });
   }
 
-  private evaluateEthnicityControl(selectedRace: string): void {
-    const ethnicityCtrl = this.personalForm.controls.ethnicity;
-    const isIndigena = selectedRace === 'Indígena';
-
-    this.isEthnicityDisabled.set(!isIndigena);
-
-    if (isIndigena) {
-      ethnicityCtrl.enable({ emitEvent: false });
-    } else {
-      ethnicityCtrl.disable({ emitEvent: false });
-      ethnicityCtrl.reset('', { emitEvent: false });
-    }
-  }
-
-  private setupCepListener(): void {
+  private registerCepListener(): void {
     this.addressForm.controls.cep.valueChanges
       .pipe(
         map((val) => (val ? String(val).replace(/\D/g, '') : '')),
@@ -562,7 +586,7 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       .pipe(startWith(''), takeUntilDestroyed(this.destroyRef))
       .subscribe((value) => {
         this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, value ?? '').slice(0, 10)
+          this.filterOptions(this.naturalnessOptions(), value ?? '')
         );
       });
 
@@ -581,134 +605,84 @@ export class PatientCreateComponent implements OnInit, OnDestroy {
       });
   }
 
-  private fetchNaturalness(): void {
-    this.naturalnessLoading.set(true);
-
-    this.viacepService
-      .getNaturalness()
-      .pipe(
-        finalize(() => this.naturalnessLoading.set(false)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((response: NaturalnessOption[]) => {
-        this.naturalnessOptions = (response || []).map((item) => item.nome);
-        const currentVal = this.personalForm.controls.naturalness.value || '';
-        this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, currentVal).slice(0, 10)
-        );
-      });
-  }
-
   private filterOptions(options: readonly string[], value: string): string[] {
     const filterValue = value.toLowerCase();
     return options.filter((option) => option.toLowerCase().includes(filterValue));
   }
 
-  private populateFromResponse(response: Patient): void {
-    if (!response) return;
+  private getCreatePayload(): Patient {
+    const rawIdentification = this.identificationForm.getRawValue();
+    const rawPersonal = this.personalForm.getRawValue();
+    const rawAddress = this.addressForm.getRawValue();
+    const rawInfo = this.infoForm.getRawValue();
 
-    const cnsCtrl = this.identificationForm.controls.cns;
-    const docTypeCtrl = this.identificationForm.controls.document_type;
-    const docCtrl = this.identificationForm.controls.document;
-
-    if (!cnsCtrl.dirty && response.cns) {
-      cnsCtrl.setValue(response.cns, { emitEvent: false });
-    }
-
-    if (!docTypeCtrl.dirty && response.document_type) {
-      docTypeCtrl.setValue(response.document_type, { emitEvent: false });
-    }
-
-    if (!docCtrl.dirty && response.document) {
-      docCtrl.setValue(response.document, { emitEvent: false });
-    }
-
-    this.personalForm.patchValue(
-      {
-        name: response.name || '',
-        gender: response.gender || '',
-        newborn: Boolean(response.newborn),
-        race: response.race || '',
-        ethnicity: response.ethnicity || '',
-        marital_status: response.marital_status || '',
-        mother_name: response.mother_name || '',
-        father_name: response.father_name || '',
-        naturalness: response.naturalness || '',
-        phone: response.phone || '',
-        cell_phone: response.cell_phone || '',
-        email: response.email || '',
-        profession: response.profession || '',
-        deficiency: response.deficiency || '',
-      },
-      { emitEvent: false }
-    );
-
-    this.addressForm.patchValue(
-      {
-        cep: response.cep || '',
-        address: response.address || '',
-        number: response.number || '',
-        complement: response.complement || '',
-        neighborhood: response.neighborhood || '',
-        city: response.city || '',
-        state: response.state || '',
-      },
-      { emitEvent: false }
-    );
-
-    this.infoForm.patchValue(
-      {
-        sigadoc: response.sigadoc || '',
-        control_number: response.patient_info?.control_number || '',
-        observation: response.patient_info?.observation || '',
-      },
-      { emitEvent: false }
-    );
-
-    if (response.birth_date) {
-      const parsedDate = this.parseIsoDate(String(response.birth_date));
-      this.personalForm.controls.birth_date.setValue(parsedDate, { emitEvent: false });
-    }
-
-    this.evaluateEthnicityControl(response.race || '');
+    return {
+      cns: rawIdentification.cns,
+      file_cns_id: rawIdentification.file_cns_id,
+      document_type: rawIdentification.document_type,
+      document: rawIdentification.document,
+      file_document_id: rawIdentification.file_document_id,
+      name: rawPersonal.name,
+      birth_date: this.formatDateToIso(rawPersonal.birth_date),
+      marital_status: rawPersonal.marital_status,
+      race: rawPersonal.race,
+      ethnicity: rawPersonal.ethnicity,
+      naturalness: rawPersonal.naturalness,
+      gender: rawPersonal.gender,
+      profession: rawPersonal.profession,
+      email: rawPersonal.email,
+      phone: rawPersonal.phone,
+      cell_phone: rawPersonal.cell_phone,
+      mother_name: rawPersonal.mother_name,
+      father_name: rawPersonal.father_name,
+      newborn: rawPersonal.newborn,
+      deficiency: rawPersonal.deficiency,
+      file_deficiency_id: rawPersonal.file_deficiency_id,
+      cep: rawAddress.cep,
+      address: rawAddress.address,
+      file_address_id: rawAddress.file_address_id,
+      complement: rawAddress.complement,
+      number: rawAddress.number,
+      neighborhood: rawAddress.neighborhood,
+      city: rawAddress.city,
+      state: rawAddress.state,
+      control_number: rawInfo.control_number,
+      sigadoc: rawInfo.sigadoc,
+      file_sigadoc_id: rawInfo.file_sigadoc_id,
+      observation: rawInfo.observation,
+      file_cns: this.files.cns.file,
+      file_document: this.files.document.file,
+      file_deficiency: this.files.deficiency.file,
+      file_address: this.files.address.file,
+      file_sigadoc: this.files.sigadoc.file,
+    } as unknown as Patient;
   }
 
   private parseIsoDate(rawDate: string): Moment | null {
     const cleanDate = rawDate.split(' ')[0].split('T')[0];
-    const parsed = moment(cleanDate, 'YYYY-MM-DD', true);
-
+    const parsed = moment(cleanDate, COMPONENT_CONFIG.isoDateFormat, true);
     return parsed.isValid() ? parsed : null;
   }
 
-  private formatDateToIso(value: unknown): string | null {
-    if (!value) return null;
-
-    if (moment.isMoment(value) && value.isValid()) {
-      return value.format('YYYY-MM-DD');
+  private formatDateToIso(value: Moment | null): string | null {
+    if (!value || !moment.isMoment(value) || !value.isValid()) {
+      return null;
     }
 
-    const fallback = moment(value as string);
-    return fallback.isValid() ? fallback.format('YYYY-MM-DD') : null;
+    return value.format(COMPONENT_CONFIG.isoDateFormat);
   }
 
   private setFormsState(enable: boolean): void {
-    const forms = [
-      this.identificationForm,
-      this.personalForm,
-      this.addressForm,
-      this.infoForm,
-    ];
-
-    for (const form of forms) {
-      if (enable) {
-        form.enable({ emitEvent: false });
-      } else {
-        form.disable({ emitEvent: false });
-      }
-    }
-
     if (enable) {
-      this.evaluateEthnicityControl(this.personalForm.controls.race.value);
+      this.identificationForm.enable({ emitEvent: false });
+      this.personalForm.enable({ emitEvent: false });
+      this.addressForm.enable({ emitEvent: false });
+      this.infoForm.enable({ emitEvent: false });
+    } else {
+      this.identificationForm.disable({ emitEvent: false });
+      this.personalForm.disable({ emitEvent: false });
+      this.addressForm.disable({ emitEvent: false });
+      this.infoForm.disable({ emitEvent: false });
     }
   }
 }

@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -17,9 +26,14 @@ import { PatientService } from '../../../services/patient.service';
 
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Paciente',
+  invalidCareIdMessage: 'Identificador do atendimento inválido.',
+  successMessage: 'Paciente desalocado do arquivo com sucesso!',
+  moveErrorMessage: 'Erro ao tentar desalocar o paciente do arquivo.',
 } as const;
 
-export type PatientMoveFromArchiveDialogData = {
+type PatientMoveFromArchiveDialogData = {
   patient_care?: PatientCare;
 };
 
@@ -55,12 +69,14 @@ export class PatientMoveFromArchiveComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get patientName(): string {
-    return this.data?.patient_care?.patient?.name?.trim() || 'Paciente';
-  }
+  protected readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
+
+  protected readonly patientName = computed<string>(() => {
+    const name = this.data?.patient_care?.patient?.name?.trim();
+    return name || COMPONENT_CONFIG.fallbackPatientName;
+  });
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -73,10 +89,10 @@ export class PatientMoveFromArchiveComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
+    const patientCareId = this.patientCareId();
 
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do atendimento inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidCareIdMessage);
       return;
     }
 
@@ -90,15 +106,16 @@ export class PatientMoveFromArchiveComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Paciente desalocado do arquivo com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar desalocar o paciente do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.moveErrorMessage
+          );
         },
       });
   }

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -7,16 +15,22 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-// Core & Models
+// Core, Services & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-
-// Services & Models
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientService } from '../../../services/patient.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Paciente',
+  invalidIdMessage: 'Identificador do atendimento inválido.',
+  successMessage: 'Paciente arquivado com sucesso!',
+  archiveErrorMessage: 'Erro ao tentar arquivar o paciente.',
 } as const;
 
 export type PatientArchiveDialogData = {
@@ -55,12 +69,15 @@ export class PatientArchiveComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get patientName(): string {
-    return this.data?.patient_care?.patient?.name?.trim() || 'Paciente';
-  }
+  protected readonly patientCareId = computed(() => this.data?.patient_care?.id ?? null);
+
+  protected readonly patientName = computed<string>(() => {
+    const patient = this.data?.patient_care?.patient;
+    if (!patient) {
+      return COMPONENT_CONFIG.fallbackPatientName;
+    }
+    return patient.name ?? COMPONENT_CONFIG.fallbackPatientName;
+  });
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -73,10 +90,10 @@ export class PatientArchiveComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientCareId = this.data?.patient_care?.id;
+    const patientCareId = this.patientCareId();
 
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do atendimento inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -90,15 +107,16 @@ export class PatientArchiveComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
           this.messageService.showMessage(
-            response?.message || 'Paciente arquivado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar arquivar o paciente.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: { error?: { message?: string } }) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.archiveErrorMessage
+          );
         },
       });
   }

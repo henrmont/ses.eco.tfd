@@ -12,49 +12,48 @@
       <mat-card-content>
         <div class="line cols-1-col">
           <div>
-            <strong>Nome:</strong> {{ patient?.name || 'Não informado' }}
+            <strong>Nome:</strong> {{ patient()?.name || 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-2-3-2">
           <div>
-            <strong>Tipo de Documento:</strong> {{ patient?.document_type || 'Não informado' }}
+            <strong>Tipo de Documento:</strong>
+            @switch (patient()?.document_type?.trim()) {
+              @case (documentTypes.CPF) {
+                {{ documentTypes.CPF }}
+              }
+              @case (documentTypes.BIRTH_CERTIFICATE) {
+                {{ documentTypes.BIRTH_CERTIFICATE }}
+              }
+              @default {
+                {{ patient()?.document_type || 'Não informado' }}
+              }
+            }
           </div>
 
           <div class="action-cell">
             <strong>Documento:</strong>
-            <span>
-              @if (patient?.document; as doc) {
-                {{ doc | mask: documentMask }}
-              } @else {
-                Não informado
-              }
-            </span>
-            <button 
-              mat-icon-button 
+            <span>{{ ((patient()?.document ?? '') | mask: documentMask()) || 'Não informado' }}</span>
+            <button
+              mat-icon-button
               type="button"
               matTooltip="Baixar documento"
-              [disabled]="!patient?.file_document_id" 
-              (click)="download(patient?.file_document_id, 'documento')">
+              [disabled]="!patient()?.file_document_id"
+              (click)="download(patient()?.file_document_id, 'documento')">
               <mat-icon>download</mat-icon>
             </button>
           </div>
 
           <div class="action-cell">
             <strong>CNS:</strong>
-            <span>
-              @if (patient?.cns; as cnsVal) {
-                {{ cnsVal | mask: '000 0000 0000 0000' }}
-              } @else {
-                Não informado
-              }
-            </span>
-            <button 
-              mat-icon-button 
+            <span>{{ ((patient()?.cns ?? '') | mask: '000 0000 0000 0000') || 'Não informado' }}</span>
+            <button
+              mat-icon-button
               type="button"
               matTooltip="Baixar comprovante de CNS"
-              [disabled]="!patient?.file_cns_id" 
-              (click)="download(patient?.file_cns_id, 'cns')">
+              [disabled]="!patient()?.file_cns_id"
+              (click)="download(patient()?.file_cns_id, 'cns')">
               <mat-icon>download</mat-icon>
             </button>
           </div>
@@ -63,46 +62,46 @@
         <div class="line cols-15-1-1-1-1">
           <div>
             <strong>Data de Nascimento:</strong>
-            {{ patient?.birth_date ? (patient?.birth_date | date: 'dd/MM/yyyy') : 'Não informado' }}
+            {{ (patient()?.birth_date | date: 'dd/MM/yyyy') || 'Não informado' }}
           </div>
           <div>
-            <strong>Sexo:</strong> {{ patient?.gender || 'Não informado' }}
+            <strong>Sexo:</strong> {{ patient()?.gender || 'Não informado' }}
           </div>
           <div>
-            <strong>Recém Nascido:</strong> {{ patient?.newborn ? 'Sim' : 'Não' }}
+            <strong>Recém Nascido:</strong> {{ patient()?.newborn ? 'Sim' : 'Não' }}
           </div>
           <div>
-            <strong>Raça:</strong> {{ patient?.race || 'Não informado' }}
+            <strong>Raça:</strong> {{ patient()?.race || 'Não informado' }}
           </div>
           <div>
-            <strong>Estado Civil:</strong> {{ patient?.marital_status || 'Não informado' }}
+            <strong>Estado Civil:</strong> {{ patient()?.marital_status || 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Nome do Pai:</strong> {{ patient?.father_name || 'Não informado' }}
+            <strong>Nome do Pai:</strong> {{ patient()?.father_name || 'Não informado' }}
           </div>
           <div>
-            <strong>Nome da Mãe:</strong> {{ patient?.mother_name || 'Não informado' }}
+            <strong>Nome da Mãe:</strong> {{ patient()?.mother_name || 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-1-1-1">
           <div>
-            <strong>Naturalidade:</strong> {{ patient?.naturalness || 'Não informado' }}
+            <strong>Naturalidade:</strong> {{ patient()?.naturalness || 'Não informado' }}
           </div>
           <div>
-            <strong>Profissão:</strong> {{ patient?.profession || 'Não informado' }}
+            <strong>Profissão:</strong> {{ patient()?.profession || 'Não informado' }}
           </div>
           <div class="action-cell">
-            <strong>Deficiência:</strong> {{ patient?.deficiency || 'Não informado' }}
-            <button 
-              mat-icon-button 
+            <strong>Deficiência:</strong> {{ patient()?.deficiency || 'Não informado' }}
+            <button
+              mat-icon-button
               type="button"
               matTooltip="Baixar laudo de deficiência"
-              [disabled]="!patient?.file_deficiency_id" 
-              (click)="download(patient?.file_deficiency_id, 'laudo_deficiencia')">
+              [disabled]="!patient()?.file_deficiency_id"
+              (click)="download(patient()?.file_deficiency_id, 'laudo_deficiencia')">
               <mat-icon>download</mat-icon>
             </button>
           </div>
@@ -111,22 +110,14 @@
         <div class="line cols-1-1-1">
           <div>
             <strong>Telefone:</strong>
-            @if (patient?.phone; as phoneVal) {
-              {{ phoneVal | mask: '(00) 0000-0000' }}
-            } @else {
-              Não informado
-            }
+            {{ ((patient()?.phone ?? '') | mask: '(00) 0000-0000') || 'Não informado' }}
           </div>
           <div>
             <strong>Celular:</strong>
-            @if (patient?.cell_phone; as cellPhoneVal) {
-              {{ cellPhoneVal | mask: '(00) 00000-0000' }}
-            } @else {
-              Não informado
-            }
+            {{ ((patient()?.cell_phone ?? '') | mask: '(00) 00000-0000') || 'Não informado' }}
           </div>
           <div>
-            <strong>E-mail:</strong> {{ patient?.email || 'Não informado' }}
+            <strong>E-mail:</strong> {{ patient()?.email || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -142,20 +133,16 @@
         <div class="line cols-1-2">
           <div>
             <strong>CEP:</strong>
-            @if (patient?.cep; as cepVal) {
-              {{ cepVal | mask: '00000-000' }}
-            } @else {
-              Não informado
-            }
+            {{ ((patient()?.cep ?? '') | mask: '00000-000') || 'Não informado' }}
           </div>
           <div class="action-cell">
-            <strong>Endereço:</strong> {{ patient?.address || 'Não informado' }}
-            <button 
-              mat-icon-button 
+            <strong>Endereço:</strong> {{ patient()?.address || 'Não informado' }}
+            <button
+              mat-icon-button
               type="button"
               matTooltip="Baixar comprovante de endereço"
-              [disabled]="!patient?.file_address_id" 
-              (click)="download(patient?.file_address_id, 'comprovante_endereco')">
+              [disabled]="!patient()?.file_address_id"
+              (click)="download(patient()?.file_address_id, 'comprovante_endereco')">
               <mat-icon>download</mat-icon>
             </button>
           </div>
@@ -163,22 +150,22 @@
 
         <div class="line cols-1-2">
           <div>
-            <strong>Número:</strong> {{ patient?.number || 'Não informado' }}
+            <strong>Número:</strong> {{ patient()?.number || 'Não informado' }}
           </div>
           <div>
-            <strong>Complemento:</strong> {{ patient?.complement || 'Não informado' }}
+            <strong>Complemento:</strong> {{ patient()?.complement || 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-2-2-1">
           <div>
-            <strong>Bairro:</strong> {{ patient?.neighborhood || 'Não informado' }}
+            <strong>Bairro:</strong> {{ patient()?.neighborhood || 'Não informado' }}
           </div>
           <div>
-            <strong>Cidade:</strong> {{ patient?.city || 'Não informado' }}
+            <strong>Cidade:</strong> {{ patient()?.city || 'Não informado' }}
           </div>
           <div>
-            <strong>Estado:</strong> {{ patient?.state || 'Não informado' }}
+            <strong>Estado:</strong> {{ patient()?.state || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -193,16 +180,16 @@
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
-            <strong>Número de Controle:</strong> {{ patientInfo?.control_number || 'Não informado' }}
+            <strong>Número de Controle:</strong> {{ patientInfo()?.control_number || 'Não informado' }}
           </div>
           <div class="action-cell">
-            <strong>Sigadoc:</strong> {{ patientInfo?.sigadoc || 'Não informado' }}
-            <button 
-              mat-icon-button 
+            <strong>Sigadoc:</strong> {{ patientInfo()?.sigadoc || 'Não informado' }}
+            <button
+              mat-icon-button
               type="button"
               matTooltip="Baixar sigadoc"
-              [disabled]="!patientInfo?.file_sigadoc_id" 
-              (click)="download(patientInfo?.file_sigadoc_id, 'sigadoc')">
+              [disabled]="!patientInfo()?.file_sigadoc_id"
+              (click)="download(patientInfo()?.file_sigadoc_id, 'sigadoc')">
               <mat-icon>download</mat-icon>
             </button>
           </div>
@@ -210,7 +197,7 @@
 
         <div class="line cols-1-col">
           <div>
-            <strong>Observação:</strong> {{ patientInfo?.observation || 'Não informado' }}
+            <strong>Observação:</strong> {{ patientInfo()?.observation || 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -223,15 +210,15 @@
       </mat-card-header>
 
       <mat-card-content>
-        @for (item of escorts; track item.id) {
+        @for (item of escorts(); track item.id) {
           <div class="line cols-escort-grid">
             <div class="action-cell">
               <strong>Nome:</strong>
               <span>{{ item.name || 'Não informado' }}</span>
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Detalhes do acompanhante" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Detalhes do acompanhante"
                 (click)="showEscortDetail(item)">
                 <mat-icon>visibility</mat-icon>
               </button>
@@ -241,11 +228,7 @@
             </div>
             <div>
               <strong>CPF:</strong>
-              @if (item.document; as escortDoc) {
-                {{ escortDoc | mask: '000.000.000-00' }}
-              } @else {
-                Não informado
-              }
+              {{ (item.document | mask: '000.000.000-00') || 'Não informado' }}
             </div>
             <div class="action-cell">
               <button mat-icon-button type="button" disabled>
@@ -270,7 +253,7 @@
       </mat-card-header>
 
       <mat-card-content>
-        @for (item of reports; track item.id) {
+        @for (item of reports(); track item.id) {
           <div class="line cols-4-1">
             <div class="action-cell">
               <strong>CID:</strong>
@@ -281,10 +264,10 @@
                   Não informado
                 }
               </span>
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Detalhes do laudo" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Detalhes do laudo"
                 (click)="showReportDetail(item)">
                 <mat-icon>visibility</mat-icon>
               </button>

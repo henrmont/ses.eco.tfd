@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
@@ -9,7 +9,22 @@ import { MatListModule } from '@angular/material/list';
 // Models
 import { PatientEscort } from '../../../models/patient-escort.model';
 
-export type PatientEscortRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  requirementLabels: {
+    name: 'Nome Completo',
+    relation: 'Grau de Parentesco / Relação',
+    city: 'Cidade',
+    state: 'Estado (UF)',
+    fileCns: 'Comprovante do CNS',
+    fileDocument: 'Documento Anexado (CPF/RG)',
+    fileAddress: 'Comprovante de Endereço Anexado',
+  },
+} as const;
+
+type PatientEscortRequirementDialogData = {
   patient_escort?: PatientEscort;
 };
 
@@ -42,41 +57,43 @@ export class PatientEscortRequirementComponent {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  private readonly patientEscortState = signal<PatientEscort | null>(
-    this.data?.patient_escort ?? null
+  protected readonly escort = computed<PatientEscort | null>(
+    () => this.data?.patient_escort ?? null
   );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
-    const escort = this.patientEscortState();
+    const escort = this.escort();
     if (!escort) return [];
+
+    const { requirementLabels } = COMPONENT_CONFIG;
 
     return [
       {
-        label: 'Nome Completo',
+        label: requirementLabels.name,
         fulfilled: this.hasValue(escort.name),
       },
       {
-        label: 'Grau de Parentesco / Relação',
+        label: requirementLabels.relation,
         fulfilled: this.hasValue(escort.relation),
       },
       {
-        label: 'Cidade',
+        label: requirementLabels.city,
         fulfilled: this.hasValue(escort.city),
       },
       {
-        label: 'Estado (UF)',
+        label: requirementLabels.state,
         fulfilled: this.hasValue(escort.state),
       },
       {
-        label: 'Comprovante do CNS',
+        label: requirementLabels.fileCns,
         fulfilled: escort.file_cns_id != null,
       },
       {
-        label: 'Documento Anexado (CPF/RG)',
+        label: requirementLabels.fileDocument,
         fulfilled: escort.file_document_id != null,
       },
       {
-        label: 'Comprovante de Endereço Anexado',
+        label: requirementLabels.fileAddress,
         fulfilled: escort.file_address_id != null,
       },
     ];

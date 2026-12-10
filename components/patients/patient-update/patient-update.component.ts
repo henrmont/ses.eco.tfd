@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { STEPPER_GLOBAL_OPTIONS } from '@angular/cdk/stepper';
 import {
   ChangeDetectionStrategy,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -24,11 +26,12 @@ import {
   filter,
   finalize,
   map,
+  merge,
   startWith,
   switchMap,
 } from 'rxjs';
 import moment, { Moment } from 'moment';
-import { NgxMaskDirective, provideNgxMask } from 'ngx-mask';
+import { NgxMaskDirective } from 'ngx-mask';
 import { saveAs } from 'file-saver';
 
 // Angular Material
@@ -69,6 +72,22 @@ import { PatientService } from '../../../services/patient.service';
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  storageDomain: 'tfd',
+  dateFormatIso: 'YYYY-MM-DD',
+  dateFormatBr: 'DD/MM/YYYY',
+  indigenousRace: 'Indígena',
+  defaultDocumentType: 'CPF',
+  maxAutocompleteOptions: 10,
+  cepDebounceMs: 400,
+  cepDigitsLength: 8,
+  birthDateDigitsLength: 8,
+  minValidYear: 1000,
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  invalidPatientIdMessage: 'Identificador do paciente inválido.',
+  successMessage: 'Paciente atualizado com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar paciente.',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
 } as const;
 
 type FileType = 'cns' | 'document' | 'deficiency' | 'address' | 'sigadoc';
@@ -152,7 +171,6 @@ interface PatientUpdateDialogData {
     ReactiveFormsModule,
   ],
   providers: [
-    provideNgxMask(),
     { provide: STEPPER_GLOBAL_OPTIONS, useValue: { showError: true } },
   ],
   templateUrl: './patient-update.component.html',
@@ -188,7 +206,29 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isEthnicityDisabled = signal<boolean>(true);
   protected readonly naturalnessLoading = signal<boolean>(false);
-  protected readonly hasAttachedFiles = signal<boolean>(false);
+
+  private readonly formsInvalidOrPending = signal<boolean>(false);
+  private readonly formsPristine = signal<boolean>(true);
+
+  protected readonly files: Record<FileType, AttachedFileState> = {
+    cns: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    document: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    deficiency: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    address: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    sigadoc: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+  };
+
+  protected readonly hasAttachedFiles = computed<boolean>(() =>
+    Object.values(this.files).some((entry) => entry.hasFile())
+  );
+
+  protected readonly isFormInvalidOrPending = computed<boolean>(() =>
+    this.formsInvalidOrPending()
+  );
+
+  protected readonly isFormsPristine = computed<boolean>(
+    () => this.formsPristine() && !this.hasAttachedFiles()
+  );
 
   protected readonly filteredNaturalnessOptions = signal<string[]>([]);
   protected readonly filteredProfessionsOptions = signal<string[]>(Object.values(Profession));
@@ -256,19 +296,13 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     ],
   };
 
-  protected readonly files: Record<FileType, AttachedFileState> = {
-    cns: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    document: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    deficiency: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    address: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    sigadoc: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-  };
-
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
   ngOnInit(): void {
     this.initForms();
+    this.syncFormsState();
+    this.setupFormsStateListener();
     this.setupRaceListener();
     this.setupAutocompleteFilters();
     this.setupCepListener();
@@ -282,29 +316,6 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected get isFormInvalidOrPending(): boolean {
-    return (
-      this.identificationForm.invalid ||
-      this.identificationForm.pending ||
-      this.personalForm.invalid ||
-      this.personalForm.pending ||
-      this.addressForm.invalid ||
-      this.addressForm.pending ||
-      this.infoForm.invalid ||
-      this.infoForm.pending
-    );
-  }
-
-  protected isFormsPristine(): boolean {
-    return (
-      this.identificationForm.pristine &&
-      this.personalForm.pristine &&
-      this.addressForm.pristine &&
-      this.infoForm.pristine &&
-      !this.hasAttachedFiles()
-    );
-  }
-
   protected onBirthDateInput(event: Event): void {
     const input = event.target as HTMLInputElement;
     const rawValue = input.value.trim();
@@ -313,20 +324,22 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     if (!rawValue) {
       control.setValue(null, { emitEvent: false });
       control.updateValueAndValidity();
+      this.syncFormsState();
       return;
     }
 
     const digitsOnly = rawValue.replace(/\D/g, '');
-    if (digitsOnly.length < 8) {
+    if (digitsOnly.length < COMPONENT_CONFIG.birthDateDigitsLength) {
       return;
     }
 
     const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, 'DD/MM/YYYY', true);
+    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormatBr, true);
 
-    if (!parsed.isValid() || parsed.year() < 1000) {
+    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
       control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
       control.markAsTouched();
+      this.syncFormsState();
       return;
     }
 
@@ -334,6 +347,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     control.setValue(parsed, { emitEvent: false });
     control.updateValueAndValidity();
     this.personalForm.markAsDirty();
+    this.syncFormsState();
   }
 
   protected setBirthDate(event: MatDatepickerInputEvent<Moment | null>): void {
@@ -344,14 +358,15 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     if (rawValue) {
       const digitsOnly = rawValue.replace(/\D/g, '');
       const formatted =
-        digitsOnly.length === 8
+        digitsOnly.length === COMPONENT_CONFIG.birthDateDigitsLength
           ? `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`
           : rawValue;
-      const parsed = moment(formatted, 'DD/MM/YYYY', true);
+      const parsed = moment(formatted, COMPONENT_CONFIG.dateFormatBr, true);
 
-      if (!parsed.isValid() || parsed.year() < 1000) {
+      if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
+        this.syncFormsState();
         return;
       }
 
@@ -359,13 +374,15 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       control.setValue(parsed, { emitEvent: false });
       control.updateValueAndValidity();
       this.personalForm.markAsDirty();
+      this.syncFormsState();
       return;
     }
 
     if (event.value && moment.isMoment(event.value) && event.value.isValid()) {
-      if (event.value.year() < 1000) {
+      if (event.value.year() < COMPONENT_CONFIG.minValidYear) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
+        this.syncFormsState();
         return;
       }
 
@@ -373,6 +390,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       control.setValue(event.value, { emitEvent: false });
       control.updateValueAndValidity();
       this.personalForm.markAsDirty();
+      this.syncFormsState();
     }
   }
 
@@ -393,7 +411,6 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       this.files[type].file = file;
       this.files[type].label.set(file.name);
       this.files[type].hasFile.set(true);
-      this.hasAttachedFiles.set(true);
 
       switch (type) {
         case 'cns':
@@ -410,39 +427,50 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
           this.infoForm.markAsDirty();
           break;
       }
+
+      this.syncFormsState();
     }
   }
 
   protected onNaturalnessSelected(option: string): void {
     this.personalForm.controls.naturalness.setValue(option);
     this.personalForm.controls.naturalness.markAsDirty();
+    this.syncFormsState();
   }
 
   protected download(archiveId: number | null | undefined, name: string): void {
     if (!archiveId) return;
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageDomain, archiveId)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((response) => {
-        if (response?.archive) {
-          saveAs(response.archive, name);
-        }
+      .subscribe({
+        next: (response) => {
+          if (response?.archive) {
+            saveAs(response.archive, name);
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
+        },
       });
   }
 
   protected onSubmit(): void {
     const patientCareId = this.data?.patient_care?.id;
     if (!patientCareId) {
-      this.messageService.showMessage('Identificador do paciente inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidPatientIdMessage);
       return;
     }
 
-    if (this.isFormInvalidOrPending) {
+    if (this.isFormInvalidOrPending()) {
       this.identificationForm.markAllAsTouched();
       this.personalForm.markAllAsTouched();
       this.addressForm.markAllAsTouched();
       this.infoForm.markAllAsTouched();
+      this.syncFormsState();
       return;
     }
 
@@ -462,15 +490,16 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Paciente atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar paciente.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
   }
@@ -478,6 +507,35 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
+  private setupFormsStateListener(): void {
+    const forms = [
+      this.identificationForm,
+      this.personalForm,
+      this.addressForm,
+      this.infoForm,
+    ];
+
+    merge(...forms.map((form) => merge(form.statusChanges, form.valueChanges)))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.syncFormsState();
+      });
+  }
+
+  private syncFormsState(): void {
+    const forms = [
+      this.identificationForm,
+      this.personalForm,
+      this.addressForm,
+      this.infoForm,
+    ];
+
+    this.formsInvalidOrPending.set(
+      forms.some((form) => form.invalid || form.pending)
+    );
+    this.formsPristine.set(forms.every((form) => form.pristine));
+  }
+
   private clearBirthDateError(errorKey: string): void {
     const control = this.personalForm.controls.birth_date;
     const currentErrors = control.errors;
@@ -525,7 +583,10 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
         [Validators.required, CustomValidators.cnsValidator()],
         [this.patientService.cnsPatientExistsValidator(patient?.cns ?? null, handleFound)]
       ),
-      document_type: this.fb.control(patient?.document_type ?? 'CPF', [Validators.required]),
+      document_type: this.fb.control(
+        patient?.document_type ?? COMPONENT_CONFIG.defaultDocumentType,
+        [Validators.required]
+      ),
       document: this.fb.control(
         patient?.document ?? '',
         [Validators.required, CustomValidators.cpfOrCnjValidator()],
@@ -545,7 +606,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       race: this.fb.control(patient?.race ?? '', [Validators.required]),
       ethnicity: this.fb.control({
         value: patient?.ethnicity ?? '',
-        disabled: patient?.race !== 'Indígena',
+        disabled: patient?.race !== COMPONENT_CONFIG.indigenousRace,
       }),
       marital_status: this.fb.control(patient?.marital_status ?? ''),
       mother_name: this.fb.control(patient?.mother_name ?? ''),
@@ -580,7 +641,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       observation: this.fb.control(patient?.patient_info?.observation ?? ''),
     });
 
-    this.isEthnicityDisabled.set(patient?.race !== 'Indígena');
+    this.isEthnicityDisabled.set(patient?.race !== COMPONENT_CONFIG.indigenousRace);
   }
 
   private setupRaceListener(): void {
@@ -593,7 +654,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
 
   private evaluateEthnicityControl(selectedRace: string): void {
     const ethnicityCtrl = this.personalForm.controls.ethnicity;
-    const isIndigena = selectedRace === 'Indígena';
+    const isIndigena = selectedRace === COMPONENT_CONFIG.indigenousRace;
 
     this.isEthnicityDisabled.set(!isIndigena);
 
@@ -609,8 +670,8 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     this.addressForm.controls.cep.valueChanges
       .pipe(
         map((val) => (val ? String(val).replace(/\D/g, '') : '')),
-        filter((val) => val.length === 8),
-        debounceTime(400),
+        filter((val) => val.length === COMPONENT_CONFIG.cepDigitsLength),
+        debounceTime(COMPONENT_CONFIG.cepDebounceMs),
         distinctUntilChanged(),
         switchMap((cleanCep) =>
           this.viacepService.getAddress(cleanCep).pipe(catchError(() => EMPTY))
@@ -626,6 +687,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
             state: response.uf || '',
           });
           this.addressForm.markAsDirty();
+          this.syncFormsState();
         }
       });
   }
@@ -635,7 +697,10 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       .pipe(startWith(''), takeUntilDestroyed(this.destroyRef))
       .subscribe((value) => {
         this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, value ?? '').slice(0, 10)
+          this.filterOptions(this.naturalnessOptions, value ?? '').slice(
+            0,
+            COMPONENT_CONFIG.maxAutocompleteOptions
+          )
         );
       });
 
@@ -667,7 +732,10 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
         this.naturalnessOptions = (response || []).map((item) => item.nome);
         const currentVal = this.personalForm.controls.naturalness.value || '';
         this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, currentVal).slice(0, 10)
+          this.filterOptions(this.naturalnessOptions, currentVal).slice(
+            0,
+            COMPONENT_CONFIG.maxAutocompleteOptions
+          )
         );
       });
   }
@@ -749,11 +817,12 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     this.personalForm.markAsDirty();
     this.addressForm.markAsDirty();
     this.infoForm.markAsDirty();
+    this.syncFormsState();
   }
 
   private parseIsoDate(rawDate: string): Moment | null {
     const cleanDate = rawDate.split(' ')[0].split('T')[0];
-    const parsed = moment(cleanDate, 'YYYY-MM-DD', true);
+    const parsed = moment(cleanDate, COMPONENT_CONFIG.dateFormatIso, true);
 
     return parsed.isValid() ? parsed : null;
   }
@@ -762,11 +831,11 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     if (!value) return null;
 
     if (moment.isMoment(value) && value.isValid()) {
-      return value.format('YYYY-MM-DD');
+      return value.format(COMPONENT_CONFIG.dateFormatIso);
     }
 
     const fallback = moment(value as string);
-    return fallback.isValid() ? fallback.format('YYYY-MM-DD') : null;
+    return fallback.isValid() ? fallback.format(COMPONENT_CONFIG.dateFormatIso) : null;
   }
 
   private setFormsState(enable: boolean): void {
@@ -788,5 +857,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     if (enable) {
       this.evaluateEthnicityControl(this.personalForm.controls.race.value);
     }
+
+    this.syncFormsState();
   }
 }

@@ -70,13 +70,13 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="isFormInvalidOrPending || isFormPristine() || isSubmitting()"
+    [disabled]="isFormInvalidOrPending() || isFormPristine() || isSubmitting()"
     (click)="onSubmit()">
     <div class="waiting">
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Salvar alterações
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Salvar alterações' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

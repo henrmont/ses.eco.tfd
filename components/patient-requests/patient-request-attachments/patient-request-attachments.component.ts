@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -45,10 +46,16 @@ const COMPONENT_CONFIG = {
     'tfd-cost-assistances-channel',
     'tfd-accountabilities-channel',
   ] as const,
+  updateEvent: 'update',
+  storageContext: 'tfd',
+  fallbackFileNamePrefix: 'anexo',
   defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+  loadErrorMessage: 'Não foi possível carregar os anexos da solicitação.',
 } as const;
 
-export interface PatientRequestAttachmentDialogData {
+interface PatientRequestAttachmentDialogData {
   patient_request?: PatientRequest;
   patient_request_attachment?: PatientRequestAttachment;
 }
@@ -96,7 +103,10 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly downloadingArchiveId = signal<number | null>(null);
 
-  private readonly patientRequestId = computed(() => this.data?.patient_request?.id ?? null);
+  private readonly patientRequestId = computed<number | null>(() => {
+    const id = this.data?.patient_request?.id;
+    return typeof id === 'number' && Number.isFinite(id) ? id : null;
+  });
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -107,7 +117,10 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.channels.forEach((channel) => channel.close());
+    this.channels.forEach((channel) => {
+      channel.onmessage = null;
+      channel.close();
+    });
   }
 
   // ==========================================
@@ -118,10 +131,10 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
 
     this.downloadingArchiveId.set(archiveId);
 
-    const fileName = name?.trim() || `anexo-${archiveId}`;
+    const fileName = name?.trim() || `${COMPONENT_CONFIG.fallbackFileNamePrefix}-${archiveId}`;
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageContext, archiveId)
       .pipe(
         finalize(() => this.downloadingArchiveId.set(null)),
         takeUntilDestroyed(this.destroyRef)
@@ -132,9 +145,10 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
             saveAs(response.archive, fileName);
           }
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao realizar o download do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
         },
       });
   }
@@ -197,10 +211,11 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
         next: (response: PatientRequestAttachment[]) => {
           this.dataSource.data = response || [];
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.dataSource.data = [];
-          const fallbackError = 'Não foi possível carregar os anexos da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
@@ -208,7 +223,7 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
   private setupBroadcastChannels(): void {
     this.channels.forEach((channel) => {
       channel.onmessage = (message: MessageEvent<string>) => {
-        if (message.data === 'update') {
+        if (message.data === COMPONENT_CONFIG.updateEvent) {
           this.fetchPatientRequestAttachments(false);
         }
       };
@@ -219,7 +234,7 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
     component: ComponentType<T>,
     data: PatientRequestAttachmentDialogData,
     width: string = COMPONENT_CONFIG.defaultDialogWidth,
-    height = 'auto',
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -242,7 +257,7 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
 
   private handleAttachmentChange(): void {
     this.fetchPatientRequestAttachments(false);
-    this.notifyAllChannels('update');
+    this.notifyAllChannels(COMPONENT_CONFIG.updateEvent);
   }
 
   private notifyAllChannels(message: string): void {

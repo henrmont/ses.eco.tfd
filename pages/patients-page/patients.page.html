@@ -29,7 +29,7 @@
           <ng-container matColumnDef="cns">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>CNS</th>
             <td mat-cell *matCellDef="let element">
-              {{ element.cns !== '-' ? (element.cns | mask: '000 0000 0000 0000') : '-' }}
+              {{ element.cns !== config.emptyValue ? (element.cns | mask: config.masks.cns) : config.emptyValue }}
             </td>
           </ng-container>
 
@@ -37,8 +37,8 @@
           <ng-container matColumnDef="document">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>Documento</th>
             <td mat-cell *matCellDef="let element">
-              {{ element.document !== '-' ? (element.document | mask: (element.document_type === 'CPF' ?
-              '000.000.000-00' : '000000 00 00 0000 0 00000 000 0000000 00')) : '-' }}
+              {{ element.document !== config.emptyValue ? (element.document | mask: (element.document_type === config.documentTypeCpf ?
+              config.masks.cpf : config.masks.rg)) : config.emptyValue }}
             </td>
           </ng-container>
 
@@ -54,7 +54,7 @@
               <button mat-icon-button type="button"
                 [matTooltip]="element.is_valid ? 'Inativar paciente' : 'Ativar paciente'"
                 [disabled]="checkPermissions('paciente validar')" (click)="patientValidate(element)">
-                <mat-icon [class]="element.is_valid ? 'valid' : 'invalid'">
+                <mat-icon [class.valid]="element.is_valid" [class.invalid]="!element.is_valid">
                   {{ element.is_valid ? 'check' : 'close' }}
                 </mat-icon>
               </button>
@@ -108,7 +108,7 @@
           </tr>
         </table>
 
-        <mat-paginator #ownerPaginator [pageSize]="8" [hidePageSize]="true">
+        <mat-paginator #ownerPaginator [pageSize]="pageSize" [hidePageSize]="true">
         </mat-paginator>
       </div>
     </mat-tab>
@@ -143,7 +143,7 @@
           <ng-container matColumnDef="cns">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>CNS</th>
             <td mat-cell *matCellDef="let element">
-              {{ element.cns !== '-' ? (element.cns | mask: '000 0000 0000 0000') : '-' }}
+              {{ element.cns !== config.emptyValue ? (element.cns | mask: config.masks.cns) : config.emptyValue }}
             </td>
           </ng-container>
 
@@ -151,8 +151,8 @@
           <ng-container matColumnDef="document">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>Documento</th>
             <td mat-cell *matCellDef="let element">
-              {{ element.document !== '-' ? (element.document | mask: (element.document_type === 'CPF' ?
-              '000.000.000-00' : '000000 00 00 0000 0 00000 000 0000000 00')) : '-' }}
+              {{ element.document !== config.emptyValue ? (element.document | mask: (element.document_type === config.documentTypeCpf ?
+              config.masks.cpf : config.masks.rg)) : config.emptyValue }}
             </td>
           </ng-container>
 
@@ -207,7 +207,7 @@
           </tr>
         </table>
 
-        <mat-paginator #othersPaginator [pageSize]="8" [hidePageSize]="true">
+        <mat-paginator #othersPaginator [pageSize]="pageSize" [hidePageSize]="true">
         </mat-paginator>
       </div>
     </mat-tab>

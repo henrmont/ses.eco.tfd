@@ -1,14 +1,10 @@
 // src/app/tfd/components/patient-requests/patient-request-attachments/patient-request-attachments.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
+import { of, throwError } from 'rxjs';
 import { saveAs } from 'file-saver';
-import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestAttachmentDialogData,
-  PatientRequestAttachmentsComponent,
-} from './patient-request-attachments.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { PatientRequest } from '../../../models/patient-request.model';
@@ -17,27 +13,36 @@ import { PatientRequestService } from '../../../services/patient-request.service
 import { PatientRequestAttachmentCreateComponent } from '../patient-request-attachment-create/patient-request-attachment-create.component';
 import { PatientRequestAttachmentDeleteComponent } from '../patient-request-attachment-delete/patient-request-attachment-delete.component';
 import { PatientRequestAttachmentUpdateComponent } from '../patient-request-attachment-update/patient-request-attachment-update.component';
+import { PatientRequestAttachmentsComponent } from './patient-request-attachments.component';
 
 vi.mock('file-saver', () => ({
   saveAs: vi.fn(),
 }));
 
+type PatientRequestAttachmentDialogData = {
+  patient_request?: PatientRequest;
+  patient_request_attachment?: PatientRequestAttachment;
+};
+
 class MockBroadcastChannel {
-  name: string;
-  onmessage: ((ev: MessageEvent<string>) => void) | null = null;
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
-
-  constructor(name: string) {
-    this.name = name;
-  }
 }
+
+const EXPECTED_CHANNELS = [
+  'tfd-patient-requests-channel',
+  'tfd-opinions-channel',
+  'tfd-travels-channel',
+  'tfd-cost-assistances-channel',
+  'tfd-accountabilities-channel',
+] as const;
 
 describe('PatientRequestAttachmentsComponent', () => {
   let component: PatientRequestAttachmentsComponent;
   let fixture: ComponentFixture<PatientRequestAttachmentsComponent>;
 
-  let createdChannels: MockBroadcastChannel[];
+  let channelsByName: Map<string, MockBroadcastChannel>;
   let patientRequestServiceMock: {
     getPatientRequestAttachments: ReturnType<typeof vi.fn>;
   };
@@ -47,22 +52,29 @@ describe('PatientRequestAttachmentsComponent', () => {
   let messageServiceMock: {
     showMessage: ReturnType<typeof vi.fn>;
   };
-  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
-  let afterClosedSubject$: Subject<unknown>;
 
   const mockAttachments: PatientRequestAttachment[] = [
-    { id: 1, name: 'Exame de Sangue', archive_id: 101 } as unknown as PatientRequestAttachment,
-    { id: 2, name: 'Laudo Médico', archive_id: 102 } as unknown as PatientRequestAttachment,
+    { id: 1, name: 'Guia TFD', archive_id: 201 } as unknown as PatientRequestAttachment,
+    { id: 2, name: '   ', archive_id: 202 } as unknown as PatientRequestAttachment,
   ];
 
-  const defaultDialogData: PatientRequestAttachmentDialogData = {
+  const baseDialogData: PatientRequestAttachmentDialogData = {
     patient_request: { id: 88 } as unknown as PatientRequest,
   };
 
   async function createComponent(
-    dialogData: PatientRequestAttachmentDialogData | null = defaultDialogData
+    dialogData: PatientRequestAttachmentDialogData | null
   ): Promise<void> {
-    afterClosedSubject$ = new Subject<unknown>();
+    channelsByName = new Map<string, MockBroadcastChannel>();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function (name: string) {
+        const channel = new MockBroadcastChannel();
+        channelsByName.set(name, channel);
+        return channel;
+      })
+    );
 
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -80,28 +92,18 @@ describe('PatientRequestAttachmentsComponent', () => {
       })
       .compileComponents();
 
-    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
-      afterClosed: () => afterClosedSubject$.asObservable(),
-    } as unknown as MatDialogRef<unknown, unknown>);
-
     fixture = TestBed.createComponent(PatientRequestAttachmentsComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   }
 
+  function spyDialogOpen(afterClosedResult: unknown = false) {
+    return vi.spyOn(component['dialog'], 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedResult),
+    } as unknown as ReturnType<MatDialog['open']>);
+  }
+
   beforeEach(async () => {
-    vi.mocked(saveAs).mockReset();
-    createdChannels = [];
-
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function (name: string) {
-        const channel = new MockBroadcastChannel(name);
-        createdChannels.push(channel);
-        return channel;
-      })
-    );
-
     patientRequestServiceMock = {
       getPatientRequestAttachments: vi.fn().mockReturnValue(of(mockAttachments)),
     };
@@ -114,128 +116,151 @@ describe('PatientRequestAttachmentsComponent', () => {
       showMessage: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir os 5 BroadcastChannels, carregar anexos e fechar canais ao destruir', async () => {
+  it('deve criar o componente, carregar anexos, abrir os canais BroadcastChannel e inicializar estados', () => {
     expect(component).toBeTruthy();
-    expect(createdChannels.map((c) => c.name)).toEqual([
-      'tfd-patient-requests-channel',
-      'tfd-opinions-channel',
-      'tfd-travels-channel',
-      'tfd-cost-assistances-channel',
-      'tfd-accountabilities-channel',
-    ]);
-    expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
     expect(component['isLoading']()).toBe(false);
+    expect(component['downloadingArchiveId']()).toBeNull();
+    expect(component['displayedColumns']).toEqual(['name', 'actions']);
     expect(component['dataSource'].data).toEqual(mockAttachments);
+    expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
 
-    const closedCountBeforeDestroy = createdChannels.filter(
-      (c) => c.close.mock.calls.length > 0
-    ).length;
-    expect(closedCountBeforeDestroy).toBe(0);
+    EXPECTED_CHANNELS.forEach((channelName) => {
+      expect(BroadcastChannel).toHaveBeenCalledWith(channelName);
+      expect(channelsByName.has(channelName)).toBe(true);
+    });
+  });
 
-    await createComponent(null);
-    expect(component['isLoading']()).toBe(false);
-    expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledTimes(1);
-
-    const lastFiveChannels = createdChannels.slice(-5);
+  it('deve limpar onmessage e fechar todos os canais BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    lastFiveChannels.forEach((channel) => {
+
+    EXPECTED_CHANNELS.forEach((channelName) => {
+      const channel = channelsByName.get(channelName)!;
+      expect(channel.onmessage).toBeNull();
       expect(channel.close).toHaveBeenCalledTimes(1);
     });
   });
 
-  it('deve atualizar anexos quando algum BroadcastChannel receber "update" e ignorar outras mensagens', () => {
-    patientRequestServiceMock.getPatientRequestAttachments.mockClear();
-    const updatedList = [mockAttachments[0]];
-    patientRequestServiceMock.getPatientRequestAttachments.mockReturnValue(of(updatedList));
+  describe('Carregamento de anexos e BroadcastChannels', () => {
+    it('deve interromper carregamento sem chamar serviço quando patientRequestId for ausente ou inválido', async () => {
+      patientRequestServiceMock.getPatientRequestAttachments.mockClear();
 
-    createdChannels[0].onmessage?.({ data: 'ignorar' } as MessageEvent<string>);
-    expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
+      await createComponent({
+        patient_request: {} as PatientRequest,
+      });
+      expect(component['isLoading']()).toBe(false);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
 
-    const loadingValues: boolean[] = [];
-    const pending$ = new Subject<PatientRequestAttachment[]>();
-    patientRequestServiceMock.getPatientRequestAttachments.mockReturnValueOnce(pending$.asObservable());
+      await createComponent({
+        patient_request: { id: Number.NaN } as unknown as PatientRequest,
+      });
+      expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
 
-    createdChannels[2].onmessage?.({ data: 'update' } as MessageEvent<string>);
-    loadingValues.push(component['isLoading']());
-    pending$.next(updatedList);
-    pending$.complete();
-
-    expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
-    expect(loadingValues).toEqual([false]);
-    expect(component['dataSource'].data).toEqual(updatedList);
-  });
-
-  it('deve limpar dataSource e exibir mensagem da API ou fallback ao falhar ao carregar anexos', async () => {
-    patientRequestServiceMock.getPatientRequestAttachments.mockReturnValueOnce(
-      throwError(() => ({ error: { message: 'Sem permissão para listar anexos.' } }))
-    );
-    await createComponent();
-    expect(component['dataSource'].data).toEqual([]);
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-      'Sem permissão para listar anexos.'
-    );
-
-    patientRequestServiceMock.getPatientRequestAttachments.mockReturnValueOnce(
-      throwError(() => new Error('Erro de rede'))
-    );
-    await createComponent();
-    expect(component['dataSource'].data).toEqual([]);
-    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-      'Não foi possível carregar os anexos da solicitação.'
-    );
-  });
-
-  describe('Download de Anexo (download)', () => {
-    it('deve ignorar archiveId nulo/indefinido ou já em andamento para o mesmo archiveId', () => {
-      component['download'](null, 'Doc');
-      component['download'](undefined, 'Doc');
-      expect(storageServiceMock.download).not.toHaveBeenCalled();
-
-      const pending$ = new Subject<{ archive?: Blob }>();
-      storageServiceMock.download.mockReturnValueOnce(pending$.asObservable());
-
-      component['download'](101, '  Exame Sangue  ');
-      expect(component['downloadingArchiveId']()).toBe(101);
-      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 101);
-
-      component['download'](101, 'Duplicado');
-      expect(storageServiceMock.download).toHaveBeenCalledTimes(1);
-
-      const blob = new Blob(['conteudo']);
-      pending$.next({ archive: blob });
-      pending$.complete();
-
-      expect(component['downloadingArchiveId']()).toBeNull();
-      expect(saveAs).toHaveBeenCalledWith(blob, 'Exame Sangue');
+      await createComponent(null);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
     });
 
-    it('deve usar nome fallback quando name não for informado, ignorar sem archive e tratar erro', () => {
-      const blob = new Blob(['conteudo']);
-      storageServiceMock.download.mockReturnValueOnce(of({ archive: blob }));
-      component['download'](105);
-      expect(saveAs).toHaveBeenCalledWith(blob, 'anexo-105');
-
-      storageServiceMock.download.mockReturnValueOnce(of({}));
-      component['download'](106, 'Sem Archive');
-      expect(saveAs).toHaveBeenCalledTimes(1);
-
-      storageServiceMock.download.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Arquivo não encontrado.' } }))
+    it('deve lidar com resposta nula/vazia e exibir mensagem de erro ao falhar busca de anexos', async () => {
+      patientRequestServiceMock.getPatientRequestAttachments.mockReturnValueOnce(
+        of(null as unknown as PatientRequestAttachment[])
       );
-      component['download'](107, 'Erro API');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Arquivo não encontrado.');
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+
+      patientRequestServiceMock.getPatientRequestAttachments
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Solicitação não encontrada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
+
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Solicitação não encontrada.'
+      );
+
+      await createComponent(baseDialogData);
+      expect(component['dataSource'].data).toEqual([]);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível carregar os anexos da solicitação.'
+      );
+    });
+
+    it('deve recarregar anexos quando qualquer canal receber "update" e ignorar outros eventos', () => {
+      patientRequestServiceMock.getPatientRequestAttachments.mockClear();
+      const updatedList = [
+        { id: 3, name: 'Novo Anexo' } as unknown as PatientRequestAttachment,
+      ];
+      patientRequestServiceMock.getPatientRequestAttachments.mockReturnValue(of(updatedList));
+
+      const firstChannel = channelsByName.get('tfd-patient-requests-channel')!;
+      firstChannel.onmessage?.({ data: 'ignorar' } as MessageEvent<string>);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
+
+      firstChannel.onmessage?.({ data: 'update' } as MessageEvent<string>);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledTimes(1);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
+      expect(component['dataSource'].data).toEqual(updatedList);
+
+      const secondChannel = channelsByName.get('tfd-travels-channel')!;
+      secondChannel.onmessage?.({ data: 'update' } as MessageEvent<string>);
+      expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('Download de arquivo (download)', () => {
+    it('deve ignorar quando archiveId estiver ausente ou quando já estiver baixando o mesmo archiveId', () => {
+      component['download'](null, 'arq.pdf');
+      expect(storageServiceMock.download).not.toHaveBeenCalled();
+
+      component['downloadingArchiveId'].set(201);
+      component['download'](201, 'arq.pdf');
+      expect(storageServiceMock.download).not.toHaveBeenCalled();
+    });
+
+    it('deve baixar arquivo com nome informado, fallback "anexo-<id>" ou ignorar resposta sem archive', () => {
+      const blob = new Blob(['conteudo'], { type: 'application/pdf' });
+      storageServiceMock.download
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({ archive: blob }))
+        .mockReturnValueOnce(of({}));
+
+      component['download'](201, '  Guia TFD Final.pdf  ');
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 201);
+      expect(saveAs).toHaveBeenCalledWith(blob, 'Guia TFD Final.pdf');
       expect(component['downloadingArchiveId']()).toBeNull();
 
-      storageServiceMock.download.mockReturnValueOnce(throwError(() => new Error('Falha')));
-      component['download'](108, 'Erro Genérico');
+      component['download'](202, '   ');
+      expect(saveAs).toHaveBeenCalledWith(blob, 'anexo-202');
+
+      component['download'](203);
+      expect(saveAs).toHaveBeenCalledWith(blob, 'anexo-203');
+
+      component['download'](204, 'sem-archive.pdf');
+      expect(saveAs).toHaveBeenCalledTimes(3);
+    });
+
+    it('deve exibir mensagem de erro do backend ou padrão ao falhar download', () => {
+      storageServiceMock.download
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Arquivo indisponível.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
+
+      component['download'](205, 'arq1.pdf');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Arquivo indisponível.');
+      expect(component['downloadingArchiveId']()).toBeNull();
+
+      component['download'](206, 'arq2.pdf');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao realizar o download do arquivo.'
       );
@@ -243,90 +268,78 @@ describe('PatientRequestAttachmentsComponent', () => {
     });
   });
 
-  describe('Ações de Diálogo (Create, Update, Delete)', () => {
-    it('deve abrir modal de criação, recarregar e notificar todos os canais quando fechado com sucesso', () => {
+  describe('Dialogs de criar, atualizar e remover anexo', () => {
+    const attachmentItem = {
+      id: 10,
+      name: 'Autorização Médica',
+    } as unknown as PatientRequestAttachment;
+
+    it('deve abrir PatientRequestAttachmentCreateComponent e atualizar lista + notificar canais quando fechar com true', () => {
+      const openSpy = spyDialogOpen(true);
       patientRequestServiceMock.getPatientRequestAttachments.mockClear();
-      const activeChannels = createdChannels.slice(-5);
-      activeChannels.forEach((c) => c.postMessage.mockClear());
 
       component['patientRequestAttachmentCreate']();
 
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
-        PatientRequestAttachmentCreateComponent,
-        expect.objectContaining({
-          width: '400px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          scrollStrategy: expect.anything(),
-          data: { patient_request: { id: 88 } },
-        })
-      );
-
-      afterClosedSubject$.next(true);
-      afterClosedSubject$.complete();
-
+      expect(openSpy).toHaveBeenCalledWith(PatientRequestAttachmentCreateComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_request: baseDialogData.patient_request,
+        },
+      });
       expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
-      activeChannels.forEach((channel) => {
-        expect(channel.postMessage).toHaveBeenCalledWith('update');
+      EXPECTED_CHANNELS.forEach((channelName) => {
+        expect(channelsByName.get(channelName)!.postMessage).toHaveBeenCalledWith('update');
       });
     });
 
-    it('deve abrir modal de atualização e não recarregar nem notificar quando fechado sem sucesso', () => {
+    it('deve abrir PatientRequestAttachmentUpdateComponent com patient_request_attachment e não recarregar quando fechar com falsy', () => {
+      const openSpy = spyDialogOpen(false);
       patientRequestServiceMock.getPatientRequestAttachments.mockClear();
-      const activeChannels = createdChannels.slice(-5);
-      activeChannels.forEach((c) => c.postMessage.mockClear());
 
-      const targetAttachment = mockAttachments[0];
-      component['patientRequestAttachmentUpdate'](targetAttachment);
+      component['patientRequestAttachmentUpdate'](attachmentItem);
 
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
-        PatientRequestAttachmentUpdateComponent,
-        expect.objectContaining({
-          width: '400px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          data: {
-            patient_request: { id: 88 },
-            patient_request_attachment: targetAttachment,
-          },
-        })
-      );
-
-      afterClosedSubject$.next(false);
-      afterClosedSubject$.complete();
-
+      expect(openSpy).toHaveBeenCalledWith(PatientRequestAttachmentUpdateComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_request: baseDialogData.patient_request,
+          patient_request_attachment: attachmentItem,
+        },
+      });
       expect(patientRequestServiceMock.getPatientRequestAttachments).not.toHaveBeenCalled();
-      activeChannels.forEach((channel) => {
-        expect(channel.postMessage).not.toHaveBeenCalled();
+      EXPECTED_CHANNELS.forEach((channelName) => {
+        expect(channelsByName.get(channelName)!.postMessage).not.toHaveBeenCalled();
       });
     });
 
-    it('deve abrir modal de exclusão e recarregar quando fechado com sucesso', () => {
+    it('deve abrir PatientRequestAttachmentDeleteComponent com patient_request_attachment e notificar quando fechar com true', () => {
+      const openSpy = spyDialogOpen(true);
       patientRequestServiceMock.getPatientRequestAttachments.mockClear();
-      const targetAttachment = mockAttachments[1];
 
-      component['patientRequestAttachmentDelete'](targetAttachment);
+      component['patientRequestAttachmentDelete'](attachmentItem);
 
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
-        PatientRequestAttachmentDeleteComponent,
-        expect.objectContaining({
-          width: '400px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          data: {
-            patient_request: { id: 88 },
-            patient_request_attachment: targetAttachment,
-          },
-        })
-      );
-
-      afterClosedSubject$.next(true);
-      afterClosedSubject$.complete();
-
+      expect(openSpy).toHaveBeenCalledWith(PatientRequestAttachmentDeleteComponent, {
+        width: '400px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: expect.anything(),
+        data: {
+          patient_request: baseDialogData.patient_request,
+          patient_request_attachment: attachmentItem,
+        },
+      });
       expect(patientRequestServiceMock.getPatientRequestAttachments).toHaveBeenCalledWith(88);
+      EXPECTED_CHANNELS.forEach((channelName) => {
+        expect(channelsByName.get(channelName)!.postMessage).toHaveBeenCalledWith('update');
+      });
     });
   });
 });

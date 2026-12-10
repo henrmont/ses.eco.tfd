@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
-import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
+import { NgxMaskPipe } from 'ngx-mask';
 
 // Angular Material & CDK
 import { ComponentType, Overlay } from '@angular/cdk/overlay';
@@ -35,12 +36,20 @@ import { PatientEscortUpdateComponent } from '../patient-escort-update/patient-e
 
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  cpfMask: '000.000.000-00',
+  cnsMask: '000 0000 0000 0000',
   defaultDialogWidth: '800px',
   requirementDialogWidth: '500px',
   confirmDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  notInformedLabel: 'Não informado',
+  maxNameLength: 30,
+  nameSuffixLength: 5,
+  loadErrorMessage: 'Erro ao carregar os acompanhantes do paciente.',
 } as const;
 
-export type PatientEscortDialogData = {
+type PatientEscortDialogData = {
   patient_care?: PatientCare;
   patient_escort?: PatientEscort;
 };
@@ -62,7 +71,6 @@ type EscortTableRow = PatientEscort & {
     MatTooltipModule,
     NgxMaskPipe,
   ],
-  providers: [provideNgxMask()],
   templateUrl: './patient-escorts.component.html',
   styleUrl: './patient-escorts.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -86,6 +94,11 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly masks = {
+    cpf: COMPONENT_CONFIG.cpfMask,
+    cns: COMPONENT_CONFIG.cnsMask,
+  } as const;
+
   protected readonly displayedColumns: readonly string[] = [
     'name',
     'document',
@@ -105,7 +118,11 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.patientsChannel.close();
+    try {
+      this.patientsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -116,7 +133,7 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
       PatientEscortDetailComponent,
       { patient_escort: this.toRawEscort(row) },
       COMPONENT_CONFIG.defaultDialogWidth,
-      'auto',
+      COMPONENT_CONFIG.defaultDialogHeight,
       false
     );
   }
@@ -142,7 +159,7 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
         patient_escort: this.toRawEscort(row),
       },
       COMPONENT_CONFIG.confirmDialogWidth,
-      'auto',
+      COMPONENT_CONFIG.defaultDialogHeight,
       true
     );
   }
@@ -152,7 +169,7 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
       PatientEscortRequirementComponent,
       { patient_escort: this.toRawEscort(row) },
       COMPONENT_CONFIG.requirementDialogWidth,
-      'auto',
+      COMPONENT_CONFIG.defaultDialogHeight,
       false
     );
   }
@@ -182,10 +199,10 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
         next: (response: PatientEscort[]) => {
           this.dataSource.data = (response || []).map((item) => this.mapEscortRow(item));
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.dataSource.data = [];
           this.messageService.showMessage(
-            err?.error?.message || 'Erro ao carregar os acompanhantes do paciente.'
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
           );
         },
       });
@@ -193,14 +210,14 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
 
   private listenToBroadcastChannel(): void {
     this.patientsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchPatientEscorts(false);
       }
     };
   }
 
   private mapEscortRow(item: PatientEscort): EscortTableRow {
-    const rawName = item.name?.trim() || 'Não informado';
+    const rawName = item.name?.trim() || COMPONENT_CONFIG.notInformedLabel;
 
     return {
       ...item,
@@ -210,17 +227,17 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
   }
 
   private formatEscortName(name: string): string {
-    if (name === 'Não informado' || name.length <= 30) {
+    if (name === COMPONENT_CONFIG.notInformedLabel || name.length <= COMPONENT_CONFIG.maxNameLength) {
       return name;
     }
-    return `${name.slice(0, 30)} ...${name.slice(-5)}`;
+    return `${name.slice(0, COMPONENT_CONFIG.maxNameLength)} ...${name.slice(-COMPONENT_CONFIG.nameSuffixLength)}`;
   }
 
   private toRawEscort(row: EscortTableRow): PatientEscort {
     const { fullName, ...escort } = row;
     return {
       ...escort,
-      name: fullName === 'Não informado' ? '' : fullName,
+      name: fullName === COMPONENT_CONFIG.notInformedLabel ? '' : fullName,
     };
   }
 
@@ -228,7 +245,7 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
     component: ComponentType<T>,
     data: PatientEscortDialogData,
     width: string = COMPONENT_CONFIG.defaultDialogWidth,
-    height = 'auto',
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -251,6 +268,6 @@ export class PatientEscortsComponent implements OnInit, OnDestroy {
 
   private handleEscortChange(): void {
     this.fetchPatientEscorts(false);
-    this.patientsChannel.postMessage('update');
+    this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

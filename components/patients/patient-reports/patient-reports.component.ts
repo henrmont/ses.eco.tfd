@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -40,9 +41,19 @@ import { ReportAttachmentsComponent } from '../report-attachments/report-attachm
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  notInformedFemaleLabel: 'Não informada',
+  notInformedMaleLabel: 'Não informado',
+  loadErrorMessage: 'Não foi possível carregar os laudos do paciente.',
+  defaultDialogHeight: 'auto',
+  dialogWidths: {
+    large: '800px',
+    medium: '600px',
+    small: '400px',
+  },
 } as const;
 
-export interface PatientReportDialogData {
+interface PatientReportDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
 }
@@ -91,7 +102,9 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
   protected readonly reports = signal<PatientReport[]>([]);
   protected readonly isLoading = signal<boolean>(true);
 
-  private readonly patientCareId = computed(() => this.data?.patient_care?.id ?? null);
+  private readonly patientCareId = computed<number | null>(
+    () => this.data?.patient_care?.id ?? null
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -109,7 +122,7 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected getSpecialtyLabel(specialtyKey?: string | null): string {
-    if (!specialtyKey) return 'Não informada';
+    if (!specialtyKey) return COMPONENT_CONFIG.notInformedFemaleLabel;
     return Specialty[specialtyKey as keyof typeof Specialty] ?? specialtyKey;
   }
 
@@ -120,15 +133,15 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
     if (code && name) return `${code} - ${name}`;
     if (code) return code;
     if (name) return name;
-    return 'Não informado';
+    return COMPONENT_CONFIG.notInformedMaleLabel;
   }
 
   protected patientReportDetail(patientReport: PatientReport): void {
     this.openDialog(
       PatientReportDetailComponent,
       { patient_care: this.data?.patient_care, patient_report: patientReport },
-      '800px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
       false
     );
   }
@@ -137,8 +150,8 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
     this.openDialog(
       PatientReportCreateComponent,
       { patient_care: this.data?.patient_care },
-      '800px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
       true
     );
   }
@@ -150,8 +163,8 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
         patient_care: this.data?.patient_care,
         patient_report: patientReport,
       },
-      '800px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
       true
     );
   }
@@ -160,8 +173,8 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
     this.openDialog(
       PatientReportDeleteComponent,
       { patient_care: this.data?.patient_care, patient_report: patientReport },
-      '400px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.small,
+      COMPONENT_CONFIG.defaultDialogHeight,
       true
     );
   }
@@ -170,8 +183,8 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
     this.openDialog(
       ReportAttachmentsComponent,
       { patient_care: this.data?.patient_care, patient_report: patientReport },
-      '600px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.medium,
+      COMPONENT_CONFIG.defaultDialogHeight,
       false
     );
   }
@@ -201,17 +214,18 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
         next: (response: PatientReport[]) => {
           this.reports.set(response || []);
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.reports.set([]);
-          const fallbackError = 'Não foi possível carregar os laudos do paciente.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.patientsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchPatientReports(false);
       }
     };
@@ -220,8 +234,8 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientReportDialogData,
-    width = '800px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.dialogWidths.large,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -244,6 +258,6 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
 
   private handleReportChange(): void {
     this.fetchPatientReports(false);
-    this.patientsChannel.postMessage('update');
+    this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

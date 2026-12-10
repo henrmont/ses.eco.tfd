@@ -1,6 +1,6 @@
 import { ComponentType, Overlay } from '@angular/cdk/overlay';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 // Angular Material
@@ -14,7 +14,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { saveAs } from 'file-saver';
 import { NgxMaskPipe } from 'ngx-mask';
 
-// Services & Models
+// Enums, Services & Models
+import { PatientDocumentType } from '../../../enums/patient-document-type';
 import { StorageService } from '../../../../core/services/storage.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
@@ -24,14 +25,28 @@ import { PatientReport } from '../../../models/patient-report.model';
 import { PatientEscortDetailComponent } from '../patient-escort-detail/patient-escort-detail.component';
 import { PatientReportDetailComponent } from '../patient-report-detail/patient-report-detail.component';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  storageModule: 'tfd',
+  cpfMask: '000.000.000-00',
+  birthCertificateMask: '000000 00 00 0000 0 00000 000 0000000 00',
+  defaultMask: '000.000.000-00',
+  defaultDialogWidth: '800px',
+  escortDialogWidth: '900px',
+  reportDialogWidth: '800px',
+  defaultDialogHeight: 'auto',
+} as const;
+
 type PatientDetailDialogData = {
   patient_care?: PatientCare;
 };
 
 type PatientSubDialogData = {
-  patient_escort?: PatientEscort,
-  patient_report?: PatientReport
-}
+  patient_escort?: PatientEscort;
+  patient_report?: PatientReport;
+};
 
 @Component({
   selector: 'app-patient-detail',
@@ -43,65 +58,79 @@ type PatientSubDialogData = {
     MatDialogModule,
     MatIconModule,
     MatTooltipModule,
-    NgxMaskPipe
+    NgxMaskPipe,
   ],
   templateUrl: './patient-detail.component.html',
   styleUrl: './patient-detail.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientDetailComponent {
   // ==========================================
   // Injeção de Dependências e Dados
   // ==========================================
-  protected readonly data = inject<PatientDetailDialogData | null>(MAT_DIALOG_DATA, { optional: true });
+  protected readonly data = inject<PatientDetailDialogData | null>(MAT_DIALOG_DATA, {
+    optional: true,
+  });
   private readonly storageService = inject(StorageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Getters para Facilitação do Template
+  // Propriedades e Estado Reativo
   // ==========================================
-  protected get patientCare(): PatientCare | undefined {
-    return this.data?.patient_care;
-  }
+  protected readonly documentTypes = PatientDocumentType;
 
-  protected get patient() {
-    return this.patientCare?.patient;
-  }
+  protected readonly patientCare = computed<PatientCare | undefined>(
+    () => this.data?.patient_care
+  );
 
-  protected get patientInfo() {
-    return this.patient?.patient_info;
-  }
+  protected readonly patient = computed(() => this.patientCare()?.patient);
 
-  protected get escorts(): PatientEscort[] {
-    return this.patientCare?.escorts || [];
-  }
+  protected readonly patientInfo = computed(() => this.patient()?.patient_info);
 
-  protected get reports(): PatientReport[] {
-    return this.patientCare?.reports || [];
-  }
+  protected readonly escorts = computed<PatientEscort[]>(
+    () => this.patientCare()?.escorts ?? []
+  );
 
-  protected get documentMask(): string {
-    return this.patient?.document_type === 'CPF'
-      ? '000.000.000-00'
-      : '000000 00 00 0000 0 00000 000 0000000 00';
-  }
+  protected readonly reports = computed<PatientReport[]>(
+    () => this.patientCare()?.reports ?? []
+  );
+
+  protected readonly documentMask = computed<string>(() => {
+    const docType = this.patient()?.document_type?.trim().toUpperCase();
+
+    if (docType === PatientDocumentType.CPF.toUpperCase()) {
+      return COMPONENT_CONFIG.cpfMask;
+    }
+
+    if (
+      docType === PatientDocumentType.BIRTH_CERTIFICATE.toUpperCase() ||
+      docType?.includes('CERTID')
+    ) {
+      return COMPONENT_CONFIG.birthCertificateMask;
+    }
+
+    return COMPONENT_CONFIG.defaultMask;
+  });
 
   // ==========================================
   // Operações de Arquivo / Download
   // ==========================================
   protected download(archiveId: number | null | undefined, name: string): void {
-    if (!archiveId) return;
+    if (!archiveId) {
+      return;
+    }
 
-    this.storageService.download('tfd', archiveId)
+    this.storageService
+      .download(COMPONENT_CONFIG.storageModule, archiveId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (response) => {
+        next: (response: { archive?: Blob | File | string } | null | undefined) => {
           if (response?.archive) {
             saveAs(response.archive, name);
           }
-        }
+        },
       });
   }
 
@@ -111,17 +140,19 @@ export class PatientDetailComponent {
   private openSubDialog<T>(
     component: ComponentType<T>,
     data: PatientSubDialogData,
-    width = '800px',
-    height = 'auto'
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight
   ): void {
-    this.dialog.open(component, {
-      width,
-      height,
-      disableClose: true,
-      autoFocus: false,
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-      data
-    }).afterClosed()
+    this.dialog
+      .open(component, {
+        width,
+        height,
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: this.overlay.scrollStrategies.noop(),
+        data,
+      })
+      .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe();
   }
@@ -130,12 +161,24 @@ export class PatientDetailComponent {
   // Handlers para Abertura de Sub-Modais
   // ==========================================
   protected showEscortDetail(escort: PatientEscort): void {
-    if (!escort) return;
-    this.openSubDialog(PatientEscortDetailComponent, { patient_escort: escort }, '900px');
+    if (!escort) {
+      return;
+    }
+    this.openSubDialog(
+      PatientEscortDetailComponent,
+      { patient_escort: escort },
+      COMPONENT_CONFIG.escortDialogWidth
+    );
   }
 
   protected showReportDetail(report: PatientReport): void {
-    if (!report) return;
-    this.openSubDialog(PatientReportDetailComponent, { patient_report: report }, '800px');
+    if (!report) {
+      return;
+    }
+    this.openSubDialog(
+      PatientReportDetailComponent,
+      { patient_report: report },
+      COMPONENT_CONFIG.reportDialogWidth
+    );
   }
 }

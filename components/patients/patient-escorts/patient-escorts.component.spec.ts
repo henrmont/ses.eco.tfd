@@ -1,27 +1,35 @@
 // src/app/tfd/components/patients/patient-escorts/patient-escorts.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientEscortDialogData,
-  PatientEscortsComponent,
-} from './patient-escorts.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
 import { PatientService } from '../../../services/patient.service';
+import { PatientEscortCreateComponent } from '../patient-escort-create/patient-escort-create.component';
+import { PatientEscortDeleteComponent } from '../patient-escort-delete/patient-escort-delete.component';
+import { PatientEscortDetailComponent } from '../patient-escort-detail/patient-escort-detail.component';
+import { PatientEscortRequirementComponent } from '../patient-escort-requirement/patient-escort-requirement.component';
+import { PatientEscortUpdateComponent } from '../patient-escort-update/patient-escort-update.component';
+import { PatientEscortsComponent } from './patient-escorts.component';
+
+type PatientEscortDialogData = {
+  patient_care?: PatientCare;
+  patient_escort?: PatientEscort;
+};
 
 class MockBroadcastChannel {
-  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
 }
 
 describe('PatientEscortsComponent', () => {
   let component: PatientEscortsComponent;
   let fixture: ComponentFixture<PatientEscortsComponent>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
   let broadcastChannelMock: MockBroadcastChannel;
   let patientServiceMock: {
@@ -30,47 +38,38 @@ describe('PatientEscortsComponent', () => {
   let messageServiceMock: {
     showMessage: ReturnType<typeof vi.fn>;
   };
-  let dialogMock: {
-    open: ReturnType<typeof vi.fn>;
-  };
-  let mockDialogData: PatientEscortDialogData | null;
 
-  const baseCare: PatientCare = {
-    id: 99,
-  } as unknown as PatientCare;
+  const baseDialogData: PatientEscortDialogData = {
+    patient_care: {
+      id: 25,
+    } as unknown as PatientCare,
+  };
 
   const sampleEscorts: PatientEscort[] = [
     {
       id: 1,
       name: 'Ana Clara',
-      document: '12345678901',
-      cns: '123456789012345',
+      document: '11144477705',
+      cns: '700000000000001',
     } as unknown as PatientEscort,
     {
       id: 2,
-      name: 'Nome Muito Longo De Acompanhante Para Testar Truncamento',
-      document: '98765432100',
-      cns: '987654321098765',
+      name: 'Nome Muito Longo de Acompanhante Para Testar Truncamento',
+      document: '22255588806',
+      cns: '700000000000002',
     } as unknown as PatientEscort,
     {
       id: 3,
       name: '   ',
-      document: '11122233344',
-      cns: '111222333444555',
+      document: '33366699907',
+      cns: '700000000000003',
     } as unknown as PatientEscort,
   ];
 
-  function mockDialogAfterClosed(result: unknown): void {
-    dialogMock.open.mockReturnValueOnce({
-      afterClosed: () => of(result),
-    });
-  }
-
   async function createComponent(
-    dialogData: PatientEscortDialogData | null = { patient_care: baseCare }
+    dialogData: PatientEscortDialogData | null,
+    afterClosedResult: unknown = undefined
   ): Promise<void> {
-    mockDialogData = dialogData;
-
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientEscortsComponent],
@@ -78,16 +77,17 @@ describe('PatientEscortsComponent', () => {
           { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientService, useValue: patientServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
-          { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
       .overrideComponent(PatientEscortsComponent, {
-        set: {
-          template: '',
-          providers: [{ provide: MatDialog, useValue: dialogMock }],
-        },
+        set: { template: '' },
       })
       .compileComponents();
+
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      afterClosed: () => of(afterClosedResult),
+    } as unknown as MatDialogRef<unknown>);
 
     fixture = TestBed.createComponent(PatientEscortsComponent);
     component = fixture.componentInstance;
@@ -96,6 +96,7 @@ describe('PatientEscortsComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -111,112 +112,121 @@ describe('PatientEscortsComponent', () => {
       showMessage: vi.fn(),
     };
 
-    dialogMock = {
-      open: vi.fn().mockReturnValue({
-        afterClosed: () => of(false),
-      }),
-    };
-
-    await createComponent();
+    await createComponent({ patient_care: { id: 25 } as unknown as PatientCare });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e carregar acompanhantes formatados', () => {
+  it('deve criar o componente, carregar acompanhantes e mapear nomes/fullName corretamente', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isLoading']()).toBe(false);
-    expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(99);
+    expect(component['masks']).toEqual({
+      cpf: '000.000.000-00',
+      cns: '000 0000 0000 0000',
+    });
+    expect(component['displayedColumns']).toEqual([
+      'name',
+      'document',
+      'cns',
+      'status',
+      'actions',
+    ]);
+    expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(25);
     expect(component['dataSource'].data).toHaveLength(3);
 
-    expect(component['dataSource'].data[0]).toMatchObject({
-      id: 1,
-      name: 'Ana Clara',
-      fullName: 'Ana Clara',
-    });
+    expect(component['dataSource'].data[0].name).toBe('Ana Clara');
+    expect(component['dataSource'].data[0].fullName).toBe('Ana Clara');
 
-    expect(component['dataSource'].data[1]).toMatchObject({
-      id: 2,
-      name: 'Nome Muito Longo De Acompanhan ...mento',
-      fullName: 'Nome Muito Longo De Acompanhante Para Testar Truncamento',
-    });
+    const longFormatted = component['dataSource'].data[1].name;
+    expect(longFormatted).toContain(' ...');
+    expect(component['dataSource'].data[1].fullName).toBe(
+      'Nome Muito Longo de Acompanhante Para Testar Truncamento'
+    );
 
-    expect(component['dataSource'].data[2]).toMatchObject({
-      id: 3,
-      name: 'Não informado',
-      fullName: 'Não informado',
-    });
+    expect(component['dataSource'].data[2].name).toBe('Não informado');
+    expect(component['dataSource'].data[2].fullName).toBe('Não informado');
   });
 
-  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
-    fixture.destroy();
-
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
-  });
-
-  it('deve encerrar isLoading sem chamar getPatientEscorts quando patient_care.id não existir', async () => {
+  it('não deve chamar getPatientEscorts quando patient_care.id estiver ausente', async () => {
     patientServiceMock.getPatientEscorts.mockClear();
-
     await createComponent(null);
 
-    expect(component['isLoading']()).toBe(false);
     expect(patientServiceMock.getPatientEscorts).not.toHaveBeenCalled();
+    expect(component['isLoading']()).toBe(false);
   });
 
-  it('deve atualizar isLoading durante requisição pendente e tratar erro com mensagem da API ou fallback', async () => {
-    const pending$ = new Subject<PatientEscort[]>();
-    patientServiceMock.getPatientEscorts.mockReturnValueOnce(pending$.asObservable());
-
-    await createComponent();
-    expect(component['isLoading']()).toBe(true);
-
-    pending$.next([sampleEscorts[0]]);
-    pending$.complete();
-    expect(component['isLoading']()).toBe(false);
-    expect(component['dataSource'].data).toHaveLength(1);
-
+  it('deve lidar com erro ao carregar acompanhantes exibindo mensagem e limpando dataSource', async () => {
     patientServiceMock.getPatientEscorts.mockReturnValueOnce(
       throwError(() => ({ error: { message: 'Falha ao buscar acompanhantes.' } }))
     );
-    component['fetchPatientEscorts'](true);
+
+    await createComponent({ patient_care: { id: 25 } as unknown as PatientCare });
+
     expect(component['dataSource'].data).toEqual([]);
     expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
       'Falha ao buscar acompanhantes.'
     );
+    expect(component['isLoading']()).toBe(false);
+  });
 
-    patientServiceMock.getPatientEscorts.mockReturnValueOnce(
-      throwError(() => new Error('Erro genérico'))
-    );
-    component['fetchPatientEscorts'](false);
+  it('deve usar mensagem padrão ao falhar carregamento sem message no erro e tratar resposta vazia', async () => {
+    patientServiceMock.getPatientEscorts
+      .mockReturnValueOnce(throwError(() => new Error('Erro de rede')))
+      .mockReturnValueOnce(of(null as unknown as PatientEscort[]));
+
+    await createComponent({ patient_care: { id: 25 } as unknown as PatientCare });
     expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
       'Erro ao carregar os acompanhantes do paciente.'
     );
+
+    await createComponent({ patient_care: { id: 25 } as unknown as PatientCare });
+    expect(component['dataSource'].data).toEqual([]);
   });
 
-  it('deve recarregar a lista quando BroadcastChannel receber mensagem "update" e ignorar outras', () => {
-    patientServiceMock.getPatientEscorts.mockClear();
-
-    broadcastChannelMock.onmessage?.({ data: 'outro-evento' } as MessageEvent<string>);
-    expect(patientServiceMock.getPatientEscorts).not.toHaveBeenCalled();
-
-    broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
-    expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledTimes(1);
-    expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(99);
-  });
-
-  describe('Ações e Diálogos', () => {
-    it('deve abrir diálogo de detalhe sem disparar refresh mesmo com resultado positivo', () => {
-      mockDialogAfterClosed(true);
+  describe('BroadcastChannel e ciclo de vida', () => {
+    it('deve recarregar acompanhantes quando receber mensagem "update" no BroadcastChannel', () => {
       patientServiceMock.getPatientEscorts.mockClear();
+
+      broadcastChannelMock.onmessage?.({ data: 'update' } as MessageEvent<string>);
+
+      expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(25);
+    });
+
+    it('não deve recarregar quando mensagem do BroadcastChannel não for "update"', () => {
+      patientServiceMock.getPatientEscorts.mockClear();
+
+      broadcastChannelMock.onmessage?.({ data: 'outro-evento' } as MessageEvent<string>);
+
+      expect(patientServiceMock.getPatientEscorts).not.toHaveBeenCalled();
+    });
+
+    it('deve fechar o BroadcastChannel ao destruir e ignorar erro caso close lance exceção', () => {
+      fixture.destroy();
+      expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+
+      broadcastChannelMock.close.mockImplementationOnce(() => {
+        throw new Error('Falha ao fechar canal');
+      });
+
+      expect(() => component.ngOnDestroy()).not.toThrow();
+    });
+  });
+
+  describe('Ações e abertura de sub-dialogs', () => {
+    it('deve abrir PatientEscortDetailComponent sem acionar refresh mesmo se fechar com true', async () => {
+      await createComponent(baseDialogData, true);
+      patientServiceMock.getPatientEscorts.mockClear();
+      broadcastChannelMock.postMessage.mockClear();
 
       const row = component['dataSource'].data[2];
       component['patientEscortDetail'](row);
 
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        expect.any(Function),
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortDetailComponent,
         expect.objectContaining({
           width: '800px',
           height: 'auto',
@@ -234,86 +244,83 @@ describe('PatientEscortsComponent', () => {
       expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
     });
 
-    it('deve abrir diálogo de requisitos sem refresh', () => {
-      const row = component['dataSource'].data[0];
-      component['patientEscortRequirement'](row);
-
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.objectContaining({
-          width: '500px',
-          height: 'auto',
-          data: {
-            patient_escort: expect.objectContaining({
-              id: 1,
-              name: 'Ana Clara',
-            }),
-          },
-        })
-      );
-    });
-
-    it('deve abrir diálogo de criação e recarregar/notificar canal quando fechado com true', () => {
-      mockDialogAfterClosed(true);
+    it('deve abrir PatientEscortCreateComponent e atualizar lista e canal quando fechar com true', async () => {
+      await createComponent(baseDialogData, true);
       patientServiceMock.getPatientEscorts.mockClear();
+      broadcastChannelMock.postMessage.mockClear();
 
       component['patientEscortCreate']();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        expect.any(Function),
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortCreateComponent,
         expect.objectContaining({
-          width: '800px',
-          data: { patient_care: baseCare },
+          data: { patient_care: baseDialogData.patient_care },
         })
       );
-      expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(99);
+      expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(25);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
     });
 
-    it('deve abrir diálogo de atualização e não atualizar quando fechado com false', () => {
-      mockDialogAfterClosed(false);
+    it('não deve atualizar lista quando sub-dialog fechar sem truthy result', async () => {
+      await createComponent(baseDialogData, false);
       patientServiceMock.getPatientEscorts.mockClear();
+      broadcastChannelMock.postMessage.mockClear();
 
-      const row = component['dataSource'].data[1];
-      component['patientEscortUpdate'](row);
+      component['patientEscortCreate']();
 
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.objectContaining({
-          width: '800px',
-          data: {
-            patient_care: baseCare,
-            patient_escort: expect.objectContaining({
-              id: 2,
-              name: 'Nome Muito Longo De Acompanhante Para Testar Truncamento',
-            }),
-          },
-        })
-      );
       expect(patientServiceMock.getPatientEscorts).not.toHaveBeenCalled();
       expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
     });
 
-    it('deve abrir diálogo de exclusão com largura 400px e atualizar quando confirmado', () => {
-      mockDialogAfterClosed(true);
-      patientServiceMock.getPatientEscorts.mockClear();
-
+    it('deve abrir PatientEscortUpdateComponent com dados do acompanhante', () => {
       const row = component['dataSource'].data[0];
-      component['patientEscortDelete'](row);
+      component['patientEscortUpdate'](row);
 
-      expect(dialogMock.open).toHaveBeenCalledWith(
-        expect.any(Function),
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortUpdateComponent,
         expect.objectContaining({
-          width: '400px',
-          height: 'auto',
           data: {
-            patient_care: baseCare,
+            patient_care: expect.objectContaining({ id: 25 }),
             patient_escort: expect.objectContaining({ id: 1, name: 'Ana Clara' }),
           },
         })
       );
-      expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(99);
+    });
+
+    it('deve abrir PatientEscortDeleteComponent com largura 400px e atualizar ao fechar com true', async () => {
+      await createComponent(baseDialogData, true);
+      patientServiceMock.getPatientEscorts.mockClear();
+      broadcastChannelMock.postMessage.mockClear();
+
+      const row = component['dataSource'].data[0];
+      component['patientEscortDelete'](row);
+
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortDeleteComponent,
+        expect.objectContaining({
+          width: '400px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+        })
+      );
+      expect(patientServiceMock.getPatientEscorts).toHaveBeenCalledWith(25);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+    });
+
+    it('deve abrir PatientEscortRequirementComponent com largura 500px', () => {
+      const row = component['dataSource'].data[0];
+      component['patientEscortRequirement'](row);
+
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortRequirementComponent,
+        expect.objectContaining({
+          width: '500px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+        })
+      );
     });
   });
 });

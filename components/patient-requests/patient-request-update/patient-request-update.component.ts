@@ -1,9 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -16,7 +18,7 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { finalize, forkJoin, startWith } from 'rxjs';
+import { finalize, forkJoin, merge, startWith } from 'rxjs';
 import moment, { Moment } from 'moment';
 
 // Angular Material
@@ -46,10 +48,23 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
   autocompleteLimit: 10,
+  dateFormat: 'DD/MM/YYYY',
+  minValidYear: 1000,
+  requestTypes: {
+    schedule: 'Agendamento',
+    lawsuit: 'Ação Judicial',
+    entrance: 'Entrada',
+  },
+  invalidIdMessage: 'Identificador da solicitação não encontrado.',
+  successMessage: 'Solicitação de paciente atualizada com sucesso!',
+  errorMessage: 'Houve um erro operacional ao atualizar a solicitação.',
+  loadInitialDataErrorMessage: 'Erro ao carregar dados cadastrais da solicitação.',
+  loadCidsErrorMessage: 'Não foi possível carregar os CIDs/Laudos do paciente.',
 } as const;
 
-export interface OptionItem {
+interface OptionItem {
   id?: number;
   name?: string;
   code?: string;
@@ -64,7 +79,7 @@ export interface OptionItem {
   [key: string]: unknown;
 }
 
-export interface PatientRequestUpdateDialogData {
+interface PatientRequestUpdateDialogData {
   patient_request?: PatientRequest;
 }
 
@@ -121,8 +136,26 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   protected patientRequestForm!: FormGroup;
 
-  protected readonly isScheduling = signal<boolean>(false);
   protected readonly isSubmitting = signal<boolean>(false);
+  protected readonly selectedRequestType = signal<string | null>(
+    this.data?.patient_request?.type ?? null
+  );
+  private readonly formStateInvalid = signal<boolean>(true);
+
+  protected readonly isFormInvalidOrPending = computed<boolean>(
+    () =>
+      this.formStateInvalid() ||
+      !this.selectedRequestType() ||
+      this.isSubmitting()
+  );
+
+  protected readonly isScheduling = computed<boolean>(() => {
+    const type = this.selectedRequestType();
+    return (
+      type === COMPONENT_CONFIG.requestTypes.schedule ||
+      type === COMPONENT_CONFIG.requestTypes.lawsuit
+    );
+  });
 
   protected readonly patientLoading = signal<boolean>(false);
   protected readonly patientReadOnly = signal<boolean>(true);
@@ -171,6 +204,8 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForm();
+    this.syncFormState();
+    this.setupFormStateListener();
     this.setupAutocompleteFilters();
     this.registerCleaners();
     this.loadInitialDialogData();
@@ -207,6 +242,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     this.currentReportFlags.set(null);
     this.resetTypeSelection();
     this.fetchCidsForPatient(patientCare.id);
+    this.syncFormState();
   }
 
   protected setCid(report: OptionItem): void {
@@ -229,9 +265,11 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       let autoValue: string | null = null;
 
       if (hasEntranceOrLawsuitFinished) {
-        autoValue = 'Agendamento';
+        autoValue = COMPONENT_CONFIG.requestTypes.schedule;
       } else if (!hasEntranceOrLawsuit) {
-        autoValue = lawsuit ? 'Ação Judicial' : 'Entrada';
+        autoValue = lawsuit
+          ? COMPONENT_CONFIG.requestTypes.lawsuit
+          : COMPONENT_CONFIG.requestTypes.entrance;
       }
 
       if (autoValue) {
@@ -245,6 +283,8 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       typeCtrl?.setValue(originalRequest?.type ?? null);
       this.setType(originalRequest?.type);
     }
+
+    this.syncFormState();
   }
 
   protected setHospitalUnity(hospital: OptionItem): void {
@@ -253,11 +293,16 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     const hospitalIdCtrl = this.patientRequestForm.get('hospital_unity_id');
     hospitalIdCtrl?.setValue(hospital.id);
     hospitalIdCtrl?.markAsDirty();
+    this.syncFormState();
   }
 
   protected setType(value?: string | null): void {
-    const isSched = value === 'Agendamento' || value === 'Ação Judicial';
-    this.isScheduling.set(isSched);
+    const normalizedType = value ?? null;
+    this.selectedRequestType.set(normalizedType);
+
+    const isSched =
+      normalizedType === COMPONENT_CONFIG.requestTypes.schedule ||
+      normalizedType === COMPONENT_CONFIG.requestTypes.lawsuit;
 
     const dateControl = this.patientRequestForm.get('consultation_date');
     if (!dateControl) return;
@@ -271,6 +316,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       dateControl.clearValidators();
     }
     dateControl.updateValueAndValidity();
+    this.syncFormState();
   }
 
   protected onConsultationDateInput(event: Event): void {
@@ -282,6 +328,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     if (!rawValue) {
       control.setValue(null, { emitEvent: false });
       control.updateValueAndValidity();
+      this.syncFormState();
       return;
     }
 
@@ -289,11 +336,12 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     if (digitsOnly.length < 8) return;
 
     const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, 'DD/MM/YYYY', true);
+    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormat, true);
 
-    if (!parsed.isValid() || parsed.year() < 1000) {
+    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
       control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
       control.markAsTouched();
+      this.syncFormState();
       return;
     }
 
@@ -301,6 +349,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     control.setValue(parsed, { emitEvent: false });
     control.updateValueAndValidity();
     this.patientRequestForm.markAsDirty();
+    this.syncFormState();
   }
 
   protected setConsultationDate(event: MatDatepickerInputEvent<Moment | null>): void {
@@ -308,15 +357,17 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     if (!control) return;
 
     if (event.value && moment.isMoment(event.value) && event.value.isValid()) {
-      if (event.value.year() < 1000) {
+      if (event.value.year() < COMPONENT_CONFIG.minValidYear) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
+        this.syncFormState();
         return;
       }
 
       this.clearDateError(control, 'invalidDate');
       control.setValue(event.value, { emitEvent: true });
       control.markAsDirty();
+      this.syncFormState();
     }
   }
 
@@ -329,22 +380,10 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     return true;
   }
 
-  protected isFormInvalid(): boolean {
-    const rawValue = this.patientRequestForm.getRawValue();
-    const isTypeMissing = !rawValue.type;
-    return (
-      this.patientRequestForm.invalid ||
-      isTypeMissing ||
-      this.patientRequestForm.pending ||
-      this.patientRequestForm.pristine ||
-      this.isSubmitting()
-    );
-  }
-
   protected onSubmit(): void {
     const patientRequestId = this.data?.patient_request?.id;
     if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -353,6 +392,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
     if (this.patientRequestForm.invalid || !rawValue.type) {
       this.patientRequestForm.markAllAsTouched();
       this.patientRequestForm.get('type')?.markAsTouched();
+      this.syncFormState();
       return;
     }
 
@@ -365,20 +405,22 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
         finalize(() => {
           this.isSubmitting.set(false);
           this.restoreFormStateAfterSubmit();
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação de paciente atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.requestsChannel.postMessage('update');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Houve um erro operacional ao atualizar a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -400,6 +442,21 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       hospital_search: [{ value: null, disabled: true }, [Validators.required]],
       observation: [request?.observation ?? '', [Validators.required]],
     });
+  }
+
+  private setupFormStateListener(): void {
+    merge(this.patientRequestForm.statusChanges, this.patientRequestForm.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+  }
+
+  private syncFormState(): void {
+    this.formStateInvalid.set(
+      !this.patientRequestForm ||
+        this.patientRequestForm.invalid ||
+        this.patientRequestForm.pending ||
+        this.patientRequestForm.pristine
+    );
   }
 
   private setupAutocompleteFilters(): void {
@@ -503,6 +560,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
           this.patientLoading.set(false);
           this.hospitalLoading.set(false);
           this.cidLoading.set(false);
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -580,8 +638,10 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
             this.setControlDisabled('cid_search', true);
           }
         },
-        error: () => {
-          this.messageService.showMessage('Erro ao carregar dados cadastrais da solicitação.');
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadInitialDataErrorMessage
+          );
           this.patientReadOnly.set(true);
           this.hospitalReadOnly.set(true);
           this.cidReadOnly.set(true);
@@ -602,6 +662,7 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       .pipe(
         finalize(() => {
           this.cidLoading.set(false);
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -623,11 +684,14 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
           this.cidReadOnly.set(false);
           this.setControlDisabled('cid_search', false);
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.cidReadOnly.set(true);
           this.cidOptions.set([]);
           this.filteredCidOptions.set([]);
           this.setControlDisabled('cid_search', true);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadCidsErrorMessage
+          );
         },
       });
   }
@@ -649,7 +713,8 @@ export class PatientRequestUpdateComponent implements OnInit, OnDestroy {
       dateControl.updateValueAndValidity();
     }
 
-    this.isScheduling.set(false);
+    this.selectedRequestType.set(null);
+    this.syncFormState();
   }
 
   private restoreFormStateAfterSubmit(): void {

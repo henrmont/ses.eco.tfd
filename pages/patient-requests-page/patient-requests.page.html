@@ -47,21 +47,21 @@
           <ng-container matColumnDef="cns">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> CNS </th>
             <td mat-cell *matCellDef="let element">
-              {{ element.cns !== '-' ? (element.cns | mask: '000 0000 0000 0000') : '-' }}
+              {{ element.cns !== config.emptyValue ? (element.cns | mask: config.masks.cns) : config.emptyValue }}
             </td>
           </ng-container>
 
           <!-- Tipo -->
           <ng-container matColumnDef="type">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> Tipo </th>
-            <td mat-cell *matCellDef="let element"> {{ element.type ?? '-' }} </td>
+            <td mat-cell *matCellDef="let element"> {{ element.type ?? config.emptyValue }} </td>
           </ng-container>
 
           <!-- Data da Consulta -->
           <ng-container matColumnDef="consultation_date">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> Data da consulta </th>
             <td mat-cell *matCellDef="let element">
-              {{ element.consultation_date ? (element.consultation_date | date: 'dd/MM/yyyy') : 'Não aplicável' }}
+              {{ element.consultation_date ? (element.consultation_date | date: config.dateFormat) : config.messages.notApplicable }}
             </td>
           </ng-container>
 
@@ -155,9 +155,9 @@
           </tr>
         </table>
 
-        <mat-paginator 
-          #ownerPaginator 
-          [pageSize]="8"
+        <mat-paginator
+          #ownerPaginator
+          [pageSize]="pageSize"
           [hidePageSize]="true">
         </mat-paginator>
       </div>
@@ -193,21 +193,21 @@
           <ng-container matColumnDef="cns">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> CNS </th>
             <td mat-cell *matCellDef="let element">
-              {{ element.cns !== '-' ? (element.cns | mask: '000 0000 0000 0000') : '-' }}
+              {{ element.cns !== config.emptyValue ? (element.cns | mask: config.masks.cns) : config.emptyValue }}
             </td>
           </ng-container>
 
           <!-- Tipo -->
           <ng-container matColumnDef="type">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> Tipo </th>
-            <td mat-cell *matCellDef="let element"> {{ element.type ?? '-' }} </td>
+            <td mat-cell *matCellDef="let element"> {{ element.type ?? config.emptyValue }} </td>
           </ng-container>
 
           <!-- Data da Consulta -->
           <ng-container matColumnDef="consultation_date">
             <th mat-header-cell *matHeaderCellDef mat-sort-header> Data da consulta </th>
             <td mat-cell *matCellDef="let element">
-              {{ element.consultation_date ? (element.consultation_date | date: 'dd/MM/yyyy') : 'Não aplicável' }}
+              {{ element.consultation_date ? (element.consultation_date | date: config.dateFormat) : config.messages.notApplicable }}
             </td>
           </ng-container>
 
@@ -265,9 +265,9 @@
           </tr>
         </table>
 
-        <mat-paginator 
-          #othersPaginator 
-          [pageSize]="8" 
+        <mat-paginator
+          #othersPaginator
+          [pageSize]="pageSize"
           [hidePageSize]="true">
         </mat-paginator>
       </div>

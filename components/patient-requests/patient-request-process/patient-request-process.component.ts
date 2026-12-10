@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,7 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize, map, startWith } from 'rxjs';
+import { finalize, map, merge, startWith } from 'rxjs';
 
 // Angular Material
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -34,24 +35,35 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  entranceType: 'entrada',
   maxAutocompleteResults: 10,
+  invalidIdMessage: 'Identificador da solicitação não encontrado.',
+  successMessage: 'Solicitação processada com sucesso!',
+  errorMessage: 'Houve um erro operacional ao processar a solicitação.',
+  loadProfessionalsErrorMessage: 'Não foi possível carregar os profissionais.',
 } as const;
 
-export type PatientRequestProcessDialogData = {
+interface PatientRequestProcessDialogData {
   patient_request?: PatientRequest;
-};
+}
 
-export interface ProfessionalOption {
+interface ProfessionalOption {
   id: number | string;
   name: string;
   requests_count?: number;
 }
 
-export interface GroupedProfessionalsResponse {
+interface GroupedProfessionalsResponse {
   medical_professionals?: ProfessionalOption[];
   social_professionals?: ProfessionalOption[];
   travel_professionals?: ProfessionalOption[];
   cost_assistance_professionals?: ProfessionalOption[];
+}
+
+interface ErrorMessage {
+  type: string;
+  message: string;
 }
 
 @Component({
@@ -113,13 +125,21 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingProfessionals = signal<boolean>(false);
   protected readonly isReadOnly = signal<boolean>(false);
+  private readonly formInvalidOrPending = signal<boolean>(true);
+
+  protected readonly isFormInvalidOrPending = computed<boolean>(
+    () =>
+      this.formInvalidOrPending() ||
+      this.isSubmitting() ||
+      this.isLoadingProfessionals()
+  );
 
   private readonly requestType = signal<string | null>(
     this.data?.patient_request?.type ?? null
   );
 
-  protected readonly isEntranceType = computed(
-    () => this.requestType()?.toLowerCase() === 'entrada'
+  protected readonly isEntranceType = computed<boolean>(
+    () => this.requestType()?.toLowerCase() === COMPONENT_CONFIG.entranceType
   );
 
   private readonly medicalPool = signal<ProfessionalOption[]>([]);
@@ -159,23 +179,23 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
     { initialValue: '' }
   );
 
-  protected readonly filteredMedicalOptions = computed(() =>
+  protected readonly filteredMedicalOptions = computed<ProfessionalOption[]>(() =>
     this.filterOptions(this.medicalQuery(), this.medicalPool())
   );
 
-  protected readonly filteredSocialOptions = computed(() =>
+  protected readonly filteredSocialOptions = computed<ProfessionalOption[]>(() =>
     this.filterOptions(this.socialQuery(), this.socialPool())
   );
 
-  protected readonly filteredTravelOptions = computed(() =>
+  protected readonly filteredTravelOptions = computed<ProfessionalOption[]>(() =>
     this.filterOptions(this.travelQuery(), this.travelPool())
   );
 
-  protected readonly filteredCostAssistanceOptions = computed(() =>
+  protected readonly filteredCostAssistanceOptions = computed<ProfessionalOption[]>(() =>
     this.filterOptions(this.costAssistanceQuery(), this.costAssistancePool())
   );
 
-  protected readonly errorMessages: Record<string, Array<{ type: string; message: string }>> = {
+  protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     medical_professional_id: [
       { type: 'required', message: 'A seleção do profissional médico é obrigatória.' },
     ],
@@ -205,6 +225,8 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForm();
+    this.syncFormState();
+    this.setupFormStateListener();
     this.setupTypeChangeListener();
     this.setupAutocompleteSelectionSync();
     this.fetchAllProfessionals();
@@ -224,26 +246,17 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
     return professional.name || '';
   }
 
-  protected isFormInvalid(): boolean {
-    return (
-      !this.processForm ||
-      this.processForm.invalid ||
-      this.processForm.pending ||
-      this.isSubmitting() ||
-      this.isLoadingProfessionals()
-    );
-  }
-
   protected onSubmit(): void {
     const requestId = this.data?.patient_request?.id;
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
     if (this.processForm.invalid) {
       this.processForm.markAllAsTouched();
+      this.syncFormState();
       return;
     }
 
@@ -254,20 +267,24 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
     this.patientRequestService
       .processPatientRequest(requestId, payload)
       .pipe(
-        finalize(() => this.isSubmitting.set(false)),
+        finalize(() => {
+          this.isSubmitting.set(false);
+          this.syncFormState();
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação processada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.requestsChannel.postMessage('update');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Houve um erro operacional ao processar a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -287,10 +304,22 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
       cost_assistance_professional_id: [null],
     });
 
-    if (initialType?.toLowerCase() !== 'entrada') {
+    if (initialType?.toLowerCase() !== COMPONENT_CONFIG.entranceType) {
       this.processForm.get('travel_professional_id')?.setValidators([Validators.required]);
       this.processForm.get('cost_assistance_professional_id')?.setValidators([Validators.required]);
     }
+  }
+
+  private setupFormStateListener(): void {
+    merge(this.processForm.statusChanges, this.processForm.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+  }
+
+  private syncFormState(): void {
+    this.formInvalidOrPending.set(
+      !this.processForm || this.processForm.invalid || this.processForm.pending
+    );
   }
 
   private setupTypeChangeListener(): void {
@@ -299,7 +328,7 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
       ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((typeValue: string | null) => {
         this.requestType.set(typeValue);
-        const isEntrada = typeValue?.toLowerCase() === 'entrada';
+        const isEntrada = typeValue?.toLowerCase() === COMPONENT_CONFIG.entranceType;
 
         const travelCtrl = this.processForm.get('travel_professional_id');
         const costCtrl = this.processForm.get('cost_assistance_professional_id');
@@ -320,6 +349,7 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
 
         travelCtrl?.updateValueAndValidity();
         costCtrl?.updateValueAndValidity();
+        this.syncFormState();
       });
   }
 
@@ -351,7 +381,10 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
     this.patientRequestService
       .getProfessionals()
       .pipe(
-        finalize(() => this.isLoadingProfessionals.set(false)),
+        finalize(() => {
+          this.isLoadingProfessionals.set(false);
+          this.syncFormState();
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -373,9 +406,12 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
 
           this.isReadOnly.set(false);
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.isReadOnly.set(true);
           this.clearAllOptions();
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadProfessionalsErrorMessage
+          );
         },
       });
   }

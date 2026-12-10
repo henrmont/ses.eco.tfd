@@ -3,12 +3,13 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatPaginator } from '@angular/material/paginator';
+import { MatSort } from '@angular/material/sort';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PatientsPage } from './patients.page';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
+import { MessageService } from '../../../core/services/message.service';
 import { PatientArchiveComponent } from '../../components/patients/patient-archive/patient-archive.component';
 import { PatientDetailComponent } from '../../components/patients/patient-detail/patient-detail.component';
 import { PatientEscortsComponent } from '../../components/patients/patient-escorts/patient-escorts.component';
@@ -22,6 +23,7 @@ import { PatientCare } from '../../models/patient-care.model';
 import { TfdUser } from '../../models/user.model';
 import { AuthService } from '../../services/auth.service';
 import { PatientService } from '../../services/patient.service';
+import { PatientsPage } from './patients.page';
 
 class MockBroadcastChannel {
   name: string;
@@ -40,20 +42,22 @@ describe('PatientsPage', () => {
 
   let channelMock: MockBroadcastChannel;
   let currentUserSignal: ReturnType<typeof signal<TfdUser | null>>;
+  let getCurrentUserMock: ReturnType<typeof vi.fn>;
   let getPatientsMock: ReturnType<typeof vi.fn>;
+  let showMessageMock: ReturnType<typeof vi.fn>;
   let dialogOpenMock: ReturnType<typeof vi.fn>;
   let loadingCloseMock: ReturnType<typeof vi.fn>;
   let afterClosed$: Subject<unknown>;
 
-  const longPatientName = 'Maria Fernanda de Albuquerque Vasconcelos Cavalcanti';
-  const truncatedLongName = `${longPatientName.slice(0, 32)} ...${longPatientName.slice(-5)}`;
+  const longName = 'Maria Eduarda de Albuquerque Vasconcelos Cavalcanti';
+  const truncatedLongName = `${longName.slice(0, 32)} ...${longName.slice(-5)}`;
 
-  const samplePatients = [
+  const samplePatientCares = [
     {
       id: 1,
       owner: true,
       patient: {
-        name: longPatientName,
+        name: 'João Silva',
         cns: '123456789012345',
         document: '12345678901',
         document_type: 'CPF',
@@ -61,41 +65,40 @@ describe('PatientsPage', () => {
     },
     {
       id: 2,
+      owner: true,
+      patient: {
+        name: longName,
+      },
+    },
+    {
+      id: 3,
       owner: false,
       patient: {
-        name: 'João Silva',
+        name: 'Carlos Souza',
         cns: '987654321098765',
         document: '98765432109',
         document_type: 'CPF',
       },
       user: {
         professional: {
-          name: 'Dr. Carlos Eduardo Mendes',
-        },
-      },
-    },
-    {
-      id: 3,
-      owner: false,
-      patient: {},
-      user: {
-        professional: {
-          name: 'Coordenação',
+          name: 'Dra. Beatriz Almeida Santos',
         },
       },
     },
     {
       id: 4,
-      owner: true,
-      patient: {
-        name: 'Ana',
+      owner: false,
+      patient: {},
+      user: {
+        professional: {
+          name: 'Roberto',
+        },
       },
-      user: {},
     },
   ] as unknown as PatientCare[];
 
   async function initPage(
-    patientsStream$: Observable<PatientCare[] | null> = of(samplePatients),
+    patientsStream$: Observable<PatientCare[] | null> = of(samplePatientCares),
     userValue: TfdUser | null = {
       id: 1,
       roles: [
@@ -108,7 +111,8 @@ describe('PatientsPage', () => {
         },
         {},
       ],
-    } as unknown as TfdUser
+    } as unknown as TfdUser,
+    template = ''
   ): Promise<void> {
     loadingCloseMock = vi.fn();
     afterClosed$ = new Subject<unknown>();
@@ -122,7 +126,9 @@ describe('PatientsPage', () => {
     );
 
     currentUserSignal = signal<TfdUser | null>(userValue);
+    getCurrentUserMock = vi.fn(() => currentUserSignal());
     getPatientsMock = vi.fn(() => patientsStream$);
+    showMessageMock = vi.fn();
     dialogOpenMock = vi.fn((comp: unknown) => {
       if (comp === LoadingComponent) {
         return { close: loadingCloseMock };
@@ -132,23 +138,33 @@ describe('PatientsPage', () => {
       };
     });
 
-    await TestBed.configureTestingModule({
-      imports: [PatientsPage],
-      providers: [
-        provideRouter([]),
-        { provide: PatientService, useValue: { getPatients: getPatientsMock } },
-        { provide: AuthService, useValue: { currentUser: currentUserSignal } },
-        { provide: MatDialog, useValue: { open: dialogOpenMock } },
-      ],
-    })
-      .overrideComponent(PatientsPage, {
-        set: { template: '' },
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientsPage],
+        providers: [
+          provideRouter([]),
+          { provide: PatientService, useValue: { getPatients: getPatientsMock } },
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser: currentUserSignal,
+              getCurrentUser: getCurrentUserMock,
+            },
+          },
+          { provide: MessageService, useValue: { showMessage: showMessageMock } },
+          { provide: MatDialog, useValue: { open: dialogOpenMock } },
+        ],
       })
+      .overrideComponent(PatientsPage, {
+        set: { template },
+      })
+      .overrideProvider(MatDialog, { useValue: { open: dialogOpenMock } })
       .compileComponents();
 
     fixture = TestBed.createComponent(PatientsPage);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    TestBed.flushEffects();
   }
 
   beforeEach(() => {
@@ -161,10 +177,11 @@ describe('PatientsPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('deve inicializar canal, carregar e mapear pacientes (owner e others) com loading e fechar canal ao destruir', async () => {
+  it('deve inicializar canal, carregar e mapear pacientes (owner e others) com loading e fechar ao destruir', async () => {
     await initPage();
 
     expect(component).toBeTruthy();
+    expect(component['pageSize']).toBe(8);
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(dialogOpenMock).toHaveBeenCalledWith(LoadingComponent, {
       height: '200px',
@@ -176,14 +193,14 @@ describe('PatientsPage', () => {
     expect(component['ownerDataSource'].data).toEqual([
       expect.objectContaining({
         id: 1,
-        name: truncatedLongName,
+        name: 'João Silva',
         cns: '123456789012345',
         document: '12345678901',
         document_type: 'CPF',
       }),
       expect.objectContaining({
-        id: 4,
-        name: 'Ana',
+        id: 2,
+        name: truncatedLongName,
         cns: '-',
         document: '-',
         document_type: '-',
@@ -192,32 +209,73 @@ describe('PatientsPage', () => {
 
     expect(component['othersDataSource'].data).toEqual([
       expect.objectContaining({
-        id: 2,
-        name: 'João Silva',
+        id: 3,
+        name: 'Carlos Souza',
         cns: '987654321098765',
         document: '98765432109',
         document_type: 'CPF',
-        professional: 'Dr. Mendes',
+        professional: 'Dra. Santos',
+        fullProfessional: 'Dra. Beatriz Almeida Santos',
       }),
       expect.objectContaining({
-        id: 3,
+        id: 4,
         name: '-',
         cns: '-',
         document: '-',
         document_type: '-',
-        professional: 'Coordenação',
+        professional: 'Roberto',
+        fullProfessional: 'Roberto',
       }),
     ]);
 
     fixture.destroy();
+    expect(loadingCloseMock).toHaveBeenCalledTimes(2);
     expect(channelMock.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve vincular sort e paginator de owner e others quando viewChild estiver presente e usar sortingDataAccessor', async () => {
+    await initPage(
+      of(samplePatientCares),
+      undefined,
+      '<div matSort #ownerSort="matSort"></div><mat-paginator #ownerPaginator></mat-paginator><div matSort #othersSort="matSort"></div><mat-paginator #othersPaginator></mat-paginator>'
+    );
+
+    expect(component['ownerDataSource'].sort).toBeInstanceOf(MatSort);
+    expect(component['ownerDataSource'].paginator).toBeInstanceOf(MatPaginator);
+    expect(component['othersDataSource'].sort).toBeInstanceOf(MatSort);
+    expect(component['othersDataSource'].paginator).toBeInstanceOf(MatPaginator);
+
+    const ownerRow = component['ownerDataSource'].data[0];
+    expect(component['ownerDataSource'].sortingDataAccessor(ownerRow, 'name')).toBe('João Silva');
+    expect(component['ownerDataSource'].sortingDataAccessor(ownerRow, 'cns')).toBe(
+      '123456789012345'
+    );
+    expect(component['ownerDataSource'].sortingDataAccessor(ownerRow, 'document')).toBe(
+      '12345678901'
+    );
+    expect(component['ownerDataSource'].sortingDataAccessor(ownerRow, 'other')).toBe('');
+
+    const othersRow = component['othersDataSource'].data[0];
+    expect(component['othersDataSource'].sortingDataAccessor(othersRow, 'name')).toBe(
+      'Carlos Souza'
+    );
+    expect(component['othersDataSource'].sortingDataAccessor(othersRow, 'cns')).toBe(
+      '987654321098765'
+    );
+    expect(component['othersDataSource'].sortingDataAccessor(othersRow, 'document')).toBe(
+      '98765432109'
+    );
+    expect(component['othersDataSource'].sortingDataAccessor(othersRow, 'responsible')).toBe(
+      'Dra. Santos'
+    );
+    expect(component['othersDataSource'].sortingDataAccessor(othersRow, 'other')).toBe('');
   });
 
   it('deve recarregar pacientes sem loading ao receber "update" no BroadcastChannel', async () => {
     await initPage();
     getPatientsMock.mockClear();
     dialogOpenMock.mockClear();
-    getPatientsMock.mockImplementation(() => of([samplePatients[0]]));
+    getPatientsMock.mockImplementation(() => of([samplePatientCares[0]]));
 
     channelMock.onmessage?.({ data: 'ignorar' } as MessageEvent<string>);
     expect(getPatientsMock).not.toHaveBeenCalled();
@@ -229,20 +287,36 @@ describe('PatientsPage', () => {
     expect(component['othersDataSource'].data).toHaveLength(0);
   });
 
-  it('deve manter ownerDataSource e othersDataSource vazios quando getPatients retornar null', async () => {
+  it('deve manter tabelas vazias quando getPatients retornar null', async () => {
     await initPage(of(null));
     expect(component['ownerDataSource'].data).toEqual([]);
     expect(component['othersDataSource'].data).toEqual([]);
   });
 
-  it('deve manter ownerDataSource e othersDataSource vazios quando getPatients falhar', async () => {
-    await initPage(throwError(() => new Error('Falha na API')));
+  it('deve limpar tabelas e exibir mensagem de erro customizada ou padrão quando getPatients falhar', async () => {
+    await initPage(
+      throwError(() => ({ error: { message: 'Falha específica de pacientes' } }))
+    );
     expect(component['ownerDataSource'].data).toEqual([]);
     expect(component['othersDataSource'].data).toEqual([]);
+    expect(showMessageMock).toHaveBeenCalledWith('Falha específica de pacientes');
+
+    await initPage(throwError(() => new Error('Erro genérico')));
+    expect(showMessageMock).toHaveBeenCalledWith('Erro ao carregar pacientes.');
   });
 
-  it('deve filtrar owner e others, chamar firstPage nos paginators e avaliar permissões', async () => {
+  it('deve filtrar ownerDataSource e othersDataSource, chamar firstPage quando houver paginator e avaliar permissões', async () => {
     await initPage();
+
+    component['applyOwnerFilter']({
+      target: { value: '  JOÃO  ' },
+    } as unknown as Event);
+    expect(component['ownerDataSource'].filter).toBe('joão');
+
+    component['applyOthersFilter']({
+      target: { value: '  CARLOS  ' },
+    } as unknown as Event);
+    expect(component['othersDataSource'].filter).toBe('carlos');
 
     const ownerPaginatorMock = {
       firstPage: vi.fn(),
@@ -250,27 +324,24 @@ describe('PatientsPage', () => {
       _change: of(),
       initialized: of(),
     } as unknown as MatPaginator;
-
     const othersPaginatorMock = {
       firstPage: vi.fn(),
       page: of(),
       _change: of(),
       initialized: of(),
     } as unknown as MatPaginator;
-
     component['ownerDataSource'].paginator = ownerPaginatorMock;
     component['othersDataSource'].paginator = othersPaginatorMock;
 
     component['applyOwnerFilter']({
-      target: { value: '  MARIA FERNANDA  ' },
+      target: { value: '  MARIA  ' },
     } as unknown as Event);
-
     component['applyOthersFilter']({
-      target: { value: '  JOÃO SILVA  ' },
+      target: { value: '  ROBERTO  ' },
     } as unknown as Event);
 
-    expect(component['ownerDataSource'].filter).toBe('maria fernanda');
-    expect(component['othersDataSource'].filter).toBe('joão silva');
+    expect(component['ownerDataSource'].filter).toBe('maria');
+    expect(component['othersDataSource'].filter).toBe('roberto');
     expect(ownerPaginatorMock.firstPage).toHaveBeenCalledTimes(1);
     expect(othersPaginatorMock.firstPage).toHaveBeenCalledTimes(1);
 
@@ -283,7 +354,7 @@ describe('PatientsPage', () => {
   });
 
   describe('Ações da tabela', () => {
-    const targetPatientCare = samplePatients[0];
+    const targetPatientCare = samplePatientCares[0];
 
     beforeEach(async () => {
       await initPage();
@@ -291,54 +362,16 @@ describe('PatientsPage', () => {
       channelMock.postMessage.mockClear();
     });
 
-    it('deve abrir modais sem refresh (detail, escorts, reports) e não atualizar ao fechar', () => {
-      component['patientDetail'](targetPatientCare);
-      expect(dialogOpenMock).toHaveBeenCalledWith(
-        PatientDetailComponent,
-        expect.objectContaining({
-          width: '1200px',
-          height: '700px',
-          disableClose: true,
-          autoFocus: false,
-          scrollStrategy: expect.anything(),
-          data: { patient_care: targetPatientCare },
-        })
-      );
-
-      component['patientEscorts'](targetPatientCare);
-      expect(dialogOpenMock).toHaveBeenCalledWith(
-        PatientEscortsComponent,
-        expect.objectContaining({
-          width: '1200px',
-          height: 'auto',
-          data: { patient_care: targetPatientCare },
-        })
-      );
-
-      component['patientReports'](targetPatientCare);
-      expect(dialogOpenMock).toHaveBeenCalledWith(
-        PatientReportsComponent,
-        expect.objectContaining({
-          width: '1200px',
-          height: 'auto',
-          data: { patient_care: targetPatientCare },
-        })
-      );
-
-      afterClosed$.next(true);
-      afterClosed$.complete();
-
-      expect(getPatientsMock).not.toHaveBeenCalled();
-      expect(channelMock.postMessage).not.toHaveBeenCalled();
-    });
-
-    it('deve abrir modais com refresh (update, archive, moveFromOthers, validate, finishBack, requirement) e atualizar ao confirmar', () => {
+    it('deve abrir modais que exigem refresh (update, archive, moveFromOthers, validate, finishBack, requirement) e atualizar ao confirmar', () => {
       component['patientUpdate'](targetPatientCare);
       expect(dialogOpenMock).toHaveBeenCalledWith(
         PatientUpdateComponent,
         expect.objectContaining({
           width: '1200px',
           height: '700px',
+          disableClose: true,
+          autoFocus: false,
+          scrollStrategy: expect.anything(),
           data: { patient_care: targetPatientCare },
         })
       );
@@ -401,7 +434,39 @@ describe('PatientsPage', () => {
       expect(channelMock.postMessage).toHaveBeenCalledWith('update');
     });
 
-    it('não deve atualizar quando modal com refresh for cancelado', () => {
+    it('deve abrir modais sem refresh (detail, escorts, reports) e não atualizar quando cancelado', () => {
+      component['patientDetail'](targetPatientCare);
+      expect(dialogOpenMock).toHaveBeenCalledWith(
+        PatientDetailComponent,
+        expect.objectContaining({
+          width: '1200px',
+          height: '700px',
+          data: { patient_care: targetPatientCare },
+        })
+      );
+
+      component['patientEscorts'](targetPatientCare);
+      expect(dialogOpenMock).toHaveBeenCalledWith(
+        PatientEscortsComponent,
+        expect.objectContaining({
+          width: '1200px',
+          height: 'auto',
+          data: { patient_care: targetPatientCare },
+        })
+      );
+
+      component['patientReports'](targetPatientCare);
+      expect(dialogOpenMock).toHaveBeenCalledWith(
+        PatientReportsComponent,
+        expect.objectContaining({
+          width: '1200px',
+          height: 'auto',
+          data: { patient_care: targetPatientCare },
+        })
+      );
+
+      afterClosed$.next(true);
+
       component['patientUpdate'](targetPatientCare);
       afterClosed$.next(false);
       afterClosed$.complete();

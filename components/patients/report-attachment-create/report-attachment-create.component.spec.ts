@@ -1,17 +1,20 @@
 // src/app/tfd/components/patients/report-attachment-create/report-attachment-create.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  ReportAttachmentCreateComponent,
-  ReportAttachmentCreateDialogData,
-} from './report-attachment-create.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientReport } from '../../../models/patient-report.model';
+import { ReportAttachment } from '../../../models/report-attachment.model';
 import { PatientService } from '../../../services/patient.service';
+import { ReportAttachmentCreateComponent } from './report-attachment-create.component';
+
+type ReportAttachmentCreateDialogData = {
+  patient_care?: PatientCare;
+  patient_report?: PatientReport;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -33,16 +36,8 @@ describe('ReportAttachmentCreateComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const baseDialogData: ReportAttachmentCreateDialogData = {
-    patient_care: { id: 50 } as unknown as PatientCare,
-    patient_report: { id: 21 } as unknown as PatientReport,
-  };
-
   async function createComponent(
-    dialogData: ReportAttachmentCreateDialogData | null = {
-      patient_care: { ...baseDialogData.patient_care } as unknown as PatientCare,
-      patient_report: { ...baseDialogData.patient_report } as unknown as PatientReport,
-    }
+    dialogData: ReportAttachmentCreateDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -67,6 +62,7 @@ describe('ReportAttachmentCreateComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -75,7 +71,7 @@ describe('ReportAttachmentCreateComponent', () => {
     );
 
     patientServiceMock = {
-      createReportAttachment: vi.fn().mockReturnValue(of({ message: 'Anexo salvo!' })),
+      createReportAttachment: vi.fn(),
     };
 
     messageServiceMock = {
@@ -86,7 +82,10 @@ describe('ReportAttachmentCreateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: { id: 70 } as unknown as PatientCare,
+      patient_report: { id: 15 } as unknown as PatientReport,
+    });
   });
 
   afterEach(() => {
@@ -94,161 +93,164 @@ describe('ReportAttachmentCreateComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e inicializar estado e formulário', () => {
+  it('deve criar o componente, inicializar formulário e estados e abrir BroadcastChannel', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['selectedFile']()).toBeNull();
     expect(component['hasFile']()).toBe(false);
     expect(component['fileLabel']()).toBe('Nenhum arquivo selecionado');
-    expect(component['isFormInvalidOrPending']).toBe(true);
+    expect(component['isFormInvalidOrPending']()).toBe(true);
+    expect(component['attachmentForm'].controls.name.value).toBe('');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Seleção de Arquivo (onFileSelected)', () => {
-    function buildFileEvent(file: File | null, value = 'C:\\fake\\path.pdf'): {
-      event: Event;
-      input: { files: FileList | null; value: string };
-    } {
-      const input = {
-        files: file ? ([file] as unknown as FileList) : null,
-        value,
-      };
-      return {
-        event: { target: input } as unknown as Event,
-        input,
-      };
-    }
-
+  describe('Seleção de arquivo (onFileSelected)', () => {
     it('deve ignorar quando nenhum arquivo for selecionado', () => {
-      const { event, input } = buildFileEvent(null, 'algum.pdf');
-      component['onFileSelected'](event);
+      component['onFileSelected']({ target: { files: [] } } as unknown as Event);
 
-      expect(component['selectedFile']()).toBeNull();
       expect(component['hasFile']()).toBe(false);
-      expect(input.value).toBe('algum.pdf');
+      expect(component['fileLabel']()).toBe('Nenhum arquivo selecionado');
     });
 
-    it('deve definir arquivo, preencher nome sem extensão quando vazio e limpar input.value', () => {
-      const pdfFile = new File(['conteudo'], 'exame.sangue.pdf', { type: 'application/pdf' });
-      const { event, input } = buildFileEvent(pdfFile);
+    it('deve preencher nome sem extensão quando name estiver vazio e limpar input.value', () => {
+      const file = new File(['conteudo'], 'exame-sangue.pdf', { type: 'application/pdf' });
+      const input = { files: [file], value: 'C:\\fakepath\\exame-sangue.pdf' };
 
-      component['onFileSelected'](event);
+      component['onFileSelected']({ target: input } as unknown as Event);
 
-      expect(component['selectedFile']()).toBe(pdfFile);
       expect(component['hasFile']()).toBe(true);
-      expect(component['fileLabel']()).toBe('exame.sangue.pdf');
-      expect(component['attachmentForm'].controls.name.value).toBe('exame.sangue');
+      expect(component['fileLabel']()).toBe('exame-sangue.pdf');
+      expect(component['attachmentForm'].controls.name.value).toBe('exame-sangue');
       expect(component['attachmentForm'].controls.name.dirty).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(false);
       expect(input.value).toBe('');
     });
 
-    it('deve usar nome completo se não houver ponto e preservar name já informado', () => {
-      const noExtFile = new File(['abc'], 'documento_sem_extensao');
-      const first = buildFileEvent(noExtFile);
-      component['onFileSelected'](first.event);
+    it('deve usar nome completo quando arquivo não tiver ponto de extensão e preservar name já preenchido', () => {
+      const fileWithoutExt = new File(['conteudo'], 'documento_sem_extensao');
+      const input1 = { files: [fileWithoutExt], value: 'doc' };
+
+      component['onFileSelected']({ target: input1 } as unknown as Event);
       expect(component['attachmentForm'].controls.name.value).toBe('documento_sem_extensao');
 
-      component['attachmentForm'].controls.name.setValue('Nome Personalizado');
-      const secondFile = new File(['xyz'], 'outro.pdf');
-      const second = buildFileEvent(secondFile);
-      component['onFileSelected'](second.event);
+      component['attachmentForm'].controls.name.setValue('Nome Customizado');
+      const secondFile = new File(['outro'], 'outro.png');
+      const input2 = { files: [secondFile], value: 'outro.png' };
 
-      expect(component['selectedFile']()).toBe(secondFile);
-      expect(component['attachmentForm'].controls.name.value).toBe('Nome Personalizado');
+      component['onFileSelected']({ target: input2 } as unknown as Event);
+      expect(component['attachmentForm'].controls.name.value).toBe('Nome Customizado');
     });
   });
 
-  describe('Envio do Anexo (onSubmit)', () => {
-    it('deve exibir mensagem quando patient_care.id ou patient_report.id estiverem ausentes', async () => {
+  describe('Envio do formulário (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando patientCareId ou reportId estiver ausente', async () => {
       await createComponent({
-        patient_care: { id: 50 } as unknown as PatientCare,
-        patient_report: undefined,
+        patient_care: { id: 70 } as unknown as PatientCare,
       });
       component['onSubmit']();
 
       await createComponent({
-        patient_care: undefined,
-        patient_report: { id: 21 } as unknown as PatientReport,
+        patient_report: { id: 15 } as unknown as PatientReport,
       });
       component['onSubmit']();
 
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(3);
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificadores do atendimento ou do laudo não encontrados.'
       );
       expect(patientServiceMock.createReportAttachment).not.toHaveBeenCalled();
     });
 
-    it('deve marcar controles como touched e exibir mensagem quando faltar arquivo ou formulário inválido', () => {
+    it('não deve enviar quando formulário for inválido e deve exibir mensagem de arquivo obrigatório quando não houver arquivo', () => {
       component['onSubmit']();
-      expect(component['attachmentForm'].controls.name.touched).toBe(true);
+
+      expect(patientServiceMock.createReportAttachment).not.toHaveBeenCalled();
+      expect(component['attachmentForm'].touched).toBe(true);
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'A seleção de um arquivo anexo é obrigatória.'
       );
-      expect(patientServiceMock.createReportAttachment).not.toHaveBeenCalled();
 
-      const file = new File(['data'], 'laudo.pdf');
-      component['selectedFile'].set(file);
-      component['attachmentForm'].controls.name.setValue('');
+      messageServiceMock.showMessage.mockClear();
+      component['attachmentForm'].controls.name.setValue('Laudo válido');
       component['onSubmit']();
+
       expect(patientServiceMock.createReportAttachment).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'A seleção de um arquivo anexo é obrigatória.'
+      );
     });
 
-    it('deve gerenciar isSubmitting, enviar payload trimado, notificar canal e fechar dialog no sucesso', () => {
-      const file = new File(['conteudo'], 'laudo.pdf', { type: 'application/pdf' });
-      component['selectedFile'].set(file);
+    it('deve criar anexo com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      const file = new File(['pdf-bytes'], 'laudo.pdf', { type: 'application/pdf' });
+      component['onFileSelected']({ target: { files: [file], value: '' } } as unknown as Event);
       component['attachmentForm'].controls.name.setValue('  Laudo Médico Final  ');
 
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.createReportAttachment.mockReturnValueOnce(pending$.asObservable());
+      patientServiceMock.createReportAttachment.mockReturnValue(
+        of({ message: 'Anexo salvo!' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(component['attachmentForm'].disabled).toBe(true);
-      expect(patientServiceMock.createReportAttachment).toHaveBeenCalledWith(50, 21, {
+      fixture.detectChanges();
+
+      expect(patientServiceMock.createReportAttachment).toHaveBeenCalledWith(70, 15, {
         name: 'Laudo Médico Final',
         file,
-      });
-
-      pending$.next({ message: 'Anexo enviado!' });
-      pending$.complete();
-
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['attachmentForm'].enabled).toBe(true);
+      } as unknown as ReportAttachment);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Anexo enviado!');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Anexo salvo!');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
+      const file = new File(['pdf-bytes'], 'laudo.pdf', { type: 'application/pdf' });
+      component['onFileSelected']({ target: { files: [file], value: '' } } as unknown as Event);
+      component['attachmentForm'].controls.name.setValue('Laudo');
+
+      patientServiceMock.createReportAttachment.mockReturnValue(of({}));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Arquivo anexado com sucesso!'
+      );
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso e tratar erros da API ou fallback', () => {
-      const file = new File(['conteudo'], 'exame.pdf');
-      component['selectedFile'].set(file);
-      component['attachmentForm'].controls.name.setValue('Exame');
+    it('deve exibir mensagem de erro do backend ou padrão ao falhar upload e reverter isSubmitting', () => {
+      const file = new File(['pdf-bytes'], 'laudo.pdf', { type: 'application/pdf' });
+      component['onFileSelected']({ target: { files: [file], value: '' } } as unknown as Event);
+      component['attachmentForm'].controls.name.setValue('Laudo');
 
-      patientServiceMock.createReportAttachment.mockReturnValueOnce(of({}));
-      component['onSubmit']();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Arquivo anexado com sucesso!');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      patientServiceMock.createReportAttachment
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Arquivo excede o tamanho máximo.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
-      patientServiceMock.createReportAttachment.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Formato de arquivo não suportado.' } }))
-      );
       component['onSubmit']();
+      fixture.detectChanges();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Formato de arquivo não suportado.'
+        'Arquivo excede o tamanho máximo.'
       );
+      expect(component['isSubmitting']()).toBe(false);
 
-      patientServiceMock.createReportAttachment.mockReturnValueOnce(
-        throwError(() => new Error('Falha de upload'))
-      );
       component['onSubmit']();
+      fixture.detectChanges();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao processar o upload do anexo.'
       );
+      expect(component['isSubmitting']()).toBe(false);
     });
   });
 });

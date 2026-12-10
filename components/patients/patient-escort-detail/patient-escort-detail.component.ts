@@ -18,15 +18,26 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Bibliotecas de Terceiros
 import { saveAs } from 'file-saver';
-import { NgxMaskPipe, provideNgxMask } from 'ngx-mask';
+import { NgxMaskPipe } from 'ngx-mask';
 
 // Core, Services & Models
 import { StorageService } from '../../../../core/services/storage.service';
 import { PatientEscort } from '../../../models/patient-escort.model';
 
-interface PatientEscortDetailDialogData {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  storageModule: 'tfd',
+  cpfMask: '000.000.000-00',
+  cnsMask: '000 0000 0000 0000',
+  cepMask: '00000-000',
+  emptyValueLabel: 'Não informado',
+} as const;
+
+type PatientEscortDetailDialogData = {
   patient_escort?: PatientEscort;
-}
+};
 
 @Component({
   selector: 'app-patient-escort-detail',
@@ -39,7 +50,6 @@ interface PatientEscortDetailDialogData {
     MatTooltipModule,
     NgxMaskPipe,
   ],
-  providers: [provideNgxMask()],
   templateUrl: './patient-escort-detail.component.html',
   styleUrl: './patient-escort-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -57,6 +67,12 @@ export class PatientEscortDetailComponent {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly masks = {
+    cpf: COMPONENT_CONFIG.cpfMask,
+    cns: COMPONENT_CONFIG.cnsMask,
+    cep: COMPONENT_CONFIG.cepMask,
+  } as const;
+
   protected readonly isDownloading = signal<boolean>(false);
 
   protected readonly escort = computed<PatientEscort | null>(
@@ -65,7 +81,7 @@ export class PatientEscortDetailComponent {
 
   protected readonly formattedBirthDate = computed<string>(() => {
     const rawDate = this.escort()?.birth_date;
-    if (!rawDate) return 'Não informado';
+    if (!rawDate) return COMPONENT_CONFIG.emptyValueLabel;
 
     return this.formatIsoToBrDate(String(rawDate));
   });
@@ -79,7 +95,7 @@ export class PatientEscortDetailComponent {
     this.isDownloading.set(true);
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageModule, archiveId)
       .pipe(
         finalize(() => this.isDownloading.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -100,7 +116,7 @@ export class PatientEscortDetailComponent {
     const cleanDate = rawDate.split(' ')[0].split('T')[0];
     const [year, month, day] = cleanDate.split('-');
 
-    if (!year || !month || !day) return 'Não informado';
+    if (!year || !month || !day) return COMPONENT_CONFIG.emptyValueLabel;
     return `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year}`;
   }
 }

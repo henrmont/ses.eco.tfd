@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -16,7 +17,7 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, merge } from 'rxjs';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
@@ -39,9 +40,15 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  invalidIdMessage: 'Identificador da solicitação não encontrado.',
+  missingFileMessage: 'A seleção de um arquivo anexo é obrigatória.',
+  successMessage: 'Arquivo anexado com sucesso!',
+  errorMessage: 'Erro ao processar o upload do anexo.',
 } as const;
 
-export interface PatientRequestAttachmentCreateDialogData {
+interface PatientRequestAttachmentCreateDialogData {
   patient_request?: PatientRequest;
 }
 
@@ -95,10 +102,14 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
 
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly selectedFile = signal<File | null>(null);
+  private readonly formInvalidOrPending = signal<boolean>(true);
 
   protected readonly hasFile = computed<boolean>(() => this.selectedFile() !== null);
   protected readonly fileLabel = computed<string>(
-    () => this.selectedFile()?.name ?? 'Nenhum arquivo selecionado'
+    () => this.selectedFile()?.name ?? COMPONENT_CONFIG.emptyFileLabel
+  );
+  protected readonly isFormInvalidOrPending = computed<boolean>(() =>
+    this.formInvalidOrPending()
   );
 
   private readonly patientRequestId = computed<number | null>(() => {
@@ -118,6 +129,8 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
   // ==========================================
   ngOnInit(): void {
     this.initForm();
+    this.syncFormState();
+    this.setupFormStateListener();
   }
 
   ngOnDestroy(): void {
@@ -127,10 +140,6 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected get isFormInvalidOrPending(): boolean {
-    return this.attachmentForm.invalid || this.attachmentForm.pending;
-  }
-
   protected onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
@@ -148,22 +157,24 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
     }
 
     input.value = '';
+    this.syncFormState();
   }
 
   protected onSubmit(): void {
     const requestId = this.patientRequestId();
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
     const file = this.selectedFile();
-    if (this.isFormInvalidOrPending || !file) {
+    if (this.isFormInvalidOrPending() || !file) {
       this.attachmentForm.markAllAsTouched();
       if (!file) {
-        this.messageService.showMessage('A seleção de um arquivo anexo é obrigatória.');
+        this.messageService.showMessage(COMPONENT_CONFIG.missingFileMessage);
       }
+      this.syncFormState();
       return;
     }
 
@@ -178,18 +189,22 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
         finalize(() => {
           this.isSubmitting.set(false);
           this.attachmentForm.enable({ emitEvent: false });
+          this.syncFormState();
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.requestsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Arquivo anexado com sucesso!');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = err?.error?.message || 'Erro ao processar o upload do anexo.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -201,6 +216,18 @@ export class PatientRequestAttachmentCreateComponent implements OnInit, OnDestro
     this.attachmentForm = this.fb.group<AttachmentForm>({
       name: this.fb.control('', [Validators.required]),
     });
+  }
+
+  private setupFormStateListener(): void {
+    merge(this.attachmentForm.statusChanges, this.attachmentForm.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncFormState());
+  }
+
+  private syncFormState(): void {
+    this.formInvalidOrPending.set(
+      this.attachmentForm.invalid || this.attachmentForm.pending
+    );
   }
 
   private getCreatePayload(file: File): PatientRequestAttachment {

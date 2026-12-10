@@ -38,8 +38,9 @@
             <mat-form-field appearance="outline">
               <mat-label>Tipo de documento</mat-label>
               <mat-select formControlName="document_type">
-                <mat-option value="CPF">CPF</mat-option>
-                <mat-option value="Certidão de nascimento">Certidão de nascimento</mat-option>
+                @for (docType of options.documentTypes; track docType) {
+                  <mat-option [value]="docType">{{ docType }}</mat-option>
+                }
               </mat-select>
               @for (item of errorMessages['document_type']; track $index) {
                 <mat-error [hidden]="!identificationForm.get('document_type')?.hasError(item.type)">
@@ -53,7 +54,7 @@
               <input
                 matInput
                 type="text"
-                [mask]="identificationForm.get('document_type')?.value === 'CPF' ? '000.000.000-00' : '000000 00 00 0000 0 00000 000 0000000 00'"
+                [mask]="documentMask()"
                 formControlName="document">
               @for (item of errorMessages['document']; track $index) {
                 <mat-error [hidden]="!identificationForm.get('document')?.hasError(item.type)">
@@ -406,7 +407,7 @@
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Criar paciente
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Criar paciente' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

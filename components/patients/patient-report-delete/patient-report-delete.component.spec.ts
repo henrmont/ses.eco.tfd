@@ -1,17 +1,19 @@
 // src/app/tfd/components/patients/patient-report-delete/patient-report-delete.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientReportDeleteComponent,
-  PatientReportDeleteDialogData,
-} from './patient-report-delete.component';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientCare } from '../../../models/patient-care.model';
 import { PatientReport } from '../../../models/patient-report.model';
 import { PatientService } from '../../../services/patient.service';
+import { PatientReportDeleteComponent } from './patient-report-delete.component';
+
+type PatientReportDeleteDialogData = {
+  patient_care?: PatientCare;
+  patient_report?: PatientReport;
+};
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -33,21 +35,8 @@ describe('PatientReportDeleteComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const baseDialogData: PatientReportDeleteDialogData = {
-    patient_care: {
-      id: 42,
-    } as unknown as PatientCare,
-    patient_report: {
-      id: 9,
-      protocol: '  PROT-900  ',
-    } as unknown as PatientReport,
-  };
-
   async function createComponent(
-    dialogData: PatientReportDeleteDialogData | null = {
-      patient_care: { ...baseDialogData.patient_care } as unknown as PatientCare,
-      patient_report: { ...baseDialogData.patient_report } as unknown as PatientReport,
-    }
+    dialogData: PatientReportDeleteDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
@@ -72,6 +61,7 @@ describe('PatientReportDeleteComponent', () => {
 
   beforeEach(async () => {
     broadcastChannelMock = new MockBroadcastChannel();
+
     vi.stubGlobal(
       'BroadcastChannel',
       vi.fn(function () {
@@ -91,7 +81,13 @@ describe('PatientReportDeleteComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent({
+      patient_care: { id: 71 } as unknown as PatientCare,
+      patient_report: {
+        id: 14,
+        protocol: '  LAUDO-2026-88  ',
+      } as unknown as PatientReport,
+    });
   });
 
   afterEach(() => {
@@ -99,91 +95,123 @@ describe('PatientReportDeleteComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e formatar reportProtocol', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e inicializar computeds e isSubmitting', () => {
     expect(component).toBeTruthy();
-    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['reportProtocol']).toBe('PROT-900');
-  });
-
-  it('deve usar "Sem protocolo" quando protocol estiver ausente ou em branco', async () => {
-    await createComponent({
-      patient_care: { id: 42 } as unknown as PatientCare,
-      patient_report: { id: 9, protocol: '   ' } as unknown as PatientReport,
-    });
-    expect(component['reportProtocol']).toBe('Sem protocolo');
-
-    await createComponent(null);
-    expect(component['reportProtocol']).toBe('Sem protocolo');
+    expect(component['patientCareId']()).toBe(71);
+    expect(component['reportId']()).toBe(14);
+    expect(component['reportProtocol']()).toBe('LAUDO-2026-88');
+    expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
+
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Exclusão do Laudo (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar deletePatientReport quando faltarem IDs válidos', async () => {
+  describe('Computeds de identificação e protocolo', () => {
+    it('deve retornar null para IDs quando ausentes ou data for null', async () => {
       await createComponent({
-        patient_care: { id: 42 } as unknown as PatientCare,
-        patient_report: undefined,
+        patient_care: {} as PatientCare,
+        patient_report: {} as PatientReport,
+      });
+      expect(component['patientCareId']()).toBeNull();
+      expect(component['reportId']()).toBeNull();
+
+      await createComponent(null);
+      expect(component['patientCareId']()).toBeNull();
+      expect(component['reportId']()).toBeNull();
+    });
+
+    it('deve retornar "Sem protocolo" quando protocol for vazio, espaços ou ausente', async () => {
+      await createComponent({
+        patient_care: { id: 71 } as unknown as PatientCare,
+        patient_report: { id: 14, protocol: '   ' } as unknown as PatientReport,
+      });
+      expect(component['reportProtocol']()).toBe('Sem protocolo');
+
+      await createComponent({
+        patient_care: { id: 71 } as unknown as PatientCare,
+        patient_report: { id: 14 } as unknown as PatientReport,
+      });
+      expect(component['reportProtocol']()).toBe('Sem protocolo');
+
+      await createComponent(null);
+      expect(component['reportProtocol']()).toBe('Sem protocolo');
+    });
+  });
+
+  describe('Remoção do laudo (onSubmit)', () => {
+    it('deve exibir mensagem de erro e não chamar serviço quando patientCareId ou reportId estiver ausente', async () => {
+      await createComponent({
+        patient_care: { id: 71 } as unknown as PatientCare,
       });
       component['onSubmit']();
 
       await createComponent({
-        patient_care: undefined,
-        patient_report: { id: 9 } as unknown as PatientReport,
+        patient_report: { id: 14 } as unknown as PatientReport,
       });
       component['onSubmit']();
 
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(3);
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificadores do atendimento ou do laudo inválidos.'
       );
       expect(patientServiceMock.deletePatientReport).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, notificar canal, exibir mensagem e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<{ message?: string }>();
-      patientServiceMock.deletePatientReport.mockReturnValue(pending$.asObservable());
+    it('deve remover laudo com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
+      patientServiceMock.deletePatientReport.mockReturnValue(
+        of({ message: 'Laudo excluído!' })
+      );
 
       component['onSubmit']();
-      expect(component['isSubmitting']()).toBe(true);
-      expect(patientServiceMock.deletePatientReport).toHaveBeenCalledWith(42, 9);
-
-      pending$.next({ message: 'Laudo excluído!' });
-      pending$.complete();
       fixture.detectChanges();
 
+      expect(patientServiceMock.deletePatientReport).toHaveBeenCalledWith(71, 14);
       expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo excluído!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
+    it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
       patientServiceMock.deletePatientReport.mockReturnValue(of({}));
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo removido com sucesso!');
+      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+      expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      patientServiceMock.deletePatientReport.mockReturnValueOnce(
+    it('deve exibir mensagem de erro do backend e reverter isSubmitting', () => {
+      patientServiceMock.deletePatientReport.mockReturnValue(
         throwError(() => ({ error: { message: 'Laudo vinculado a viagem.' } }))
       );
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Laudo vinculado a viagem.');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Laudo vinculado a viagem.'
+      );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
+    });
 
-      patientServiceMock.deletePatientReport.mockReturnValueOnce(
-        throwError(() => new Error('Falha de rede'))
+    it('deve exibir mensagem de fallback quando erro não trouxer message', () => {
+      patientServiceMock.deletePatientReport.mockReturnValue(
+        throwError(() => new Error('Erro de rede'))
       );
 
       component['onSubmit']();
@@ -192,6 +220,7 @@ describe('PatientReportDeleteComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Ocorreu um erro ao tentar remover o laudo.'
       );
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });

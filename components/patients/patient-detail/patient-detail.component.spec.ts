@@ -1,98 +1,217 @@
+// src/app/tfd/components/patients/patient-detail/patient-detail.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ShowPatientComponent } from './show-patient-component';
-import { MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { saveAs } from 'file-saver';
 import { of } from 'rxjs';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { StorageService } from '../../../../core/services/storage-service';
-import { provideNgxMask } from 'ngx-mask'; // Importação necessária da máscara
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock global da biblioteca file-saver para interceptar o download de arquivos
+import { StorageService } from '../../../../core/services/storage.service';
+import { PatientDocumentType } from '../../../enums/patient-document-type';
+import { PatientCare } from '../../../models/patient-care.model';
+import { PatientEscort } from '../../../models/patient-escort.model';
+import { PatientReport } from '../../../models/patient-report.model';
+import { PatientEscortDetailComponent } from '../patient-escort-detail/patient-escort-detail.component';
+import { PatientReportDetailComponent } from '../patient-report-detail/patient-report-detail.component';
+import { PatientDetailComponent } from './patient-detail.component';
+
 vi.mock('file-saver', () => ({
-  saveAs: vi.fn()
+  saveAs: vi.fn(),
 }));
 
-import { saveAs } from 'file-saver';
+type PatientDetailDialogData = {
+  patient_care?: PatientCare;
+};
 
-describe('ShowPatientComponent', () => {
-  let component: ShowPatientComponent;
-  let fixture: ComponentFixture<ShowPatientComponent>;
-  let mockStorageService: any;
+describe('PatientDetailComponent', () => {
+  let component: PatientDetailComponent;
+  let fixture: ComponentFixture<PatientDetailComponent>;
+  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
-  // Massa de dados ajustada para bater com a estrutura do seu HTML (patient_care)
-  const mockPatientData = {
-    patient_care: {
-      name: 'Paciente Visualizacao Teste',
-      sigadoc: 'SIGADOC-123',
-      document_type: 'CPF',
-      document: '11122233344',
-      cns: '987654321012345',
-      birth_date: '1990-01-01',
-      gender: 'Masculino',
-      newborn: false,
-      race: 'Parda',
-      marital_status: 'Solteiro',
-      father_name: 'Pai do Paciente',
-      mother_name: 'Mãe do Paciente',
-      naturalness: 'Cuiabá',
-      profession: 'Desenvolvedor',
-      deficiency: null,
-      phone: '6533333333',
-      cell_phone: '65999999999',
-      email: 'paciente@teste.com',
-      cep: '78000000',
-      address: 'Rua das Flores',
-      number: '123',
-      complement: 'Casa',
-      neighborhood: 'Centro',
-      city: 'Cuiabá',
-      state: 'MT',
-      file_document_id: 1,
-      file_cns_id: null,
-      file_deficiency_id: null,
-      file_address_id: null,
-      patient_info: {
-        control_number: 'CTL-999',
-        file_protocol_id: null,
-        observation: 'Sem observações.'
-      }
-    }
+  let storageServiceMock: {
+    download: ReturnType<typeof vi.fn>;
   };
 
-  beforeEach(async () => {
-    mockStorageService = {
-      download: vi.fn().mockReturnValue(of({ archive: new Blob(['conteudo-fake'], { type: 'application/pdf' }) }))
-    };
+  const basePatientCare: PatientCare = {
+    id: 10,
+    patient: {
+      name: 'Ana Paula Costa',
+      document_type: PatientDocumentType.CPF,
+      patient_info: {
+        cns: '700000000000001',
+      },
+    },
+    escorts: [{ id: 1, name: 'Acompanhante 1' }],
+    reports: [{ id: 2, title: 'Laudo 1' }],
+  } as unknown as PatientCare;
 
-    await TestBed.configureTestingModule({
-      imports: [ShowPatientComponent],
-      providers: [
-        provideNgxMask(), // Resolve o problema do InjectionToken ausente
-        { provide: MAT_DIALOG_DATA, useValue: mockPatientData },
-        { provide: StorageService, useValue: mockStorageService }
-      ]
-    }).compileComponents();
+  async function createComponent(dialogData: PatientDetailDialogData | null): Promise<void> {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [PatientDetailComponent],
+        providers: [
+          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
+          { provide: StorageService, useValue: storageServiceMock },
+          { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        ],
+      })
+      .overrideComponent(PatientDetailComponent, {
+        set: { template: '' },
+      })
+      .compileComponents();
 
-    fixture = TestBed.createComponent(ShowPatientComponent);
+    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
+      afterClosed: () => of(undefined),
+    } as unknown as MatDialogRef<unknown>);
+
+    fixture = TestBed.createComponent(PatientDetailComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    storageServiceMock = {
+      download: vi.fn(),
+    };
+
+    await createComponent({ patient_care: { ...basePatientCare } });
   });
 
-  it('deve criar o componente com sucesso', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it('deve criar o componente e expor os computed properties corretamente', () => {
     expect(component).toBeTruthy();
+    expect(component['patientCare']()?.id).toBe(10);
+    expect(component['patient']()?.name).toBe('Ana Paula Costa');
+    expect(component['patientInfo']()).toEqual({ cns: '700000000000001' });
+    expect(component['escorts']()).toHaveLength(1);
+    expect(component['reports']()).toHaveLength(1);
   });
 
-  it('deve receber os dados do paciente via MAT_DIALOG_DATA corretamente', () => {
-    expect(component.data).toBeDefined();
-    expect(component.data.patient_care.name).toBe('Paciente Visualizacao Teste');
+  it('deve retornar arrays vazios e undefined quando data ou patient_care estiver ausente', async () => {
+    await createComponent(null);
+
+    expect(component['patientCare']()).toBeUndefined();
+    expect(component['patient']()).toBeUndefined();
+    expect(component['patientInfo']()).toBeUndefined();
+    expect(component['escorts']()).toEqual([]);
+    expect(component['reports']()).toEqual([]);
   });
 
-  it('deve acionar o StorageService e efetuar o download do arquivo usando saveAs', () => {
-    const archiveId = 1;
-    const fileName = 'documento';
+  describe('Computed documentMask', () => {
+    it('deve retornar máscara de CPF quando document_type for CPF', () => {
+      expect(component['documentMask']()).toBe('000.000.000-00');
+    });
 
-    component.download(archiveId, fileName);
+    it('deve retornar máscara de certidão de nascimento para BIRTH_CERTIFICATE ou texto contendo CERTID', async () => {
+      await createComponent({
+        patient_care: {
+          patient: { document_type: PatientDocumentType.BIRTH_CERTIFICATE },
+        } as unknown as PatientCare,
+      });
+      expect(component['documentMask']()).toBe(
+        '000000 00 00 0000 0 00000 000 0000000 00'
+      );
 
-    expect(mockStorageService.download).toHaveBeenCalledWith(archiveId);
-    expect(saveAs).toHaveBeenCalledWith(expect.any(Blob), fileName);
+      await createComponent({
+        patient_care: {
+          patient: { document_type: 'certidao_nascimento' },
+        } as unknown as PatientCare,
+      });
+      expect(component['documentMask']()).toBe(
+        '000000 00 00 0000 0 00000 000 0000000 00'
+      );
+    });
+
+    it('deve retornar máscara padrão quando document_type for outro valor ou ausente', async () => {
+      await createComponent({
+        patient_care: {
+          patient: { document_type: 'RG' },
+        } as unknown as PatientCare,
+      });
+      expect(component['documentMask']()).toBe('000.000.000-00');
+
+      await createComponent(null);
+      expect(component['documentMask']()).toBe('000.000.000-00');
+    });
+  });
+
+  describe('Download de arquivo (download)', () => {
+    it('não deve chamar storageService.download quando archiveId for nulo ou undefined', () => {
+      component['download'](null, 'arquivo.pdf');
+      component['download'](undefined, 'arquivo.pdf');
+
+      expect(storageServiceMock.download).not.toHaveBeenCalled();
+      expect(saveAs).not.toHaveBeenCalled();
+    });
+
+    it('deve baixar o arquivo e chamar saveAs quando response.archive existir', () => {
+      const blob = new Blob(['conteudo'], { type: 'application/pdf' });
+      storageServiceMock.download.mockReturnValue(of({ archive: blob }));
+
+      component['download'](99, 'documento.pdf');
+
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 99);
+      expect(saveAs).toHaveBeenCalledWith(blob, 'documento.pdf');
+    });
+
+    it('não deve chamar saveAs quando response ou response.archive não existir', () => {
+      storageServiceMock.download.mockReturnValue(of({}));
+
+      component['download'](99, 'documento.pdf');
+
+      expect(storageServiceMock.download).toHaveBeenCalledWith('tfd', 99);
+      expect(saveAs).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Sub-dialogs (showEscortDetail e showReportDetail)', () => {
+    it('deve abrir PatientEscortDetailComponent com largura 900px e dados do acompanhante', () => {
+      const escort = { id: 5, name: 'Carlos Acompanhante' } as unknown as PatientEscort;
+
+      component['showEscortDetail'](escort);
+
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientEscortDetailComponent,
+        expect.objectContaining({
+          width: '900px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          data: { patient_escort: escort },
+        })
+      );
+    });
+
+    it('não deve abrir dialog de acompanhante quando escort for nulo/undefined', () => {
+      component['showEscortDetail'](null as unknown as PatientEscort);
+
+      expect(dialogOpenSpy).not.toHaveBeenCalled();
+    });
+
+    it('deve abrir PatientReportDetailComponent com largura 800px e dados do laudo', () => {
+      const report = { id: 8, title: 'Laudo Médico' } as unknown as PatientReport;
+
+      component['showReportDetail'](report);
+
+      expect(dialogOpenSpy).toHaveBeenCalledWith(
+        PatientReportDetailComponent,
+        expect.objectContaining({
+          width: '800px',
+          height: 'auto',
+          disableClose: true,
+          autoFocus: false,
+          data: { patient_report: report },
+        })
+      );
+    });
+
+    it('não deve abrir dialog de laudo quando report for nulo/undefined', () => {
+      component['showReportDetail'](undefined as unknown as PatientReport);
+
+      expect(dialogOpenSpy).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,11 +27,16 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdMessage: 'Identificador da solicitação não encontrado.',
+  successMessage: 'Solicitação removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a solicitação.',
 } as const;
 
-export type PatientRequestDeleteDialogData = {
+interface PatientRequestDeleteDialogData {
   patient_request?: PatientRequest;
-};
+}
 
 @Component({
   selector: 'app-patient-request-delete',
@@ -64,8 +70,10 @@ export class PatientRequestDeleteComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name ?? 'Não informado'
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
   );
 
   // ==========================================
@@ -82,7 +90,7 @@ export class PatientRequestDeleteComponent implements OnDestroy {
     const patientRequestId = this.data?.patient_request?.id;
 
     if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -99,15 +107,15 @@ export class PatientRequestDeleteComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação removida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.requestsChannel.postMessage('update');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError =
-            err?.error?.message || 'Ocorreu um erro ao tentar remover a solicitação.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

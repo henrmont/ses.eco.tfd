@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -39,10 +40,19 @@ import { ReportAttachmentUpdateComponent } from '../report-attachment-update/rep
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  storageDomain: 'tfd',
   defaultDialogWidth: '400px',
+  defaultDialogHeight: 'auto',
+  fallbackAttachmentPrefix: 'anexo',
+  fallbackAttachmentName: 'Sem nome',
+  emptyAttachmentsMessage: 'Nenhum arquivo encontrado para este laudo.',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+  fetchErrorMessage: 'Não foi possível carregar os anexos do laudo.',
+  displayedColumns: ['name', 'actions'] as const,
 } as const;
 
-export interface ReportAttachmentDialogData {
+interface ReportAttachmentDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
   report_attachment?: ReportAttachment;
@@ -83,8 +93,10 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = ['name', 'actions'];
+  protected readonly displayedColumns: readonly string[] = COMPONENT_CONFIG.displayedColumns;
   protected readonly dataSource = new MatTableDataSource<ReportAttachment>([]);
+  protected readonly fallbackAttachmentName = COMPONENT_CONFIG.fallbackAttachmentName;
+  protected readonly emptyAttachmentsMessage = COMPONENT_CONFIG.emptyAttachmentsMessage;
 
   protected readonly isLoading = signal<boolean>(true);
   protected readonly downloadingArchiveId = signal<number | null>(null);
@@ -101,6 +113,7 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.patientsChannel.onmessage = null;
     this.patientsChannel.close();
   }
 
@@ -112,10 +125,11 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
 
     this.downloadingArchiveId.set(archiveId);
 
-    const fileName = name?.trim() || `anexo-${archiveId}`;
+    const fileName =
+      name?.trim() || `${COMPONENT_CONFIG.fallbackAttachmentPrefix}-${archiveId}`;
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageDomain, archiveId)
       .pipe(
         finalize(() => this.downloadingArchiveId.set(null)),
         takeUntilDestroyed(this.destroyRef)
@@ -126,9 +140,10 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
             saveAs(response.archive, fileName);
           }
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao realizar o download do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
         },
       });
   }
@@ -188,17 +203,18 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
         next: (response: ReportAttachment[]) => {
           this.dataSource.data = response || [];
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.dataSource.data = [];
-          const fallbackError = 'Não foi possível carregar os anexos do laudo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.fetchErrorMessage
+          );
         },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.patientsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchReportAttachments(false);
       }
     };
@@ -208,7 +224,7 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
     component: ComponentType<T>,
     data: ReportAttachmentDialogData,
     width: string = COMPONENT_CONFIG.defaultDialogWidth,
-    height = 'auto',
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -231,6 +247,6 @@ export class ReportAttachmentsComponent implements OnInit, OnDestroy {
 
   private handleAttachmentChange(): void {
     this.fetchReportAttachments(false);
-    this.patientsChannel.postMessage('update');
+    this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -27,9 +28,14 @@ import { PatientRequestService } from '../../../services/patient-request.service
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
+  updateEvent: 'update',
+  fallbackAttachmentName: 'Sem nome',
+  invalidIdMessage: 'Identificador do anexo não encontrado.',
+  successMessage: 'Anexo removido com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover o anexo.',
 } as const;
 
-export interface PatientRequestAttachmentDeleteDialogData {
+interface PatientRequestAttachmentDeleteDialogData {
   patient_request?: PatientRequest;
   patient_request_attachment?: PatientRequestAttachment;
 }
@@ -67,7 +73,9 @@ export class PatientRequestAttachmentDeleteComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly attachmentName = computed<string>(
-    () => this.data?.patient_request_attachment?.name || 'Sem nome'
+    () =>
+      this.data?.patient_request_attachment?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackAttachmentName
   );
 
   private readonly attachmentId = computed<number | null>(() => {
@@ -89,7 +97,7 @@ export class PatientRequestAttachmentDeleteComponent implements OnDestroy {
     const id = this.attachmentId();
 
     if (!id) {
-      this.messageService.showMessage('Identificador do anexo não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -103,13 +111,16 @@ export class PatientRequestAttachmentDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.requestsChannel.postMessage('update');
-          this.messageService.showMessage(response?.message || 'Anexo removido com sucesso!');
+          this.requestsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Ocorreu um erro ao tentar remover o anexo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

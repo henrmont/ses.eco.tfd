@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { STEPPER_GLOBAL_OPTIONS } from '@angular/cdk/stepper';
 import {
   ChangeDetectionStrategy,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -26,6 +28,7 @@ import {
   filter,
   finalize,
   map,
+  merge,
   startWith,
   switchMap,
 } from 'rxjs';
@@ -45,7 +48,7 @@ import { MatStepperModule } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Bibliotecas de Terceiros
-import { NgxMaskDirective, provideNgxMask } from 'ngx-mask';
+import { NgxMaskDirective } from 'ngx-mask';
 
 // Core, Services & Validators
 import { ApiResponse } from '../../../../core/models/api-response.model';
@@ -61,15 +64,28 @@ import { PatientCare } from '../../../models/patient-care.model';
 import { PatientEscort } from '../../../models/patient-escort.model';
 import { PatientService } from '../../../services/patient.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
+  updateEvent: 'update',
+  storageModule: 'tfd',
   dateFormat: 'DD/MM/YYYY',
   isoDateFormat: 'YYYY-MM-DD',
+  cepDebounceMs: 400,
+  cepDigitsLength: 8,
+  birthDateDigitsLength: 8,
+  minValidYear: 1000,
+  emptyFileLabel: 'Nenhum arquivo selecionado',
+  invalidIdsMessage: 'Identificadores do atendimento ou acompanhante não encontrados.',
+  successMessage: 'Acompanhante atualizado com sucesso!',
+  updateErrorMessage: 'Erro ao atualizar acompanhante.',
 } as const;
 
 type FileType = 'cns' | 'document' | 'address';
 
-export type PatientEscortUpdateDialogData = {
+type PatientEscortUpdateDialogData = {
   patient_care: PatientCare;
   patient_escort: PatientEscort;
 };
@@ -128,7 +144,6 @@ interface ErrorMessage {
     ReactiveFormsModule,
   ],
   providers: [
-    provideNgxMask(),
     { provide: STEPPER_GLOBAL_OPTIONS, useValue: { showError: true } },
   ],
   templateUrl: './patient-escort-update.component.html',
@@ -163,6 +178,17 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSameAddress = signal<boolean>(false);
   protected readonly hasAttachedFiles = signal<boolean>(false);
   protected readonly filteredUfsOptions = signal<string[]>(Object.keys(Ufs));
+
+  private readonly formsInvalidOrPending = signal<boolean>(false);
+  private readonly formsPristine = signal<boolean>(true);
+
+  protected readonly isFormInvalidOrPending = computed<boolean>(() =>
+    this.formsInvalidOrPending()
+  );
+
+  protected readonly isFormsPristine = computed<boolean>(
+    () => this.formsPristine() && !this.hasAttachedFiles()
+  );
 
   // Opções dos Enums Centralizadas
   protected readonly options = {
@@ -215,9 +241,9 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
 
   // Gerenciamento de Anexos/Arquivos com Signals
   protected readonly files: Record<FileType, AttachedFileState> = {
-    cns: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    document: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
-    address: { file: null, label: signal('Nenhum arquivo selecionado'), hasFile: signal(false) },
+    cns: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    document: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
+    address: { file: null, label: signal(COMPONENT_CONFIG.emptyFileLabel), hasFile: signal(false) },
   };
 
   // ==========================================
@@ -225,6 +251,8 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForms();
+    this.syncFormsState();
+    this.setupFormsStateListener();
     this.registerAddressDependency();
     this.registerCepListener();
     this.setupAutocompleteFilters();
@@ -235,24 +263,8 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get isFormInvalidOrPending(): boolean {
-    return (
-      this.personalForm.invalid ||
-      this.personalForm.pending ||
-      (this.addressForm.invalid && !this.isSameAddress()) ||
-      this.addressForm.pending
-    );
-  }
-
-  // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected isFormsPristine(): boolean {
-    return this.personalForm.pristine && this.addressForm.pristine && !this.hasAttachedFiles();
-  }
-
   protected onBirthDateInput(event: Event): void {
     const input = event.target as HTMLInputElement;
     const rawValue = input.value.trim();
@@ -261,20 +273,22 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     if (!rawValue) {
       control.setValue(null, { emitEvent: false });
       control.updateValueAndValidity();
+      this.syncFormsState();
       return;
     }
 
     const digitsOnly = rawValue.replace(/\D/g, '');
-    if (digitsOnly.length < 8) {
+    if (digitsOnly.length < COMPONENT_CONFIG.birthDateDigitsLength) {
       return;
     }
 
     const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
     const parsed = moment(formatted, COMPONENT_CONFIG.dateFormat, true);
 
-    if (!parsed.isValid() || parsed.year() < 1000) {
+    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
       control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
       control.markAsTouched();
+      this.syncFormsState();
       return;
     }
 
@@ -282,6 +296,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     control.setValue(parsed, { emitEvent: false });
     control.updateValueAndValidity();
     this.personalForm.markAsDirty();
+    this.syncFormsState();
   }
 
   protected setBirthDate(event: MatDatepickerInputEvent<Moment | null>): void {
@@ -292,6 +307,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     if (!rawValue && !event.value) {
       control.setValue(null, { emitEvent: false });
       control.updateValueAndValidity();
+      this.syncFormsState();
       return;
     }
 
@@ -301,17 +317,19 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       if (inputEl) {
         inputEl.value = rawValue;
       }
+      this.syncFormsState();
       return;
     }
 
     const value = event.value;
     if (value && moment.isMoment(value)) {
-      if (value.year() < 1000 || !value.isValid()) {
+      if (value.year() < COMPONENT_CONFIG.minValidYear || !value.isValid()) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
         if (inputEl && rawValue) {
           inputEl.value = rawValue;
         }
+        this.syncFormsState();
         return;
       }
 
@@ -319,14 +337,16 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       control.setValue(value);
       control.updateValueAndValidity();
       this.personalForm.markAsDirty();
+      this.syncFormsState();
     } else if (rawValue) {
       const parsed = moment(rawValue, COMPONENT_CONFIG.dateFormat, true);
-      if (!parsed.isValid() || parsed.year() < 1000) {
+      if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
         control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
         control.markAsTouched();
         if (inputEl) {
           inputEl.value = rawValue;
         }
+        this.syncFormsState();
         return;
       }
 
@@ -334,6 +354,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       control.setValue(parsed);
       control.updateValueAndValidity();
       this.personalForm.markAsDirty();
+      this.syncFormsState();
     }
   }
 
@@ -365,6 +386,8 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
           this.addressForm.markAsDirty();
           break;
       }
+
+      this.syncFormsState();
     }
   }
 
@@ -372,7 +395,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     if (!archiveId) return;
 
     this.storageService
-      .download('tfd', archiveId)
+      .download(COMPONENT_CONFIG.storageModule, archiveId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
@@ -388,17 +411,16 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     const patientEscortId = this.data?.patient_escort?.id;
 
     if (!patientCareId || !patientEscortId) {
-      this.messageService.showMessage(
-        'Identificadores do atendimento ou acompanhante não encontrados.'
-      );
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdsMessage);
       return;
     }
 
-    if (this.isFormInvalidOrPending) {
+    if (this.isFormInvalidOrPending()) {
       this.personalForm.markAllAsTouched();
       if (!this.isSameAddress()) {
         this.addressForm.markAllAsTouched();
       }
+      this.syncFormsState();
       return;
     }
 
@@ -418,15 +440,16 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.patientsChannel.postMessage('update');
+          this.patientsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.messageService.showMessage(
-            response?.message || 'Acompanhante atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao atualizar acompanhante.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.updateErrorMessage
+          );
         },
       });
   }
@@ -434,6 +457,37 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
+  private setupFormsStateListener(): void {
+    merge(
+      this.personalForm.statusChanges,
+      this.personalForm.valueChanges,
+      this.addressForm.statusChanges,
+      this.addressForm.valueChanges
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.syncFormsState();
+      });
+  }
+
+  private syncFormsState(): void {
+    const sameAddress = this.isSameAddress();
+    const isPersonalInvalidOrPending =
+      this.personalForm.invalid || this.personalForm.pending;
+    const isAddressInvalidOrPending =
+      !sameAddress && (this.addressForm.invalid || this.addressForm.pending);
+
+    this.formsInvalidOrPending.set(
+      isPersonalInvalidOrPending || isAddressInvalidOrPending
+    );
+
+    const isPristine = sameAddress
+      ? this.personalForm.pristine
+      : this.personalForm.pristine && this.addressForm.pristine;
+
+    this.formsPristine.set(isPristine);
+  }
+
   private clearBirthDateError(errorKey: string): void {
     const control = this.personalForm.controls.birth_date;
     if (!control.errors || !(errorKey in control.errors)) {
@@ -505,13 +559,20 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       state: this.fb.control(patientEscort?.state ?? ''),
     });
 
-    if (patientEscort?.is_same_address) {
-      this.isSameAddress.set(true);
+    const initialSameAddress = Boolean(patientEscort?.is_same_address);
+    this.isSameAddress.set(initialSameAddress);
+
+    if (initialSameAddress) {
+      this.applyPatientAddress();
       this.addressForm.disable({ emitEvent: false });
     }
   }
 
   private getUpdatePayload(): PatientEscort {
+    if (this.isSameAddress()) {
+      this.applyPatientAddress();
+    }
+
     const rawPersonal = this.personalForm.getRawValue();
     const rawAddress = this.addressForm.getRawValue();
 
@@ -543,18 +604,29 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     this.personalForm.controls.is_same_address.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((isSame) => {
-        this.isSameAddress.set(isSame);
+        const checked = Boolean(isSame);
+        this.isSameAddress.set(checked);
+        this.personalForm.controls.is_same_address.markAsDirty();
+        this.personalForm.markAsDirty();
 
-        if (isSame) {
-          this.addressForm.disable({ emitEvent: false });
+        if (checked) {
+          this.addressForm.enable({ emitEvent: false });
           this.applyPatientAddress();
+          Object.values(this.addressForm.controls).forEach((ctrl) => {
+            ctrl.setErrors(null);
+            ctrl.updateValueAndValidity({ emitEvent: false });
+          });
+          this.addressForm.updateValueAndValidity({ emitEvent: false });
+          this.addressForm.disable({ emitEvent: false });
         } else {
           this.addressForm.enable({ emitEvent: false });
           if (this.personalForm.controls.is_same_address.dirty) {
             this.addressForm.reset(undefined, { emitEvent: false });
           }
+          this.addressForm.updateValueAndValidity({ emitEvent: false });
         }
-        this.personalForm.markAsDirty();
+
+        this.syncFormsState();
       });
   }
 
@@ -562,8 +634,8 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     this.addressForm.controls.cep.valueChanges
       .pipe(
         map((val) => (val ? String(val).replace(/\D/g, '') : '')),
-        filter((val) => val.length === 8),
-        debounceTime(400),
+        filter((val) => val.length === COMPONENT_CONFIG.cepDigitsLength),
+        debounceTime(COMPONENT_CONFIG.cepDebounceMs),
         distinctUntilChanged(),
         switchMap((cleanCep) =>
           this.viacepService.getAddress(cleanCep).pipe(catchError(() => EMPTY))
@@ -579,6 +651,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
             state: response.uf || '',
           });
           this.addressForm.markAsDirty();
+          this.syncFormsState();
         }
       });
   }
@@ -645,8 +718,9 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     );
 
     if (isSame) {
-      this.addressForm.disable({ emitEvent: false });
+      this.addressForm.enable({ emitEvent: false });
       this.applyPatientAddress();
+      this.addressForm.disable({ emitEvent: false });
     } else {
       this.addressForm.enable({ emitEvent: false });
       this.addressForm.patchValue(
@@ -671,6 +745,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
 
     this.personalForm.markAsDirty();
     this.addressForm.markAsDirty();
+    this.syncFormsState();
   }
 
   private parseIsoDate(rawDate: string): Moment | null {
@@ -699,5 +774,6 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       this.personalForm.disable({ emitEvent: false });
       this.addressForm.disable({ emitEvent: false });
     }
+    this.syncFormsState();
   }
 }
