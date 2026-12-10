@@ -1,3 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Overlay } from '@angular/cdk/overlay';
+import { ComponentType } from '@angular/cdk/portal';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,9 +14,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-// Angular Material & CDK
-import { Overlay } from '@angular/cdk/overlay';
-import { ComponentType } from '@angular/cdk/portal';
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -42,26 +43,41 @@ import { PatientRequestOpinionUpdateComponent } from '../patient-request-opinion
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
-  displayedColumns: ['name', 'owner', 'is_approved', 'actions'] as const,
+  updateEvent: 'update',
+  notInformedLabel: 'Não informado',
+  maxNameLength: 30,
+  namePrefixLength: 18,
+  nameSuffixLength: 5,
+  loadErrorMessage: 'Não foi possível carregar os pareceres da solicitação.',
+  defaultDialogHeight: 'auto',
+  dialogWidths: {
+    large: '1200px',
+    small: '400px',
+  },
 } as const;
 
-export type PatientRequestOpinionDialogData = {
+interface PatientRequestOpinionDialogData {
   opinion?: PatientRequestOpinion;
   patient_request?: PatientRequest;
   roles?: Role[];
   type?: OpinionAreaType;
-};
+}
+
+interface OpinionTableRow extends PatientRequestOpinion {
+  responsibleName: string;
+  rawOpinion: PatientRequestOpinion;
+}
 
 @Component({
   selector: 'app-patient-request-opinions',
   standalone: true,
   imports: [
-    MatDialogModule,
     MatButtonModule,
-    MatTableModule,
+    MatDialogModule,
     MatIconModule,
-    MatTooltipModule,
     MatProgressSpinnerModule,
+    MatTableModule,
+    MatTooltipModule,
   ],
   templateUrl: './patient-request-opinions.component.html',
   styleUrl: './patient-request-opinions.component.scss',
@@ -86,8 +102,13 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: readonly string[] = COMPONENT_CONFIG.displayedColumns;
-  protected readonly dataSource = new MatTableDataSource<PatientRequestOpinion>([]);
+  protected readonly displayedColumns: readonly string[] = [
+    'name',
+    'owner',
+    'is_approved',
+    'actions',
+  ];
+  protected readonly dataSource = new MatTableDataSource<OpinionTableRow>([]);
   protected readonly isLoading = signal<boolean>(true);
 
   protected readonly areaType = computed<OpinionAreaType | null>(() => this.data?.type ?? null);
@@ -99,16 +120,20 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
   // Ciclo de Vida (Hooks)
   // ==========================================
   ngOnInit(): void {
-    this.setupBroadcastChannel();
+    this.listenToBroadcastChannel();
     this.fetchOpinions(true);
   }
 
   ngOnDestroy(): void {
-    this.opinionsChannel.close();
+    try {
+      this.opinionsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
-  // Avaliação de Permissões
+  // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
     const roles = this.data?.roles || [];
@@ -117,9 +142,6 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
     );
   }
 
-  // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
-  // ==========================================
   protected opinionCreate(): void {
     this.openDialog(
       PatientRequestOpinionCreateComponent,
@@ -127,43 +149,47 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
         patient_request: this.data?.patient_request,
         type: this.data?.type,
       },
-      '1200px'
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
-  protected opinionDetail(opinion: PatientRequestOpinion): void {
+  protected opinionDetail(row: OpinionTableRow): void {
     this.openDialog(
       PatientRequestOpinionDetailComponent,
       {
-        opinion,
+        opinion: row.rawOpinion,
         type: this.data?.type,
       },
-      '1200px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
       false
     );
   }
 
-  protected opinionUpdate(opinion: PatientRequestOpinion): void {
+  protected opinionUpdate(row: OpinionTableRow): void {
     this.openDialog(
       PatientRequestOpinionUpdateComponent,
       {
-        opinion,
+        opinion: row.rawOpinion,
         type: this.data?.type,
       },
-      '1200px'
+      COMPONENT_CONFIG.dialogWidths.large,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
-  protected opinionDelete(opinion: PatientRequestOpinion): void {
+  protected opinionDelete(row: OpinionTableRow): void {
     this.openDialog(
       PatientRequestOpinionDeleteComponent,
       {
-        opinion,
+        opinion: row.rawOpinion,
         type: this.data?.type,
       },
-      '400px',
-      'auto',
+      COMPONENT_CONFIG.dialogWidths.small,
+      COMPONENT_CONFIG.defaultDialogHeight,
       true
     );
   }
@@ -192,19 +218,49 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: PatientRequestOpinion[]) => {
-          this.dataSource.data = response || [];
+          this.dataSource.data = (response || []).map((item) => this.mapOpinionRow(item));
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.dataSource.data = [];
-          const fallbackError = 'Não foi possível carregar os pareceres da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
 
-  private setupBroadcastChannel(): void {
+  private mapOpinionRow(item: PatientRequestOpinion): OpinionTableRow {
+    const rawName = item.name?.trim() || '';
+    const rawProfessional = item.professional?.name?.trim() || COMPONENT_CONFIG.notInformedLabel;
+
+    return {
+      ...item,
+      name: this.formatOpinionName(rawName),
+      responsibleName: this.formatResponsibleName(rawProfessional),
+      rawOpinion: item,
+    };
+  }
+
+  private formatOpinionName(name: string): string {
+    if (!name || name.length <= COMPONENT_CONFIG.maxNameLength) {
+      return name;
+    }
+
+    return `${name.slice(0, COMPONENT_CONFIG.namePrefixLength)} ...${name.slice(-COMPONENT_CONFIG.nameSuffixLength)}`;
+  }
+
+  private formatResponsibleName(name: string): string {
+    if (!name || name === COMPONENT_CONFIG.notInformedLabel) {
+      return COMPONENT_CONFIG.notInformedLabel;
+    }
+
+    const parts = name.split(/\s+/);
+    return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
+  }
+
+  private listenToBroadcastChannel(): void {
     this.opinionsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchOpinions(false);
       }
     };
@@ -213,8 +269,8 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientRequestOpinionDialogData,
-    width = '800px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.dialogWidths.large,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -237,6 +293,6 @@ export class PatientRequestOpinionsComponent implements OnInit, OnDestroy {
 
   private handleOpinionChange(): void {
     this.fetchOpinions(false);
-    this.opinionsChannel.postMessage('update');
+    this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

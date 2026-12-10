@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,7 +10,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
-// Material Modules
+// Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -28,19 +29,23 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  invalidDataMessage: 'Identificador do parecer ou perfil inválido.',
+  successMessage: 'Parecer removido com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover o parecer.',
 } as const;
 
-export type PatientRequestOpinionDeleteDialogData = {
+interface PatientRequestOpinionDeleteDialogData {
   opinion?: PatientRequestOpinion;
   type?: OpinionAreaType;
-};
+}
 
 @Component({
   selector: 'app-patient-request-opinion-delete',
   standalone: true,
   imports: [
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-opinion-delete.component.html',
@@ -63,7 +68,7 @@ export class PatientRequestOpinionDeleteComponent implements OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Estados Reativos via Signals
+  // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
@@ -75,14 +80,14 @@ export class PatientRequestOpinionDeleteComponent implements OnDestroy {
   }
 
   // ==========================================
-  // Submissão / Exclusão
+  // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
     const opinionId = this.data?.opinion?.id;
     const areaType = this.data?.type;
 
     if (!opinionId || !areaType) {
-      this.messageService.showMessage('Identificador do parecer ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -96,13 +101,16 @@ export class PatientRequestOpinionDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Parecer removido com sucesso!');
-          this.opinionsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Ocorreu um erro ao tentar remover o parecer.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

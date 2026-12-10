@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -29,12 +30,18 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  medicalAreaType: 'medical' as OpinionAreaType,
+  fallbackPatientName: 'Não informado',
+  invalidDataMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Status de sobrestamento atualizado com sucesso!',
+  errorMessage: 'Erro ao tentar atualizar o sobrestamento da solicitação.',
 } as const;
 
-export type PatientRequestHaltedDialogData = {
+interface PatientRequestHaltedDialogData {
   patient_request?: PatientRequest;
   type?: OpinionAreaType;
-};
+}
 
 @Component({
   selector: 'app-patient-request-halted',
@@ -68,15 +75,17 @@ export class PatientRequestHaltedComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
   );
 
-  protected readonly isBookmark = computed(() => {
-    if (this.data?.type === 'medical') {
-      return !!this.data?.patient_request?.is_medical_bookmark;
+  protected readonly isBookmark = computed<boolean>(() => {
+    if (this.data?.type === COMPONENT_CONFIG.medicalAreaType) {
+      return Boolean(this.data?.patient_request?.is_medical_bookmark);
     }
-    return !!this.data?.patient_request?.is_social_bookmark;
+    return Boolean(this.data?.patient_request?.is_social_bookmark);
   });
 
   // ==========================================
@@ -94,7 +103,7 @@ export class PatientRequestHaltedComponent implements OnDestroy {
     const profileType = this.data?.type;
 
     if (!requestId || !profileType) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -109,14 +118,15 @@ export class PatientRequestHaltedComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Status de sobrestamento atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.opinionsChannel.postMessage('update');
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar atualizar o sobrestamento da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

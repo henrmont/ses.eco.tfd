@@ -16,10 +16,10 @@ import { PatientReportUpdateComponent } from '../patient-report-update/patient-r
 import { ReportAttachmentsComponent } from '../report-attachments/report-attachments.component';
 import { PatientReportsComponent } from './patient-reports.component';
 
-type PatientReportDialogData = {
+interface PatientReportDialogData {
   patient_care?: PatientCare;
   patient_report?: PatientReport;
-};
+}
 
 class MockBroadcastChannel {
   postMessage = vi.fn();
@@ -134,7 +134,7 @@ describe('PatientReportsComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, carregar laudos e configurar estados iniciais', () => {
+  it('deve criar o componente, carregar laudos no dataSource e configurar estados iniciais', () => {
     expect(component).toBeTruthy();
     expect(component['isLoading']()).toBe(false);
     expect(component['displayedColumns']).toEqual([
@@ -145,7 +145,7 @@ describe('PatientReportsComponent', () => {
       'actions',
     ]);
     expect(patientServiceMock.getPatientReports).toHaveBeenCalledWith(90);
-    expect(component['reports']()).toEqual(sampleReports);
+    expect(component['dataSource'].data).toEqual(sampleReports);
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
@@ -154,16 +154,17 @@ describe('PatientReportsComponent', () => {
     await createComponent(null);
 
     expect(patientServiceMock.getPatientReports).not.toHaveBeenCalled();
+    expect(component['dataSource'].data).toEqual([]);
     expect(component['isLoading']()).toBe(false);
   });
 
-  it('deve lidar com erro ao carregar laudos exibindo mensagem e limpando lista', async () => {
+  it('deve lidar com erro ao carregar laudos exibindo mensagem e limpando dataSource', async () => {
     patientServiceMock.getPatientReports.mockReturnValueOnce(
       throwError(() => ({ error: { message: 'Erro específico do servidor.' } }))
     );
 
     await createComponent({ patient_care: { id: 90 } as unknown as PatientCare });
-    expect(component['reports']()).toEqual([]);
+    expect(component['dataSource'].data).toEqual([]);
     expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
       'Erro específico do servidor.'
     );
@@ -181,7 +182,7 @@ describe('PatientReportsComponent', () => {
     );
 
     await createComponent({ patient_care: { id: 90 } as unknown as PatientCare });
-    expect(component['reports']()).toEqual([]);
+    expect(component['dataSource'].data).toEqual([]);
   });
 
   describe('Formatação de especialidade e CID', () => {
@@ -216,6 +217,14 @@ describe('PatientReportsComponent', () => {
       fixture.destroy();
 
       expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('não deve lançar erro se BroadcastChannel.close falhar ao destruir o componente', () => {
+      broadcastChannelMock.close.mockImplementationOnce(() => {
+        throw new Error('Falha ao fechar canal');
+      });
+
+      expect(() => fixture.destroy()).not.toThrow();
     });
   });
 

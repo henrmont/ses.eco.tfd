@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -35,16 +36,28 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  medicalAreaType: 'medical' as OpinionAreaType,
+  entryRequestType: 'Entrada',
+  fallbackProfessionalName: 'Não informado',
+  invalidDataMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Solicitação devolvida com sucesso!',
+  errorMessage: 'Erro ao tentar devolver a solicitação.',
 } as const;
 
-export type PatientRequestUndoDialogData = {
+interface PatientRequestUndoDialogData {
   patient_request?: PatientRequest;
   type?: OpinionAreaType;
-};
+}
 
-export interface DestinationOption {
+interface DestinationOption {
   value: string;
   label: string;
+}
+
+interface ErrorMessage {
+  type: string;
+  message: string;
 }
 
 @Component({
@@ -80,9 +93,16 @@ export class PatientRequestUndoComponent implements OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Mensagens de Erro por Controle
+  // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly errorMessages: Record<string, Array<{ type: string; message: string }>> = {
+  protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly undoForm = this.fb.group({
+    to: this.fb.control<string>('', { validators: [Validators.required] }),
+    reason: this.fb.control<string>('', { validators: [Validators.required] }),
+  });
+
+  protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     reason: [
       { type: 'required', message: 'A justificativa do retorno é obrigatória.' },
     ],
@@ -91,59 +111,47 @@ export class PatientRequestUndoComponent implements OnDestroy {
     ],
   };
 
-  // ==========================================
-  // Estados Reativos via Signals
-  // ==========================================
-  protected readonly isSubmitting = signal<boolean>(false);
-
-  // ==========================================
-  // Formulários Reativos
-  // ==========================================
-  protected readonly undoForm = this.fb.group({
-    to: this.fb.control<string>('', { validators: [Validators.required] }),
-    reason: this.fb.control<string>('', { validators: [Validators.required] }),
-  });
-
-  // ==========================================
-  // Computed Properties (Opções de Destino)
-  // ==========================================
   protected readonly destinationOptions = computed<DestinationOption[]>(() => {
     const request = this.data?.patient_request;
     const type = this.data?.type;
-    if (!request) return [];
+    if (!request) {
+      return [];
+    }
+
+    const fallbackName = COMPONENT_CONFIG.fallbackProfessionalName;
 
     const options: DestinationOption[] = [
       {
         value: 'user',
-        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name?.trim() || fallbackName})`,
       },
       {
         value: 'owner',
-        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name?.trim() || fallbackName})`,
       },
     ];
 
-    if (type === 'medical') {
+    if (type === COMPONENT_CONFIG.medicalAreaType) {
       options.push({
         value: 'social',
-        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name?.trim() || fallbackName})`,
       });
     } else {
       options.push({
         value: 'medical',
-        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.MEDICO} (${request.medical_professional?.name?.trim() || fallbackName})`,
       });
     }
 
-    if (request.type !== 'Entrada') {
+    if (request.type !== COMPONENT_CONFIG.entryRequestType) {
       options.push(
         {
           value: 'travel',
-          label: `${Professionals.PASSAGEM} (${request.travel_professional?.name ?? 'Não informado'})`,
+          label: `${Professionals.PASSAGEM} (${request.travel_professional?.name?.trim() || fallbackName})`,
         },
         {
           value: 'cost_assistance',
-          label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name ?? 'Não informado'})`,
+          label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name?.trim() || fallbackName})`,
         }
       );
     }
@@ -181,7 +189,7 @@ export class PatientRequestUndoComponent implements OnDestroy {
     const requestType = this.data?.type;
 
     if (!requestId || !requestType) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -197,14 +205,15 @@ export class PatientRequestUndoComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação devolvida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.opinionsChannel.postMessage('update');
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar devolver a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

@@ -1,15 +1,15 @@
 <h2 mat-dialog-title>Editar parecer</h2>
 
-<form [formGroup]="opinionForm">
-  <mat-dialog-content>
+<mat-dialog-content>
+  <form [formGroup]="opinionForm">
     <div class="stepper">
-      
+
       <!-- Linha 1: Nome e Toggle Favorável -->
       <div class="line cols-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Nome</mat-label>
           <input matInput type="text" formControlName="name">
-          @for (item of errorMessages['name']; track $index) {
+          @for (item of errorMessages['name']; track item.type) {
             <mat-error [hidden]="!opinionForm.get('name')?.hasError(item.type)">
               {{ item.message }}
             </mat-error>
@@ -34,8 +34,8 @@
             outputFormat="html"
           ></ngx-editor>
         </div>
-        
-        @for (item of errorMessages['content']; track $index) {
+
+        @for (item of errorMessages['content']; track item.type) {
           @if (opinionForm.get('content')?.touched && opinionForm.get('content')?.hasError(item.type)) {
             <small class="mat-mdc-form-field-error">
               {{ item.message }}
@@ -45,26 +45,29 @@
       </div>
 
     </div>
-  </mat-dialog-content>
+  </form>
+</mat-dialog-content>
 
-  <mat-dialog-actions align="end">
-    <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">
-      Fechar
-    </button>
-    
-    <button 
-      mat-flat-button 
-      color="primary" 
-      type="button" 
-      (click)="onSubmit()"
-      [disabled]="opinionForm.invalid || opinionForm.pristine || opinionForm.pending || isSubmitting()"
-    >
-      <div class="waiting">
-        @if (isSubmitting()) {
-          <mat-spinner [diameter]="20"></mat-spinner>
-        }
-        Salvar alterações
-      </div>
-    </button>
-  </mat-dialog-actions>
-</form>
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    [mat-dialog-close]="false"
+    [disabled]="isSubmitting()">
+    Fechar
+  </button>
+
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="opinionForm.invalid || opinionForm.pristine || opinionForm.pending || isSubmitting()"
+    (click)="onSubmit()">
+    <div class="waiting">
+      @if (isSubmitting()) {
+        <mat-spinner [diameter]="20"></mat-spinner>
+      }
+      <span>{{ isSubmitting() ? 'Salvando...' : 'Salvar alterações' }}</span>
+    </div>
+  </button>
+</mat-dialog-actions>

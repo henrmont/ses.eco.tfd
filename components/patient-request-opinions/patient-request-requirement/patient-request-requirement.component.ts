@@ -10,10 +10,24 @@ import { MatListModule } from '@angular/material/list';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { OpinionAreaType } from '../../../services/patient-request-opinion.service';
 
-export type PatientRequestRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  areaTypes: {
+    medical: 'medical' as OpinionAreaType,
+    social: 'social' as OpinionAreaType,
+  },
+  labels: {
+    medicalApproved: 'Parecer médico favorável',
+    socialApproved: 'Parecer social favorável',
+  },
+} as const;
+
+interface PatientRequestRequirementDialogData {
   patient_request?: PatientRequest;
   type?: OpinionAreaType;
-};
+}
 
 interface RequirementItem {
   label: string;
@@ -42,25 +56,29 @@ export class PatientRequestRequirementComponent {
   });
 
   // ==========================================
-  // Computed Properties (Consolidação de Dados)
+  // Propriedades e Estado Reativo
   // ==========================================
-  private readonly rawData = computed(() => this.data?.patient_request || null);
+  private readonly rawData = computed<PatientRequest | null>(
+    () => this.data?.patient_request ?? null
+  );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
     const request = this.rawData();
-    if (!request) return [];
+    if (!request) {
+      return [];
+    }
 
     const areaType = this.data?.type;
     const items: RequirementItem[] = [];
 
-    if (areaType === 'medical') {
+    if (areaType === COMPONENT_CONFIG.areaTypes.medical) {
       items.push({
-        label: 'Parecer médico favorável',
+        label: COMPONENT_CONFIG.labels.medicalApproved,
         fulfilled: Boolean(request.medical && request.medical_status),
       });
-    } else if (areaType === 'social') {
+    } else if (areaType === COMPONENT_CONFIG.areaTypes.social) {
       items.push({
-        label: 'Parecer social favorável',
+        label: COMPONENT_CONFIG.labels.socialApproved,
         fulfilled: Boolean(request.social && request.social_status),
       });
     }

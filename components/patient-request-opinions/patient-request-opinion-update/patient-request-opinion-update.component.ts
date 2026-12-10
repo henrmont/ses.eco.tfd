@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -34,12 +35,29 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  invalidDataMessage: 'Identificador do parecer ou perfil inválido.',
+  successMessage: 'Parecer atualizado com sucesso!',
+  errorMessage: 'Ocorreu um erro ao processar a atualização do parecer.',
+  toolbar: [
+    ['bold', 'italic'],
+    ['underline', 'strike'],
+    ['code', 'blockquote'],
+    ['ordered_list', 'bullet_list'],
+    [{ heading: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] }],
+    ['link', 'image'],
+    ['text_color', 'background_color'],
+    ['align_left', 'align_center', 'align_right', 'align_justify'],
+    ['horizontal_rule', 'format_clear', 'indent', 'outdent'],
+    ['superscript', 'subscript'],
+    ['undo', 'redo'],
+  ] as Toolbar,
 } as const;
 
-export type PatientRequestOpinionUpdateDialogData = {
+interface PatientRequestOpinionUpdateDialogData {
   opinion?: PatientRequestOpinion;
   type?: OpinionAreaType;
-};
+}
 
 interface ErrorMessage {
   type: string;
@@ -98,7 +116,6 @@ export class PatientRequestOpinionUpdateComponent implements OnDestroy {
 
   protected readonly editor: Editor = new Editor();
 
-  // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
       { type: 'required', message: 'O título ou nome do parecer é obrigatório.' },
@@ -111,20 +128,7 @@ export class PatientRequestOpinionUpdateComponent implements OnDestroy {
     ],
   };
 
-  // Configuração do Editor Rich Text
-  protected readonly toolbar: Toolbar = [
-    ['bold', 'italic'],
-    ['underline', 'strike'],
-    ['code', 'blockquote'],
-    ['ordered_list', 'bullet_list'],
-    [{ heading: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] }],
-    ['link', 'image'],
-    ['text_color', 'background_color'],
-    ['align_left', 'align_center', 'align_right', 'align_justify'],
-    ['horizontal_rule', 'format_clear', 'indent', 'outdent'],
-    ['superscript', 'subscript'],
-    ['undo', 'redo'],
-  ];
+  protected readonly toolbar: Toolbar = COMPONENT_CONFIG.toolbar;
 
   constructor() {
     effect(() => {
@@ -152,7 +156,7 @@ export class PatientRequestOpinionUpdateComponent implements OnDestroy {
     const areaType = this.data?.type;
 
     if (!opinionId || !areaType) {
-      this.messageService.showMessage('Identificador do parecer ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -172,13 +176,16 @@ export class PatientRequestOpinionUpdateComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Parecer atualizado com sucesso!');
-          this.opinionsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Ocorreu um erro ao processar a atualização do parecer.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

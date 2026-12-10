@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -29,12 +30,17 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidDataMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Solicitação retirada do arquivo com sucesso!',
+  errorMessage: 'Erro ao tentar retirar a solicitação do arquivo.',
 } as const;
 
-export type PatientRequestMoveFromArchiveDialogData = {
+interface PatientRequestMoveFromArchiveDialogData {
   patient_request?: PatientRequest;
   type?: OpinionAreaType;
-};
+}
 
 @Component({
   selector: 'app-patient-request-move-from-archive',
@@ -68,8 +74,10 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
   );
 
   // ==========================================
@@ -87,7 +95,7 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
     const requestType = this.data?.type;
 
     if (!requestId || !requestType) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -102,14 +110,15 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação retirada do arquivo com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.opinionsChannel.postMessage('update');
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar retirar a solicitação do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

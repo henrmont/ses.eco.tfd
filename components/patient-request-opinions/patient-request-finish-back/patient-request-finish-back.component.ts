@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -29,12 +30,18 @@ import {
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-opinions-channel',
+  updateEvent: 'update',
+  medicalAreaType: 'medical' as OpinionAreaType,
+  fallbackBackMessage: 'Informação de retorno não disponível.',
+  invalidDataMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Retorno da solicitação finalizado com sucesso!',
+  errorMessage: 'Erro ao tentar finalizar o retorno da solicitação.',
 } as const;
 
-export type PatientRequestFinishBackDialogData = {
+interface PatientRequestFinishBackDialogData {
   patient_request?: PatientRequest;
   type?: OpinionAreaType;
-};
+}
 
 @Component({
   selector: 'app-patient-request-finish-back',
@@ -68,13 +75,13 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly backMessage = computed(() => {
-    const isMedical = this.data?.type === 'medical';
+  protected readonly backMessage = computed<string>(() => {
+    const isMedical = this.data?.type === COMPONENT_CONFIG.medicalAreaType;
     const message = isMedical
       ? this.data?.patient_request?.back_to_medical
       : this.data?.patient_request?.back_to_social;
 
-    return message || 'Informação de retorno não disponível.';
+    return message?.trim() || COMPONENT_CONFIG.fallbackBackMessage;
   });
 
   // ==========================================
@@ -92,7 +99,7 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
     const profileType = this.data?.type;
 
     if (!requestId || !profileType) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -107,14 +114,15 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Retorno da solicitação finalizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.opinionsChannel.postMessage('update');
+          this.opinionsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar finalizar o retorno da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

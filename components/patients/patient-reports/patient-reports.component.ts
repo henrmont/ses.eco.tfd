@@ -19,7 +19,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTableModule } from '@angular/material/table';
+import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core, Services & Models
@@ -99,7 +99,7 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
     'lawsuit',
     'actions',
   ];
-  protected readonly reports = signal<PatientReport[]>([]);
+  protected readonly dataSource = new MatTableDataSource<PatientReport>([]);
   protected readonly isLoading = signal<boolean>(true);
 
   private readonly patientCareId = computed<number | null>(
@@ -110,12 +110,16 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
   // Ciclo de Vida (Hooks)
   // ==========================================
   ngOnInit(): void {
-    this.setupBroadcastChannel();
+    this.listenToBroadcastChannel();
     this.fetchPatientReports(true);
   }
 
   ngOnDestroy(): void {
-    this.patientsChannel.close();
+    try {
+      this.patientsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -212,10 +216,10 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: PatientReport[]) => {
-          this.reports.set(response || []);
+          this.dataSource.data = response || [];
         },
         error: (err: HttpErrorResponse) => {
-          this.reports.set([]);
+          this.dataSource.data = [];
           this.messageService.showMessage(
             err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
           );
@@ -223,7 +227,7 @@ export class PatientReportsComponent implements OnInit, OnDestroy {
       });
   }
 
-  private setupBroadcastChannel(): void {
+  private listenToBroadcastChannel(): void {
     this.patientsChannel.onmessage = (message: MessageEvent<string>) => {
       if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchPatientReports(false);

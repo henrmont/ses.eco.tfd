@@ -10,17 +10,17 @@ import { MatIconModule } from '@angular/material/icon';
 // Models
 import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
 
-export type PatientRequestOpinionDetailDialogData = {
+interface PatientRequestOpinionDetailDialogData {
   opinion?: PatientRequestOpinion;
-};
+}
 
 @Component({
   selector: 'app-patient-request-opinion-detail',
   standalone: true,
   imports: [
-    MatDialogModule,
     MatButtonModule,
     MatCardModule,
+    MatDialogModule,
     MatIconModule,
   ],
   templateUrl: './patient-request-opinion-detail.component.html',
@@ -29,7 +29,7 @@ export type PatientRequestOpinionDetailDialogData = {
 })
 export class PatientRequestOpinionDetailComponent {
   // ==========================================
-  // Injeção de Dependências e Dados
+  // Injeção de Dependências
   // ==========================================
   protected readonly data = inject<PatientRequestOpinionDetailDialogData | null>(MAT_DIALOG_DATA, {
     optional: true,
@@ -37,7 +37,7 @@ export class PatientRequestOpinionDetailComponent {
   private readonly sanitizer = inject(DomSanitizer);
 
   // ==========================================
-  // Propriedades Computadas (Signals)
+  // Propriedades e Estado Reativo
   // ==========================================
   protected readonly opinion = computed<PatientRequestOpinion | undefined>(
     () => this.data?.opinion

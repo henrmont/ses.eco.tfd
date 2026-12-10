@@ -1,40 +1,29 @@
+// src/app/tfd/components/patient-request-opinions/patient-request-opinion-detail/patient-request-opinion-detail.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestOpinionDetailComponent,
-  PatientRequestOpinionDetailDialogData,
-} from './patient-request-opinion-detail.component';
 import { PatientRequestOpinion } from '../../../models/patient-request-opinion.model';
+import { PatientRequestOpinionDetailComponent } from './patient-request-opinion-detail.component';
+
+type PatientRequestOpinionDetailDialogData = {
+  opinion?: PatientRequestOpinion;
+};
 
 describe('PatientRequestOpinionDetailComponent', () => {
   let component: PatientRequestOpinionDetailComponent;
   let fixture: ComponentFixture<PatientRequestOpinionDetailComponent>;
+  let sanitizer: DomSanitizer;
   let bypassSecurityTrustHtmlSpy: ReturnType<typeof vi.spyOn>;
 
-  const defaultDialogData: PatientRequestOpinionDetailDialogData = {
-    opinion: {
-      id: 21,
-      name: 'Parecer Clínico',
-      content: '<p>Encaminhamento <strong>aprovado</strong>.</p>',
-      is_approved: true,
-      professional: {
-        id: 8,
-        name: 'Dr. Ricardo Lima',
-      },
-    } as unknown as PatientRequestOpinion,
-  };
-
   async function createComponent(
-    dialogData: PatientRequestOpinionDetailDialogData | null = defaultDialogData
+    dialogData: PatientRequestOpinionDetailDialogData | null = null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestOpinionDetailComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
@@ -43,10 +32,10 @@ describe('PatientRequestOpinionDetailComponent', () => {
       })
       .compileComponents();
 
-    const sanitizer = TestBed.inject(DomSanitizer);
+    sanitizer = TestBed.inject(DomSanitizer);
     bypassSecurityTrustHtmlSpy = vi
       .spyOn(sanitizer, 'bypassSecurityTrustHtml')
-      .mockImplementation((value: string) => `SAFE(${value})` as unknown as SafeHtml);
+      .mockImplementation((value: string) => `SAFE:${value}` as unknown as ReturnType<DomSanitizer['bypassSecurityTrustHtml']>);
 
     fixture = TestBed.createComponent(PatientRequestOpinionDetailComponent);
     component = fixture.componentInstance;
@@ -61,36 +50,48 @@ describe('PatientRequestOpinionDetailComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente e expor opinion, professional e sanitizedHtml', () => {
+  it('deve criar o componente e inicializar computeds quando não há dados no dialog', () => {
     expect(component).toBeTruthy();
-    expect(component['opinion']()).toEqual(defaultDialogData.opinion);
-    expect(component['professional']()).toEqual({
-      id: 8,
-      name: 'Dr. Ricardo Lima',
-    });
+    expect(component['opinion']()).toBeUndefined();
+    expect(component['professional']()).toBeUndefined();
+    expect(component['sanitizedHtml']()).toBe('SAFE:');
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenCalledWith('');
+  });
+
+  it('deve expor opinion, professional e sanitizedHtml quando opinion estiver presente', async () => {
+    const mockOpinion = {
+      id: 15,
+      name: 'Parecer Cardiológico',
+      content: '<p>Paciente apto para deslocamento.</p>',
+      professional: {
+        id: 7,
+        name: 'Dra. Helena Costa',
+      },
+    } as unknown as PatientRequestOpinion;
+
+    await createComponent({ opinion: mockOpinion });
+
+    expect(component['opinion']()).toEqual(mockOpinion);
+    expect(component['professional']()).toEqual(mockOpinion.professional);
     expect(component['sanitizedHtml']()).toBe(
-      'SAFE(<p>Encaminhamento <strong>aprovado</strong>.</p>)'
+      'SAFE:<p>Paciente apto para deslocamento.</p>'
     );
     expect(bypassSecurityTrustHtmlSpy).toHaveBeenCalledWith(
-      '<p>Encaminhamento <strong>aprovado</strong>.</p>'
+      '<p>Paciente apto para deslocamento.</p>'
     );
   });
 
-  it('deve usar string vazia como fallback em sanitizedHtml quando content estiver ausente ou data for nulo', async () => {
+  it('deve passar string vazia para bypassSecurityTrustHtml quando content estiver ausente ou vazio', async () => {
     await createComponent({
-      opinion: { id: 22 } as unknown as PatientRequestOpinion,
+      opinion: { id: 16, content: '' } as unknown as PatientRequestOpinion,
     });
+    expect(component['sanitizedHtml']()).toBe('SAFE:');
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenCalledWith('');
 
-    expect(component['opinion']()).toEqual({ id: 22 });
-    expect(component['professional']()).toBeUndefined();
-    expect(component['sanitizedHtml']()).toBe('SAFE()');
-    expect(bypassSecurityTrustHtmlSpy).toHaveBeenLastCalledWith('');
-
-    await createComponent(null);
-
-    expect(component['opinion']()).toBeUndefined();
-    expect(component['professional']()).toBeUndefined();
-    expect(component['sanitizedHtml']()).toBe('SAFE()');
-    expect(bypassSecurityTrustHtmlSpy).toHaveBeenLastCalledWith('');
+    await createComponent({
+      opinion: { id: 17 } as unknown as PatientRequestOpinion,
+    });
+    expect(component['sanitizedHtml']()).toBe('SAFE:');
+    expect(bypassSecurityTrustHtmlSpy).toHaveBeenCalledWith('');
   });
 });
