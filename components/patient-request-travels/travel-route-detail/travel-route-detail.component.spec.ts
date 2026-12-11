@@ -1,39 +1,28 @@
 // src/app/tfd/components/patient-request-travels/travel-route-detail/travel-route-detail.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  TravelRouteDetailComponent,
-  TravelRouteDetailDialogData,
-} from './travel-route-detail.component';
 import { TravelCompany } from '../../../enums/travel-company';
 import { TravelRoute } from '../../../models/travel-route.model';
+import { TravelRouteDetailComponent } from './travel-route-detail.component';
+
+interface TravelRouteDetailDialogData {
+  route?: TravelRoute;
+}
 
 describe('TravelRouteDetailComponent', () => {
   let component: TravelRouteDetailComponent;
   let fixture: ComponentFixture<TravelRouteDetailComponent>;
 
-  const baseDialogData: TravelRouteDetailDialogData = {
-    route: {
-      id: 24,
-      origin: 'Cuiabá',
-      destination: 'São Paulo',
-      flight: 'LA3120',
-      distance: 1580,
-    } as unknown as TravelRoute,
-  };
-
   async function createComponent(
-    dialogData: TravelRouteDetailDialogData | null = baseDialogData
+    dialogData: TravelRouteDetailDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [TravelRouteDetailComponent],
-        providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
-          { provide: MAT_DIALOG_DATA, useValue: dialogData },
-        ],
+        providers: [{ provide: MAT_DIALOG_DATA, useValue: dialogData }],
       })
       .overrideComponent(TravelRouteDetailComponent, {
         set: { template: '' },
@@ -42,23 +31,33 @@ describe('TravelRouteDetailComponent', () => {
 
     fixture = TestBed.createComponent(TravelRouteDetailComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
-  beforeEach(async () => {
-    await createComponent();
-  });
-
   afterEach(() => {
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente e expor route a partir de MAT_DIALOG_DATA', () => {
+  it('deve criar o componente, expor config e resolver route quando fornecido', async () => {
+    const routeData = {
+      id: 18,
+      origin: 'Cuiabá',
+      destination: 'São Paulo',
+    } as unknown as TravelRoute;
+
+    await createComponent({ route: routeData });
+
     expect(component).toBeTruthy();
-    expect(component['route']()).toEqual(baseDialogData.route);
+    expect(component['config']).toBeDefined();
+    expect(component['config'].fallbackLabel).toBe('Não informado');
+    expect(component['route']()).toEqual(routeData);
   });
 
-  it('deve retornar null em route quando route ou data estiverem ausentes', async () => {
+  it('deve retornar route nulo quando route ou MAT_DIALOG_DATA estiverem ausentes', async () => {
     await createComponent({});
     expect(component['route']()).toBeNull();
 
@@ -66,21 +65,29 @@ describe('TravelRouteDetailComponent', () => {
     expect(component['route']()).toBeNull();
   });
 
-  describe('getAirlineCompanyLabel', () => {
-    it('deve retornar "Não informada" quando key for nula, indefinida ou vazia', () => {
-      expect(component['getAirlineCompanyLabel'](null)).toBe('Não informada');
-      expect(component['getAirlineCompanyLabel'](undefined)).toBe('Não informada');
-      expect(component['getAirlineCompanyLabel']('')).toBe('Não informada');
+  describe('formatText() e getAirlineCompanyLabel()', () => {
+    it('deve formatar strings com trim ou retornar fallback padrão ou customizado', async () => {
+      await createComponent({});
+
+      expect(component['formatText']('  LA3410  ')).toBe('LA3410');
+      expect(component['formatText']('   ')).toBe('Não informado');
+      expect(component['formatText'](null)).toBe('Não informado');
+      expect(component['formatText'](undefined)).toBe('Não informado');
+      expect(component['formatText']('', 'N/I')).toBe('N/I');
+      expect(component['formatText']('  A320  ', 'N/I')).toBe('A320');
     });
 
-    it('deve retornar o label correspondente do enum TravelCompany ou a própria key quando não encontrada', () => {
-      const entries = Object.entries(TravelCompany);
-      if (entries.length > 0) {
-        const [firstKey, firstValue] = entries[0];
-        expect(component['getAirlineCompanyLabel'](firstKey)).toBe(firstValue);
-      }
+    it('deve converter chave do TravelCompany, retornar chave quando não encontrada ou fallback quando vazia', async () => {
+      await createComponent({});
 
-      expect(component['getAirlineCompanyLabel']('CIA_INEXISTENTE')).toBe('CIA_INEXISTENTE');
+      const [firstKey, firstLabel] = Object.entries(TravelCompany)[0];
+      expect(component['getAirlineCompanyLabel'](`  ${firstKey}  `)).toBe(firstLabel);
+      expect(component['getAirlineCompanyLabel']('  CIA_DESCONHECIDA  ')).toBe(
+        'CIA_DESCONHECIDA'
+      );
+      expect(component['getAirlineCompanyLabel']('   ')).toBe('Não informada');
+      expect(component['getAirlineCompanyLabel'](null)).toBe('Não informada');
+      expect(component['getAirlineCompanyLabel'](undefined)).toBe('Não informada');
     });
   });
 });

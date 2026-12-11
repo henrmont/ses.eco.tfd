@@ -4,16 +4,18 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestMoveFromArchiveComponent,
-  PatientRequestMoveFromArchiveDialogData,
-} from './patient-request-move-from-archive.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+import { PatientRequestMoveFromArchiveComponent } from './patient-request-move-from-archive.component';
+
+type PatientRequestMoveFromArchiveDialogData = {
+  patient_request?: PatientRequest;
+};
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -22,7 +24,7 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
   let component: PatientRequestMoveFromArchiveComponent;
   let fixture: ComponentFixture<PatientRequestMoveFromArchiveComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let travelServiceMock: {
     movePatientRequestFromArchive: ReturnType<typeof vi.fn>;
   };
@@ -35,11 +37,11 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
 
   const baseDialogData: PatientRequestMoveFromArchiveDialogData = {
     patient_request: {
-      id: 33,
+      id: 91,
       report: {
         patient_care: {
           patient: {
-            name: 'Maria Oliveira',
+            name: '  Ana Clara Souza  ',
           },
         },
       },
@@ -47,13 +49,22 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
   };
 
   async function createComponent(
-    dialogData: PatientRequestMoveFromArchiveDialogData | null = baseDialogData
+    dialogData: PatientRequestMoveFromArchiveDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestMoveFromArchiveComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestTravelService, useValue: travelServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -67,18 +78,13 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
 
     fixture = TestBed.createComponent(PatientRequestMoveFromArchiveComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     travelServiceMock = {
       movePatientRequestFromArchive: vi.fn(),
     };
@@ -91,25 +97,40 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e expor patientName', () => {
+  it('deve criar o componente, abrir o BroadcastChannel "tfd-travels-channel" e resolver patientName', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['patientName']()).toBe('Maria Oliveira');
+    expect(component['patientName']()).toBe('Ana Clara Souza');
   });
 
-  it('deve retornar "Não informado" em patientName quando dados do paciente estiverem ausentes', async () => {
+  it('deve usar "Não informado" quando o nome do paciente estiver ausente ou em branco', async () => {
     await createComponent({
-      patient_request: { id: 33 } as unknown as PatientRequest,
-    });
+      patient_request: {
+        id: 91,
+        report: {
+          patient_care: {
+            patient: {
+              name: '   ',
+            },
+          },
+        },
+      },
+    } as unknown as PatientRequestMoveFromArchiveDialogData);
+    expect(component['patientName']()).toBe('Não informado');
+
+    await createComponent({
+      patient_request: { id: 91 },
+    } as unknown as PatientRequestMoveFromArchiveDialogData);
     expect(component['patientName']()).toBe('Não informado');
 
     await createComponent(null);
@@ -118,79 +139,77 @@ describe('PatientRequestMoveFromArchiveComponent', () => {
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Retirada do Arquivo (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar movePatientRequestFromArchive quando patient_request.id for inválido', async () => {
-      await createComponent(null);
-
+  describe('onSubmit()', () => {
+    it('deve exibir mensagem de ID inválido e não chamar o serviço quando patient_request.id estiver ausente', async () => {
+      await createComponent({ patient_request: {} as PatientRequest });
       component['onSubmit']();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificador da solicitação inválido.'
       );
       expect(travelServiceMock.movePatientRequestFromArchive).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(2);
+      expect(travelServiceMock.movePatientRequestFromArchive).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      travelServiceMock.movePatientRequestFromArchive.mockReturnValue(pending$.asObservable());
+    it('deve alternar isSubmitting, exibir mensagem do backend, notificar canal e fechar dialog no sucesso', () => {
+      const response$ = new Subject<ApiResponse>();
+      travelServiceMock.movePatientRequestFromArchive.mockReturnValueOnce(response$);
 
       component['onSubmit']();
+
+      expect(travelServiceMock.movePatientRequestFromArchive).toHaveBeenCalledWith(91);
       expect(component['isSubmitting']()).toBe(true);
-      expect(travelServiceMock.movePatientRequestFromArchive).toHaveBeenCalledWith(33);
 
-      pending$.next({ message: 'Solicitação desarquivada!' } as ApiResponse);
-      pending$.complete();
-      fixture.detectChanges();
+      response$.next({ message: 'Desarquivado pela API!' } as ApiResponse);
+      response$.complete();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação desarquivada!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Desarquivado pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      travelServiceMock.movePatientRequestFromArchive.mockReturnValue(of({} as ApiResponse));
+    it('deve usar mensagem padrão de sucesso quando response.message não vier preenchida', () => {
+      travelServiceMock.movePatientRequestFromArchive.mockReturnValueOnce(of({} as ApiResponse));
 
       component['onSubmit']();
-      fixture.detectChanges();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação retirada do arquivo com sucesso!'
       );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      travelServiceMock.movePatientRequestFromArchive.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Solicitação não está arquivada.' } }))
-      );
+    it('deve exibir mensagem de erro do backend ou fallback e resetar isSubmitting em caso de falha', () => {
+      travelServiceMock.movePatientRequestFromArchive
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Solicitação não está arquivada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
-      fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação não está arquivada.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
-
-      travelServiceMock.movePatientRequestFromArchive.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
       component['onSubmit']();
-      fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar retirar a solicitação do arquivo.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

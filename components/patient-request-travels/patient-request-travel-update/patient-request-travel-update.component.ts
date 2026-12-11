@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -23,7 +24,6 @@ import moment, { Moment } from 'moment';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DATE_LOCALE, MatNativeDateModule } from '@angular/material/core';
 import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -46,13 +46,20 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
   dateFormat: 'YYYY-MM-DD',
+  oneWayType: 'Ida',
+  returnType: 'Volta',
+  roundTripType: 'Ida e Volta',
+  missingTravelIdMessage: 'Identificador da viagem não encontrado.',
+  successMessage: 'Viagem atualizada com sucesso!',
+  errorMessage: 'Erro ao processar a atualização da viagem.',
 } as const;
 
-export interface PatientRequestTravelUpdateDialogData {
+type PatientRequestTravelUpdateDialogData = {
   travel?: PatientRequestTravel;
   consultation_date?: string | Date | null;
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -71,15 +78,11 @@ interface ErrorMessage {
     MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
-    MatNativeDateModule,
     MatProgressSpinnerModule,
     MatSelectModule,
   ],
   templateUrl: './patient-request-travel-update.component.html',
   styleUrl: './patient-request-travel-update.component.scss',
-  providers: [
-    { provide: MAT_DATE_LOCALE, useValue: 'pt-BR' },
-  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
@@ -183,7 +186,11 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -228,7 +235,7 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
     const travelId = this.data?.travel?.id;
 
     if (!travelId) {
-      this.messageService.showMessage('Identificador da viagem não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingTravelIdMessage);
       return;
     }
 
@@ -262,13 +269,16 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Viagem atualizada com sucesso!');
-          this.travelsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar a atualização da viagem.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -309,13 +319,13 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
   }
 
   private setType(type: string): void {
-    if (type === 'Ida') {
+    if (type === COMPONENT_CONFIG.oneWayType) {
       this.disableDepartureDate.set(false);
       this.disableReturnDate.set(true);
-    } else if (type === 'Volta') {
+    } else if (type === COMPONENT_CONFIG.returnType) {
       this.disableDepartureDate.set(true);
       this.disableReturnDate.set(false);
-    } else if (type === 'Ida e Volta') {
+    } else if (type === COMPONENT_CONFIG.roundTripType) {
       this.disableDepartureDate.set(false);
       this.disableReturnDate.set(false);
     } else {

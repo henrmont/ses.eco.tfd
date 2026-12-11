@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -40,11 +41,15 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
   dateTimeFormat: 'YYYY-MM-DD HH:mm:ss',
   distanceMin: 0,
+  missingRouteIdMessage: 'Identificador da rota não encontrado.',
+  successMessage: 'Rota atualizada com sucesso!',
+  errorMessage: 'Erro ao processar a atualização da rota.',
 } as const;
 
-export type TravelRouteUpdateDialogData = {
+type TravelRouteUpdateDialogData = {
   route?: TravelRoute;
 };
 
@@ -141,7 +146,11 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -181,7 +190,12 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
   protected onSubmit(): void {
     const routeId = this.data?.route?.id;
 
-    if (this.updateRouteForm.invalid || !routeId) {
+    if (!routeId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingRouteIdMessage);
+      return;
+    }
+
+    if (this.updateRouteForm.invalid) {
       this.updateRouteForm.markAllAsTouched();
       return;
     }
@@ -191,6 +205,17 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
     const rawValues = this.updateRouteForm.getRawValue();
     const payload = {
       ...rawValues,
+      flight: typeof rawValues.flight === 'string' ? rawValues.flight.trim() || null : rawValues.flight,
+      airplane:
+        typeof rawValues.airplane === 'string' ? rawValues.airplane.trim() || null : rawValues.airplane,
+      origin: typeof rawValues.origin === 'string' ? rawValues.origin.trim() : rawValues.origin,
+      destination:
+        typeof rawValues.destination === 'string'
+          ? rawValues.destination.trim()
+          : rawValues.destination,
+      class: typeof rawValues.class === 'string' ? rawValues.class.trim() || null : rawValues.class,
+      scales: typeof rawValues.scales === 'string' ? rawValues.scales.trim() || null : rawValues.scales,
+      family: typeof rawValues.family === 'string' ? rawValues.family.trim() || null : rawValues.family,
       departure:
         rawValues.departure && moment.isMoment(rawValues.departure)
           ? rawValues.departure.format(COMPONENT_CONFIG.dateTimeFormat)
@@ -209,13 +234,16 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Rota atualizada com sucesso!');
-          this.travelsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar a atualização da rota.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

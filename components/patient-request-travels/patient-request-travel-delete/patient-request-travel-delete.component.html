@@ -2,8 +2,8 @@
 
 <mat-dialog-content>
   <p>
-    Você tem certeza que deseja remover a viagem de OS 
-    <strong>{{ data?.travel?.os ?? 'Não informado' }}</strong>?
+    Você tem certeza que deseja remover a viagem de OS
+    <strong>{{ travelOs() }}</strong>?
   </p>
   <p class="warning-text">Esta ação não poderá ser desfeita.</p>
 </mat-dialog-content>
@@ -13,11 +13,11 @@
     Cancelar
   </button>
 
-  <button 
-    mat-flat-button 
-    color="warn" 
-    type="button" 
-    [disabled]="isSubmitting()" 
+  <button
+    mat-flat-button
+    color="warn"
+    type="button"
+    [disabled]="isSubmitting()"
     (click)="onSubmit()"
   >
     <div class="waiting">

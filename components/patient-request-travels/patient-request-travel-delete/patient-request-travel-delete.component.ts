@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,9 +27,14 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackOsLabel: 'Não informado',
+  invalidIdMessage: 'Identificador da viagem não encontrado.',
+  successMessage: 'Viagem removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a viagem.',
 } as const;
 
-export type PatientRequestTravelDeleteDialogData = {
+type PatientRequestTravelDeleteDialogData = {
   travel?: PatientRequestTravel;
 };
 
@@ -64,13 +70,21 @@ export class PatientRequestTravelDeleteComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly travelId = computed(() => this.data?.travel?.id ?? null);
+  protected readonly travelId = computed<number | null>(() => this.data?.travel?.id ?? null);
+
+  protected readonly travelOs = computed<string>(
+    () => this.data?.travel?.os?.trim() || COMPONENT_CONFIG.fallbackOsLabel
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -80,7 +94,7 @@ export class PatientRequestTravelDeleteComponent implements OnDestroy {
     const travelId = this.travelId();
 
     if (!travelId) {
-      this.messageService.showMessage('Identificador da viagem não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -94,13 +108,16 @@ export class PatientRequestTravelDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Viagem removida com sucesso!');
-          this.travelsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = err?.error?.message || 'Ocorreu um erro ao tentar remover a viagem.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

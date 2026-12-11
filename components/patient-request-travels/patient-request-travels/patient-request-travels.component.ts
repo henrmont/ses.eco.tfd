@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, DatePipe } from '@angular/common';
@@ -44,6 +45,9 @@ import { TravelRoutesComponent } from '../travel-routes/travel-routes.component'
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  notInformedLabel: 'Não informada',
+  loadErrorMessage: 'Não foi possível carregar as passagens da solicitação.',
   defaultDialogWidth: '800px',
   defaultDialogHeight: 'auto',
   detailDialogWidth: '1000px',
@@ -53,7 +57,7 @@ const COMPONENT_CONFIG = {
   requirementDialogWidth: '500px',
 } as const;
 
-export type PatientRequestTravelDialogData = {
+type PatientRequestTravelDialogData = {
   travel?: PatientRequestTravel;
   patient_request?: PatientRequest;
   roles?: Role[];
@@ -95,7 +99,7 @@ export class PatientRequestTravelsComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = [
+  protected readonly displayedColumns: readonly string[] = [
     'os',
     'type',
     'route',
@@ -137,10 +141,12 @@ export class PatientRequestTravelsComponent implements OnInit, OnDestroy {
    * Converte a Key do Enum vinda do banco (ex: "LATAM") no Value de exibição (ex: "LATAM Airlines").
    */
   protected getAirlineCompanyLabel(key?: string | null): string {
-    if (!key) {
-      return 'Não informada';
+    const normalizedKey = key?.trim();
+    if (!normalizedKey) {
+      return COMPONENT_CONFIG.notInformedLabel;
     }
-    return TravelCompany[key as keyof typeof TravelCompany] || key;
+
+    return TravelCompany[normalizedKey as keyof typeof TravelCompany] || normalizedKey;
   }
 
   protected patientRequestTravelCreate(): void {
@@ -238,17 +244,18 @@ export class PatientRequestTravelsComponent implements OnInit, OnDestroy {
         next: (response: PatientRequestTravel[]) => {
           this.dataSource.data = response || [];
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.dataSource.data = [];
-          const fallbackError = 'Não foi possível carregar as passagens da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.travelsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchTravels(false);
       }
     };
@@ -281,6 +288,6 @@ export class PatientRequestTravelsComponent implements OnInit, OnDestroy {
 
   private handleTravelChange(): void {
     this.fetchTravels(false);
-    this.travelsChannel.postMessage('update');
+    this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

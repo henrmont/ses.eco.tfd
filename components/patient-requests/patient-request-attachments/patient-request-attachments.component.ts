@@ -51,6 +51,7 @@ const COMPONENT_CONFIG = {
   fallbackFileNamePrefix: 'anexo',
   defaultDialogWidth: '400px',
   defaultDialogHeight: 'auto',
+  forbiddenDownloadMessage: 'Você não tem permissão para baixar este arquivo.',
   downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
   loadErrorMessage: 'Não foi possível carregar os anexos da solicitação.',
 } as const;
@@ -118,8 +119,12 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.channels.forEach((channel) => {
-      channel.onmessage = null;
-      channel.close();
+      try {
+        channel.onmessage = null;
+        channel.close();
+      } catch {
+        // Ignora erro ao fechar canal já encerrado
+      }
     });
   }
 
@@ -146,9 +151,7 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
           }
         },
         error: (err: HttpErrorResponse) => {
-          this.messageService.showMessage(
-            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
-          );
+          void this.handleDownloadError(err);
         },
       });
   }
@@ -174,6 +177,36 @@ export class PatientRequestAttachmentsComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
+  private async handleDownloadError(err: HttpErrorResponse): Promise<void> {
+    const parsedMessage = await this.extractErrorMessage(err);
+
+    if (err.status === 403) {
+      this.messageService.showMessage(parsedMessage || COMPONENT_CONFIG.forbiddenDownloadMessage);
+      return;
+    }
+
+    this.messageService.showMessage(parsedMessage || COMPONENT_CONFIG.downloadErrorMessage);
+  }
+
+  private async extractErrorMessage(err: HttpErrorResponse): Promise<string | undefined> {
+    if (err?.error instanceof Blob) {
+      try {
+        const text = await err.error.text();
+        const json = JSON.parse(text) as { message?: string };
+        return json?.message || text || undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    if (typeof err?.error === 'object' && err.error !== null && 'message' in err.error) {
+      const msg = (err.error as { message?: unknown }).message;
+      return typeof msg === 'string' ? msg : undefined;
+    }
+
+    return undefined;
+  }
+
   private getBaseDialogData(): PatientRequestAttachmentDialogData {
     return {
       patient_request: this.data?.patient_request,

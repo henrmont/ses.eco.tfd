@@ -1,7 +1,7 @@
 // src/app/tfd/components/patient-requests/patient-request-attachments/patient-request-attachments.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { saveAs } from 'file-saver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,6 +38,19 @@ const EXPECTED_CHANNELS = [
   'tfd-accountabilities-channel',
 ] as const;
 
+function createBlobWithText(
+  parts: BlobPart[],
+  options: BlobPropertyBag,
+  textImpl: () => Promise<string>
+): Blob {
+  const blob = new Blob(parts, options);
+  Object.defineProperty(blob, 'text', {
+    value: vi.fn(textImpl),
+    configurable: true,
+  });
+  return blob;
+}
+
 describe('PatientRequestAttachmentsComponent', () => {
   let component: PatientRequestAttachmentsComponent;
   let fixture: ComponentFixture<PatientRequestAttachmentsComponent>;
@@ -63,7 +76,8 @@ describe('PatientRequestAttachmentsComponent', () => {
   };
 
   async function createComponent(
-    dialogData: PatientRequestAttachmentDialogData | null
+    dialogData: PatientRequestAttachmentDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
     channelsByName = new Map<string, MockBroadcastChannel>();
 
@@ -94,7 +108,10 @@ describe('PatientRequestAttachmentsComponent', () => {
 
     fixture = TestBed.createComponent(PatientRequestAttachmentsComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   function spyDialogOpen(afterClosedResult: unknown = false) {
@@ -139,8 +156,13 @@ describe('PatientRequestAttachmentsComponent', () => {
     });
   });
 
-  it('deve limpar onmessage e fechar todos os canais BroadcastChannel ao destruir o componente', () => {
-    fixture.destroy();
+  it('deve limpar onmessage e fechar todos os canais BroadcastChannel ao destruir o componente, ignorando erro ao fechar', () => {
+    const firstChannel = channelsByName.get(EXPECTED_CHANNELS[0])!;
+    firstChannel.close.mockImplementationOnce(() => {
+      throw new Error('Canal já encerrado');
+    });
+
+    expect(() => fixture.destroy()).not.toThrow();
 
     EXPECTED_CHANNELS.forEach((channelName) => {
       const channel = channelsByName.get(channelName)!;
@@ -150,6 +172,22 @@ describe('PatientRequestAttachmentsComponent', () => {
   });
 
   describe('Carregamento de anexos e BroadcastChannels', () => {
+    it('deve ativar isLoading durante busca inicial e desativar ao concluir', async () => {
+      const request$ = new Subject<PatientRequestAttachment[]>();
+      patientRequestServiceMock.getPatientRequestAttachments.mockReturnValueOnce(request$);
+
+      await createComponent(baseDialogData, { skipInitialDetectChanges: true });
+      fixture.detectChanges();
+
+      expect(component['isLoading']()).toBe(true);
+
+      request$.next(mockAttachments);
+      request$.complete();
+
+      expect(component['isLoading']()).toBe(false);
+      expect(component['dataSource'].data).toEqual(mockAttachments);
+    });
+
     it('deve interromper carregamento sem chamar serviço quando patientRequestId for ausente ou inválido', async () => {
       patientRequestServiceMock.getPatientRequestAttachments.mockClear();
 
@@ -226,6 +264,21 @@ describe('PatientRequestAttachmentsComponent', () => {
       expect(storageServiceMock.download).not.toHaveBeenCalled();
     });
 
+    it('deve manter downloadingArchiveId preenchido enquanto o download está em andamento e limpar ao finalizar', () => {
+      const download$ = new Subject<{ archive?: Blob }>();
+      storageServiceMock.download.mockReturnValueOnce(download$);
+
+      component['download'](201, 'relatorio.pdf');
+      expect(component['downloadingArchiveId']()).toBe(201);
+
+      const blob = new Blob(['conteudo'], { type: 'application/pdf' });
+      download$.next({ archive: blob });
+      download$.complete();
+
+      expect(saveAs).toHaveBeenCalledWith(blob, 'relatorio.pdf');
+      expect(component['downloadingArchiveId']()).toBeNull();
+    });
+
     it('deve baixar arquivo com nome informado, fallback "anexo-<id>" ou ignorar resposta sem archive', () => {
       const blob = new Blob(['conteudo'], { type: 'application/pdf' });
       storageServiceMock.download
@@ -249,19 +302,101 @@ describe('PatientRequestAttachmentsComponent', () => {
       expect(saveAs).toHaveBeenCalledTimes(3);
     });
 
-    it('deve exibir mensagem de erro do backend ou padrão ao falhar download', () => {
-      storageServiceMock.download
-        .mockReturnValueOnce(
-          throwError(() => ({ error: { message: 'Arquivo indisponível.' } }))
-        )
-        .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
+    it('deve exibir mensagem específica para status 403 ou extrair erro de JSON, Blob e fallbacks', async () => {
+      const jsonBlob = createBlobWithText(
+        [JSON.stringify({ message: 'Sem permissão via Blob.' })],
+        { type: 'application/json' },
+        async () => JSON.stringify({ message: 'Sem permissão via Blob.' })
+      );
 
+      const invalidJsonBlob = createBlobWithText(
+        ['Falha textual no Blob'],
+        { type: 'text/plain' },
+        async () => 'Falha textual no Blob'
+      );
+
+      const brokenBlob = createBlobWithText(
+        ['inválido'],
+        { type: 'application/json' },
+        async () => {
+          throw new Error('Falha ao ler Blob');
+        }
+      );
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({ status: 403, error: {} }))
+      );
       component['download'](205, 'arq1.pdf');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Arquivo indisponível.');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(1);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Você não tem permissão para baixar este arquivo.'
+      );
       expect(component['downloadingArchiveId']()).toBeNull();
 
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({
+          status: 403,
+          error: { message: 'Acesso negado pela política.' },
+        }))
+      );
       component['download'](206, 'arq2.pdf');
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(2);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Acesso negado pela política.'
+      );
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({ status: 422, error: jsonBlob }))
+      );
+      component['download'](207, 'arq3.pdf');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(3);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith('Sem permissão via Blob.');
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({ status: 500, error: invalidJsonBlob }))
+      );
+      component['download'](208, 'arq4.pdf');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(4);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Erro ao realizar o download do arquivo.'
+      );
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({ status: 500, error: brokenBlob }))
+      );
+      component['download'](209, 'arq5.pdf');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(5);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Erro ao realizar o download do arquivo.'
+      );
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => ({ status: 400, error: { message: 'Arquivo indisponível.' } }))
+      );
+      component['download'](210, 'arq6.pdf');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(6);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith('Arquivo indisponível.');
+
+      storageServiceMock.download.mockReturnValueOnce(
+        throwError(() => new Error('Falha de rede'))
+      );
+      component['download'](211, 'arq7.pdf');
+      await vi.waitFor(() => {
+        expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(7);
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
         'Erro ao realizar o download do arquivo.'
       );
       expect(component['downloadingArchiveId']()).toBeNull();

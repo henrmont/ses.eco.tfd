@@ -14,7 +14,26 @@ import { NgxMaskPipe } from 'ngx-mask';
 import { TravelGender } from '../../../enums/travel-gender';
 import { TravelPassenger } from '../../../models/travel-passenger.model';
 
-export type TravelPassengerDetailDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  cpfMask: '000.000.000-00',
+  currencyCode: 'BRL',
+  currencyDisplay: 'symbol',
+  currencyDigitsInfo: '1.2-2',
+  fallbackLabel: 'Não informado',
+  fallbackGender: 'Não informado',
+  fallbackCurrency: 'R$ 0,00',
+  fallbackDiscount: '0%',
+  emptyPassengerMessage: 'Nenhum dado de passageiro disponível.',
+  patientRelationLabel: 'PACIENTE',
+  escortRelationLabel: 'ACOMPANHANTE',
+  adultTypeLabel: 'Adulto (ADT)',
+  childTypeLabel: 'Criança (CHD)',
+} as const;
+
+type TravelPassengerDetailDialogData = {
   passenger?: TravelPassenger;
 };
 
@@ -50,6 +69,8 @@ export class TravelPassengerDetailComponent {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly config = COMPONENT_CONFIG;
+
   protected readonly passenger = computed<PassengerDetailSource | null>(
     () => (this.data?.passenger as PassengerDetailSource | undefined) ?? null
   );
@@ -57,49 +78,66 @@ export class TravelPassengerDetailComponent {
   protected readonly passengerName = computed<string>(() => {
     const currentPassenger = this.passenger();
     if (!currentPassenger) {
-      return 'Não informado';
+      return COMPONENT_CONFIG.fallbackLabel;
     }
+
     return (
-      currentPassenger.patient?.name ??
-      currentPassenger.escort?.name ??
-      currentPassenger.name ??
-      'Não informado'
+      currentPassenger.patient?.name?.trim() ||
+      currentPassenger.escort?.name?.trim() ||
+      currentPassenger.name?.trim() ||
+      COMPONENT_CONFIG.fallbackLabel
     );
   });
 
   protected readonly passengerDocument = computed<string | null>(() => {
     const currentPassenger = this.passenger();
-    return currentPassenger?.patient?.document ?? currentPassenger?.escort?.document ?? null;
+    return (
+      currentPassenger?.patient?.document?.trim() ||
+      currentPassenger?.escort?.document?.trim() ||
+      null
+    );
   });
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  protected formatText(value?: string | number | null): string {
+    if (value === null || value === undefined) {
+      return COMPONENT_CONFIG.fallbackLabel;
+    }
+
+    const normalized = String(value).trim();
+    return normalized || COMPONENT_CONFIG.fallbackLabel;
+  }
+
   /**
    * Converte a Key do Enum de Sexo vinda do banco (ex: "M") no Value de exibição (ex: "Masculino").
    */
   protected getGenderLabel(key?: string | null): string {
-    if (!key) {
-      return 'Não informado';
+    const normalizedKey = key?.trim();
+    if (!normalizedKey) {
+      return COMPONENT_CONFIG.fallbackGender;
     }
-    return TravelGender[key as keyof typeof TravelGender] || key;
+
+    return TravelGender[normalizedKey as keyof typeof TravelGender] || normalizedKey;
   }
 
   /**
    * Converte a sigla do tipo de passageiro (ADT / CHD) para um rótulo legível.
    */
   protected getPassengerTypeLabel(type?: string | null): string {
-    if (!type) {
-      return 'Não informado';
+    const normalizedType = type?.trim().toUpperCase();
+    if (!normalizedType) {
+      return COMPONENT_CONFIG.fallbackLabel;
     }
 
-    switch (type.toUpperCase()) {
+    switch (normalizedType) {
       case 'ADT':
-        return 'Adulto (ADT)';
+        return COMPONENT_CONFIG.adultTypeLabel;
       case 'CHD':
-        return 'Criança (CHD)';
+        return COMPONENT_CONFIG.childTypeLabel;
       default:
-        return type;
+        return type!.trim();
     }
   }
 }

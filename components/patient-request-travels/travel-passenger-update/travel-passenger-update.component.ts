@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -38,13 +39,21 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
   discountMin: 0,
   discountMax: 100,
+  patientLabel: 'Paciente',
+  escortLabel: 'Acompanhante',
+  notInformedLabel: 'Não informado',
+  unknownPassengerLabel: 'Passageiro Desconhecido',
+  missingPassengerIdMessage: 'Identificador do passageiro não encontrado.',
+  successMessage: 'Passageiro atualizado com sucesso!',
+  errorMessage: 'Erro ao processar a atualização do passageiro.',
 } as const;
 
-export interface TravelPassengerUpdateDialogData {
+type TravelPassengerUpdateDialogData = {
   passenger?: TravelPassenger;
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -143,7 +152,11 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -153,7 +166,7 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
     const passengerId = this.data?.passenger?.id;
 
     if (!passengerId) {
-      this.messageService.showMessage('Identificador do passageiro não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingPassengerIdMessage);
       return;
     }
 
@@ -162,7 +175,13 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const payload: TravelPassenger = this.passengerForm.getRawValue();
+    const rawValue = this.passengerForm.getRawValue();
+    const payload: TravelPassenger = {
+      ...rawValue,
+      seat: typeof rawValue.seat === 'string' ? rawValue.seat.trim() || null : rawValue.seat,
+      ticket:
+        typeof rawValue.ticket === 'string' ? rawValue.ticket.trim() || null : rawValue.ticket,
+    };
 
     this.isSubmitting.set(true);
 
@@ -175,14 +194,15 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Passageiro atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar a atualização do passageiro.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -215,18 +235,19 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
     const passenger = this.data?.passenger as PassengerUpdateSource | undefined;
 
     if (!passenger) {
-      this.passengerDisplayName.set('Não informado');
+      this.passengerDisplayName.set(COMPONENT_CONFIG.notInformedLabel);
       return;
     }
 
-    const name =
+    const rawName =
       passenger.patient?.name ??
       passenger.escort?.name ??
       passenger.name ??
-      'Passageiro Desconhecido';
+      '';
+    const name = rawName.trim() || COMPONENT_CONFIG.unknownPassengerLabel;
 
     const isPatient = Boolean(passenger.is_patient ?? passenger.isPatient ?? false);
-    const typeLabel = isPatient ? 'Paciente' : 'Acompanhante';
+    const typeLabel = isPatient ? COMPONENT_CONFIG.patientLabel : COMPONENT_CONFIG.escortLabel;
 
     this.passengerDisplayName.set(`${name} (${typeLabel})`);
   }

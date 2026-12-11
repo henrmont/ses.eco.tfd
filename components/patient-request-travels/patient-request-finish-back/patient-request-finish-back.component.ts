@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,9 +27,14 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackBackToTravel: 'Informação de retorno não disponível.',
+  invalidIdMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Retorno da solicitação finalizado com sucesso!',
+  errorMessage: 'Erro ao tentar finalizar o retorno da solicitação.',
 } as const;
 
-export type PatientRequestFinishBackDialogData = {
+type PatientRequestFinishBackDialogData = {
   patient_request?: PatientRequest;
   back_to_travel?: string;
 };
@@ -65,11 +71,11 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly backToTravel = computed(
+  protected readonly backToTravel = computed<string>(
     () =>
-      this.data?.patient_request?.back_to_travel ||
-      this.data?.back_to_travel ||
-      'Informação de retorno não disponível.'
+      this.data?.patient_request?.back_to_travel?.trim() ||
+      this.data?.back_to_travel?.trim() ||
+      COMPONENT_CONFIG.fallbackBackToTravel
   );
 
   // ==========================================
@@ -86,7 +92,7 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
     const requestId = this.data?.patient_request?.id;
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -101,14 +107,15 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Retorno da solicitação finalizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar finalizar o retorno da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

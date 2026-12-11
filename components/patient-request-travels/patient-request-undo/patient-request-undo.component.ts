@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -32,13 +33,18 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackProfessionalName: 'Não informado',
+  invalidDataMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Solicitação devolvida com sucesso!',
+  errorMessage: 'Erro ao tentar devolver a solicitação.',
 } as const;
 
-export type PatientRequestUndoDialogData = {
+type PatientRequestUndoDialogData = {
   patient_request?: PatientRequest;
 };
 
-export interface DestinationOption {
+interface DestinationOption {
   value: string;
   label: string;
 }
@@ -105,26 +111,28 @@ export class PatientRequestUndoComponent implements OnDestroy {
       return [];
     }
 
+    const fallbackName = COMPONENT_CONFIG.fallbackProfessionalName;
+
     return [
       {
         value: 'user',
-        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name?.trim() || fallbackName})`,
       },
       {
         value: 'owner',
-        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name?.trim() || fallbackName})`,
       },
       {
         value: 'social',
-        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name?.trim() || fallbackName})`,
       },
       {
         value: 'medical',
-        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.MEDICO} (${request.medical_professional?.name?.trim() || fallbackName})`,
       },
       {
         value: 'cost_assistance',
-        label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.AJUDA_DE_CUSTO} (${request.cost_assistance_professional?.name?.trim() || fallbackName})`,
       },
     ];
   });
@@ -161,7 +169,7 @@ export class PatientRequestUndoComponent implements OnDestroy {
     const requestId = this.data?.patient_request?.id;
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidDataMessage);
       return;
     }
 
@@ -177,14 +185,15 @@ export class PatientRequestUndoComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação devolvida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar devolver a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

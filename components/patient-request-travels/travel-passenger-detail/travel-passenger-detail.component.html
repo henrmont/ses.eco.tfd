@@ -10,17 +10,9 @@
         </mat-card-header>
 
         <mat-card-content>
-          <div class="line cols-2-1-1">
+          <div class="line cols-3-1">
             <div>
               <strong>Nome:</strong> {{ passengerName() }}
-            </div>
-            <div>
-              <strong>Vínculo:</strong>
-              @if (currentPassenger.is_patient) {
-                <span>PACIENTE</span>
-              } @else {
-                <span>ACOMPANHANTE</span>
-              }
             </div>
             <div>
               <strong>Tipo:</strong> {{ getPassengerTypeLabel(currentPassenger.type) }}
@@ -31,10 +23,20 @@
             <div>
               <strong>CPF:</strong>
               @if (passengerDocument(); as document) {
-                <span>{{ document | mask: '000.000.000-00' }}</span>
+                <span>{{ document | mask: config.cpfMask }}</span>
               } @else {
-                <span>Não informado</span>
+                <span>{{ config.fallbackLabel }}</span>
               }
+            </div>
+            <div>
+              <strong>Vínculo:</strong>
+              <span>
+                {{
+                  currentPassenger.is_patient
+                    ? config.patientRelationLabel
+                    : config.escortRelationLabel
+                }}
+              </span>
             </div>
           </div>
         </mat-card-content>
@@ -50,39 +52,57 @@
           <div class="line cols-1-1-1">
             <div>
               <strong>Tarifa:</strong>
-              {{
-                currentPassenger.tariff !== null && currentPassenger.tariff !== undefined
-                  ? (currentPassenger.tariff | currency: 'BRL' : 'symbol' : '1.2-2')
-                  : 'R$ 0,00'
-              }}
+              @if (currentPassenger.tariff !== null && currentPassenger.tariff !== undefined) {
+                <span>
+                  {{
+                    currentPassenger.tariff
+                      | currency: config.currencyCode : config.currencyDisplay : config.currencyDigitsInfo
+                  }}
+                </span>
+              } @else {
+                <span>{{ config.fallbackCurrency }}</span>
+              }
             </div>
             <div>
               <strong>Taxa:</strong>
-              {{
-                currentPassenger.tax !== null && currentPassenger.tax !== undefined
-                  ? (currentPassenger.tax | currency: 'BRL' : 'symbol' : '1.2-2')
-                  : 'R$ 0,00'
-              }}
+              @if (currentPassenger.tax !== null && currentPassenger.tax !== undefined) {
+                <span>
+                  {{
+                    currentPassenger.tax
+                      | currency: config.currencyCode : config.currencyDisplay : config.currencyDigitsInfo
+                  }}
+                </span>
+              } @else {
+                <span>{{ config.fallbackCurrency }}</span>
+              }
             </div>
             <div>
               <strong>Desconto:</strong>
-              {{ currentPassenger.discount ? currentPassenger.discount + '%' : '0%' }}
+              <span>
+                {{
+                  currentPassenger.discount !== null && currentPassenger.discount !== undefined
+                    ? currentPassenger.discount + '%'
+                    : config.fallbackDiscount
+                }}
+              </span>
             </div>
           </div>
 
           <div class="line cols-1-1">
             <div>
-              <strong>Assento:</strong> {{ currentPassenger.seat ?? 'Não informado' }}
+              <strong>Assento:</strong> {{ formatText(currentPassenger.seat) }}
             </div>
             <div>
-              <strong>Bilhete:</strong> {{ currentPassenger.ticket ?? 'Não informado' }}
+              <strong>Bilhete:</strong> {{ formatText(currentPassenger.ticket) }}
             </div>
           </div>
         </mat-card-content>
       </mat-card>
     </div>
   } @else {
-    <p>Nenhum dado de passageiro disponível.</p>
+    <div class="empty-message">
+      {{ config.emptyPassengerMessage }}
+    </div>
   }
 </mat-dialog-content>
 

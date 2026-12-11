@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, DecimalPipe } from '@angular/common';
@@ -41,12 +42,14 @@ import { TravelRouteUpdateComponent } from '../travel-route-update/travel-route-
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  loadErrorMessage: 'Não foi possível carregar as rotas da viagem.',
   defaultDialogWidth: '800px',
   defaultDialogHeight: 'auto',
   deleteDialogWidth: '400px',
 } as const;
 
-export type TravelRoutesDialogData = {
+type TravelRoutesDialogData = {
   travel?: PatientRequestTravel;
   route?: TravelRoute;
   roles?: Role[];
@@ -88,7 +91,7 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = [
+  protected readonly displayedColumns: readonly string[] = [
     'route',
     'departure',
     'arrival',
@@ -100,17 +103,17 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly dataSource = new MatTableDataSource<TravelRoute>([]);
 
-  protected readonly travelId = computed(() => this.data?.travel?.id ?? null);
-  protected readonly roles = computed(() => this.data?.roles ?? []);
+  protected readonly travelId = computed<number | null>(() => this.data?.travel?.id ?? null);
+  protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
 
   // Define dinamicamente as colunas do rodapé para garantir reatividade
-  protected readonly footerColumns = computed(() =>
+  protected readonly footerColumns = computed<readonly string[]>(() =>
     this.routesList().length > 0 ? this.displayedColumns : []
   );
 
   // Calcula a distância total global somando de maneira automática sempre que a lista mudar
-  protected readonly totalDistance = computed(() =>
-    this.routesList().reduce((acc, item) => acc + (Number(item.distance) || 0), 0)
+  protected readonly totalDistance = computed<number>(() =>
+    this.routesList().reduce((acc, item) => acc + this.parseDistance(item?.distance), 0)
   );
 
   // ==========================================
@@ -131,7 +134,11 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -189,6 +196,28 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Privados / Auxiliares
   // ==========================================
+  private parseDistance(value: unknown): number {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim().replace(/\s+/g, '');
+      if (!trimmed) {
+        return 0;
+      }
+
+      const normalized = trimmed.includes(',')
+        ? trimmed.replace(/\./g, '').replace(',', '.')
+        : trimmed;
+
+      const parsed = Number(normalized);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+
+    return 0;
+  }
+
   private fetchRoutes(showLoading = false): void {
     const currentTravelId = this.travelId();
 
@@ -208,20 +237,26 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response) => {
-          this.routesList.set(response || []);
+        next: (response: unknown) => {
+          const list = Array.isArray(response)
+            ? response
+            : Array.isArray((response as { data?: unknown })?.data)
+              ? ((response as { data: TravelRoute[] }).data)
+              : [];
+          this.routesList.set(list);
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.routesList.set([]);
-          const fallbackError = 'Não foi possível carregar as rotas da viagem.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.travelsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchRoutes(false);
       }
     };
@@ -254,6 +289,6 @@ export class TravelRoutesComponent implements OnInit, OnDestroy {
 
   private handleRouteChange(): void {
     this.fetchRoutes(false);
-    this.travelsChannel.postMessage('update');
+    this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

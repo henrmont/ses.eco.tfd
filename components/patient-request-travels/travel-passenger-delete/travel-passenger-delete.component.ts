@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,9 +27,14 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackPassengerName: 'Não informado',
+  invalidIdMessage: 'Identificador do passageiro não encontrado.',
+  successMessage: 'Passageiro removido com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover o passageiro.',
 } as const;
 
-export type TravelPassengerDeleteDialogData = {
+type TravelPassengerDeleteDialogData = {
   passenger?: TravelPassenger;
 };
 
@@ -75,9 +81,15 @@ export class TravelPassengerDeleteComponent implements OnDestroy {
   protected readonly passengerName = computed<string>(() => {
     const passenger = this.data?.passenger as PassengerWithRelations | undefined;
     if (!passenger) {
-      return 'Não informado';
+      return COMPONENT_CONFIG.fallbackPassengerName;
     }
-    return passenger.patient?.name ?? passenger.escort?.name ?? passenger.name ?? 'Não informado';
+
+    return (
+      passenger.patient?.name?.trim() ||
+      passenger.escort?.name?.trim() ||
+      passenger.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPassengerName
+    );
   });
 
   // ==========================================
@@ -94,7 +106,7 @@ export class TravelPassengerDeleteComponent implements OnDestroy {
     const passengerId = this.passengerId();
 
     if (!passengerId) {
-      this.messageService.showMessage('Identificador do passageiro não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -109,15 +121,15 @@ export class TravelPassengerDeleteComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Passageiro removido com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError =
-            err?.error?.message || 'Ocorreu um erro ao tentar remover o passageiro.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

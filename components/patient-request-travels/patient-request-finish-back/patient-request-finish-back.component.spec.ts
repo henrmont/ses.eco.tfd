@@ -4,16 +4,19 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestFinishBackComponent,
-  PatientRequestFinishBackDialogData,
-} from './patient-request-finish-back.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+import { PatientRequestFinishBackComponent } from './patient-request-finish-back.component';
+
+type PatientRequestFinishBackDialogData = {
+  patient_request?: PatientRequest;
+  back_to_travel?: string;
+};
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -22,7 +25,7 @@ describe('PatientRequestFinishBackComponent', () => {
   let component: PatientRequestFinishBackComponent;
   let fixture: ComponentFixture<PatientRequestFinishBackComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let travelServiceMock: {
     finishBackPatientRequest: ReturnType<typeof vi.fn>;
   };
@@ -35,20 +38,29 @@ describe('PatientRequestFinishBackComponent', () => {
 
   const baseDialogData: PatientRequestFinishBackDialogData = {
     patient_request: {
-      id: 33,
-      back_to_travel: 'Retorno via solicitação (01/12/2026)',
+      id: 55,
+      back_to_travel: '  Retorno via Cuiabá em 15/12  ',
     } as unknown as PatientRequest,
-    back_to_travel: 'Retorno via dialog data (02/12/2026)',
+    back_to_travel: '  Retorno alternativo  ',
   };
 
   async function createComponent(
-    dialogData: PatientRequestFinishBackDialogData | null = baseDialogData
+    dialogData: PatientRequestFinishBackDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestFinishBackComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestTravelService, useValue: travelServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -62,18 +74,13 @@ describe('PatientRequestFinishBackComponent', () => {
 
     fixture = TestBed.createComponent(PatientRequestFinishBackComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     travelServiceMock = {
       finishBackPatientRequest: vi.fn(),
     };
@@ -86,33 +93,32 @@ describe('PatientRequestFinishBackComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e priorizar back_to_travel de patient_request', () => {
+  it('deve criar o componente, abrir o BroadcastChannel "tfd-travels-channel" e priorizar patient_request.back_to_travel', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['backToTravel']()).toBe('Retorno via solicitação (01/12/2026)');
+    expect(component['backToTravel']()).toBe('Retorno via Cuiabá em 15/12');
   });
 
-  it('deve usar data.back_to_travel quando patient_request.back_to_travel estiver ausente', async () => {
+  it('deve usar data.back_to_travel como fallback e "Informação de retorno não disponível." quando ambos ausentes ou vazios', async () => {
     await createComponent({
-      patient_request: { id: 33 } as unknown as PatientRequest,
-      back_to_travel: 'Retorno via dialog data (02/12/2026)',
+      patient_request: { id: 55, back_to_travel: '   ' } as unknown as PatientRequest,
+      back_to_travel: '  Retorno fallback do dialog  ',
     });
+    expect(component['backToTravel']()).toBe('Retorno fallback do dialog');
 
-    expect(component['backToTravel']()).toBe('Retorno via dialog data (02/12/2026)');
-  });
-
-  it('deve retornar mensagem padrão em backToTravel quando nenhuma informação estiver disponível', async () => {
     await createComponent({
-      patient_request: { id: 33 } as unknown as PatientRequest,
+      patient_request: { id: 55 } as unknown as PatientRequest,
+      back_to_travel: '   ',
     });
     expect(component['backToTravel']()).toBe('Informação de retorno não disponível.');
 
@@ -122,77 +128,77 @@ describe('PatientRequestFinishBackComponent', () => {
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Finalização do Retorno (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar finishBackPatientRequest quando patient_request.id for inválido', async () => {
-      await createComponent(null);
-
+  describe('onSubmit()', () => {
+    it('deve exibir mensagem de ID inválido e não chamar o serviço quando patient_request.id estiver ausente', async () => {
+      await createComponent({ patient_request: {} as PatientRequest });
       component['onSubmit']();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificador da solicitação inválido.'
       );
       expect(travelServiceMock.finishBackPatientRequest).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+
+      await createComponent(null);
+      component['onSubmit']();
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledTimes(2);
+      expect(travelServiceMock.finishBackPatientRequest).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, exibir mensagem, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      travelServiceMock.finishBackPatientRequest.mockReturnValue(pending$.asObservable());
+    it('deve alternar isSubmitting, exibir mensagem do backend, notificar canal e fechar dialog no sucesso', () => {
+      const response$ = new Subject<ApiResponse>();
+      travelServiceMock.finishBackPatientRequest.mockReturnValueOnce(response$);
 
       component['onSubmit']();
+
+      expect(travelServiceMock.finishBackPatientRequest).toHaveBeenCalledWith(55);
       expect(component['isSubmitting']()).toBe(true);
-      expect(travelServiceMock.finishBackPatientRequest).toHaveBeenCalledWith(33);
 
-      pending$.next({ message: 'Retorno finalizado!' } as ApiResponse);
-      pending$.complete();
-      fixture.detectChanges();
+      response$.next({ message: 'Retorno concluído pela API!' } as ApiResponse);
+      response$.complete();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Retorno finalizado!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Retorno concluído pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      travelServiceMock.finishBackPatientRequest.mockReturnValue(of({} as ApiResponse));
+    it('deve usar mensagem padrão de sucesso quando response.message não vier preenchida', () => {
+      travelServiceMock.finishBackPatientRequest.mockReturnValueOnce(of({} as ApiResponse));
 
       component['onSubmit']();
-      fixture.detectChanges();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Retorno da solicitação finalizado com sucesso!'
       );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      travelServiceMock.finishBackPatientRequest.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Retorno já finalizado.' } }))
-      );
+    it('deve exibir mensagem de erro do backend ou fallback e resetar isSubmitting em caso de falha', () => {
+      travelServiceMock.finishBackPatientRequest
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Viagem de retorno já finalizada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
-      fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Retorno já finalizado.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Viagem de retorno já finalizada.'
+      );
       expect(component['isSubmitting']()).toBe(false);
-
-      travelServiceMock.finishBackPatientRequest.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
       component['onSubmit']();
-      fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao tentar finalizar o retorno da solicitação.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

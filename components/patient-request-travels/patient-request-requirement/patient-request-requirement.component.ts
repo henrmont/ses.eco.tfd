@@ -9,7 +9,16 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequest } from '../../../models/patient-request.model';
 
-export interface PatientRequestRequirementDialogData {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  medicalLabel: 'Parecer médico favorável',
+  socialLabel: 'Parecer social favorável',
+  travelLabel: 'Passagem válida cadastrada',
+} as const;
+
+interface PatientRequestRequirementDialogData {
   patient_request?: PatientRequest;
 }
 
@@ -52,15 +61,15 @@ export class PatientRequestRequirementComponent {
 
     return [
       {
-        label: 'Parecer médico favorável',
+        label: COMPONENT_CONFIG.medicalLabel,
         fulfilled: Boolean(request.medical_status),
       },
       {
-        label: 'Parecer social favorável',
+        label: COMPONENT_CONFIG.socialLabel,
         fulfilled: Boolean(request.social_status),
       },
       {
-        label: 'Passagem válida cadastrada',
+        label: COMPONENT_CONFIG.travelLabel,
         fulfilled: Boolean(request.travel_status),
       },
     ];

@@ -12,45 +12,45 @@
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
-            <strong>Transporte:</strong> {{ data?.travel?.transportation ?? 'Não informado' }}
+            <strong>Transporte:</strong> {{ formatText(travel()?.transportation) }}
           </div>
           <div>
-            <strong>OS:</strong> {{ data?.travel?.os ?? 'Não informado' }}
-          </div>
-        </div>
-
-        <div class="line cols-1-1">
-          <div>
-            <strong>Tipo:</strong> {{ data?.travel?.type ?? 'Não informado' }}
-          </div>
-          <div>
-            <strong>Localizador:</strong> {{ data?.travel?.locator ?? 'Não informado' }}
+            <strong>OS:</strong> {{ formatText(travel()?.os) }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Data de ida:</strong> 
-            {{ data?.travel?.departure_date ? (data?.travel?.departure_date | date: 'dd/MM/yyyy') : 'Não informado' }}
+            <strong>Tipo:</strong> {{ formatText(travel()?.type) }}
           </div>
           <div>
-            <strong>Data de volta:</strong> 
-            {{ data?.travel?.return_date ? (data?.travel?.return_date | date: 'dd/MM/yyyy') : 'Não informado' }}
+            <strong>Localizador:</strong> {{ formatText(travel()?.locator) }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Companhia Aérea:</strong> {{ getAirlineCompanyLabel(data?.travel?.company) }}
+            <strong>Data de ida:</strong>
+            {{ travel()?.departure_date ? (travel()?.departure_date | date: 'dd/MM/yyyy') : 'Não informado' }}
           </div>
           <div>
-            <strong>Trecho:</strong> {{ data?.travel?.origin ?? 'Não informado' }} - {{ data?.travel?.destination ?? 'Não informado' }}
+            <strong>Data de volta:</strong>
+            {{ travel()?.return_date ? (travel()?.return_date | date: 'dd/MM/yyyy') : 'Não informado' }}
+          </div>
+        </div>
+
+        <div class="line cols-1-1">
+          <div>
+            <strong>Companhia Aérea:</strong> {{ getAirlineCompanyLabel(travel()?.company) }}
+          </div>
+          <div>
+            <strong>Trecho:</strong> {{ formatText(travel()?.origin) }} - {{ formatText(travel()?.destination) }}
           </div>
         </div>
 
         <div class="line cols-1-col">
           <div>
-            <strong>Descrição:</strong> {{ data?.travel?.description ?? 'Nenhuma descrição informada.' }}
+            <strong>Descrição:</strong> {{ formatText(travel()?.description, 'Nenhuma descrição informada.') }}
           </div>
         </div>
       </mat-card-content>
@@ -63,16 +63,16 @@
       </mat-card-header>
 
       <mat-card-content>
-        @for (item of data?.travel?.passengers; track item.id || $index) {
+        @for (item of passengers(); track item.id ?? $index) {
           <div class="line cols-2-1-1 passenger-row">
             @if (item.is_patient) {
               <div class="action-cell">
                 <strong>Nome:</strong>
-                <span>{{ item.patient?.name ?? 'Não informado' }}</span>
-                <button 
-                  mat-icon-button 
-                  type="button" 
-                  matTooltip="Detalhes do passageiro" 
+                <span>{{ formatText(item.patient?.name) }}</span>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Detalhes do passageiro"
                   (click)="showPassengerDetail(item)">
                   <mat-icon>visibility</mat-icon>
                 </button>
@@ -86,11 +86,11 @@
             } @else {
               <div class="action-cell">
                 <strong>Nome:</strong>
-                <span>{{ item.escort?.name ?? 'Não informado' }}</span>
-                <button 
-                  mat-icon-button 
-                  type="button" 
-                  matTooltip="Detalhes do passageiro" 
+                <span>{{ formatText(item.escort?.name) }}</span>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Detalhes do passageiro"
                   (click)="showPassengerDetail(item)">
                   <mat-icon>visibility</mat-icon>
                 </button>
@@ -118,24 +118,24 @@
       </mat-card-header>
 
       <mat-card-content>
-        @for (item of data?.travel?.routes; track item.id || $index) {
+        @for (item of routes(); track item.id ?? $index) {
           <div class="line cols-2-1-1">
             <div class="action-cell">
               <strong>Trecho:</strong>
-              <span>{{ item.origin ?? 'Não informado' }} - {{ item.destination ?? 'Não informado' }}</span>
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Detalhes da rota" 
+              <span>{{ formatText(item.origin) }} - {{ formatText(item.destination) }}</span>
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Detalhes da rota"
                 (click)="showRouteDetail(item)">
                 <mat-icon>visibility</mat-icon>
               </button>
             </div>
             <div>
-              <strong>Voo:</strong> {{ item.flight ?? 'Não informado' }}
+              <strong>Voo:</strong> {{ formatText(item.flight) }}
             </div>
             <div>
-              <strong>Avião:</strong> {{ item.airplane ?? 'Não informado' }}
+              <strong>Avião:</strong> {{ formatText(item.airplane) }}
             </div>
           </div>
         } @empty {

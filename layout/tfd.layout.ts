@@ -396,13 +396,13 @@ export class TfdLayout implements OnInit, OnDestroy {
           permissions: ['passagem listar'],
           routerLink: ['passagens'],
         },
-        {
-          label: 'Importar passagens',
-          icon: 'connecting_airports',
-          types: [Professionals.PASSAGEM],
-          permissions: ['passagem criar'],
-          action: () => this.patientRequestTravelsImport(),
-        },
+        // {
+        //   label: 'Importar passagens',
+        //   icon: 'connecting_airports',
+        //   types: [Professionals.PASSAGEM],
+        //   permissions: ['passagem criar'],
+        //   action: () => this.patientRequestTravelsImport(),
+        // },
         {
           label: 'Arquivo',
           icon: 'inventory_2',

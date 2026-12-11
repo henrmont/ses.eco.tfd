@@ -38,13 +38,13 @@
           <!-- Coluna Data de Ida -->
           <ng-container matColumnDef="departure_date">
             <th mat-header-cell *matHeaderCellDef> Data de ida </th>
-            <td mat-cell *matCellDef="let element"> {{ element.departure_date ? (element.departure_date | date: 'dd/MM/y') : 'Não informada' }} </td>
+            <td mat-cell *matCellDef="let element"> {{ element.departure_date ? (element.departure_date | date: 'dd/MM/y') : '-' }} </td>
           </ng-container>
 
           <!-- Coluna Data da Volta -->
           <ng-container matColumnDef="return_date">
             <th mat-header-cell *matHeaderCellDef> Data da volta </th>
-            <td mat-cell *matCellDef="let element"> {{ element.return_date ? (element.return_date | date: 'dd/MM/y') : 'Não informada' }} </td>
+            <td mat-cell *matCellDef="let element"> {{ element.return_date ? (element.return_date | date: 'dd/MM/y') : '-' }} </td>
           </ng-container>
 
           <!-- Coluna Status -->

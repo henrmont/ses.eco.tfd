@@ -33,9 +33,12 @@ import { TravelRouteDetailComponent } from '../travel-route-detail/travel-route-
 const COMPONENT_CONFIG = {
   subDialogWidth: '800px',
   subDialogHeight: 'auto',
+  fallbackValue: 'Não informado',
+  fallbackAirlineCompany: 'Não informada',
+  fallbackDescription: 'Nenhuma descrição informada.',
 } as const;
 
-export type PatientRequestTravelDetailDialogData = {
+type PatientRequestTravelDetailDialogData = {
   travel?: PatientRequestTravel;
 };
 
@@ -81,20 +84,27 @@ export class PatientRequestTravelDetailComponent {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  protected formatText(value?: string | null, fallback: string = COMPONENT_CONFIG.fallbackValue): string {
+    return value?.trim() || fallback;
+  }
+
   /**
    * Converte a Key do Enum vinda do banco (ex: "LATAM") no Value de exibição (ex: "LATAM Airlines").
    */
   protected getAirlineCompanyLabel(key?: string | null): string {
-    if (!key) {
-      return 'Não informada';
+    const normalizedKey = key?.trim();
+    if (!normalizedKey) {
+      return COMPONENT_CONFIG.fallbackAirlineCompany;
     }
-    return TravelCompany[key as keyof typeof TravelCompany] || key;
+
+    return TravelCompany[normalizedKey as keyof typeof TravelCompany] || normalizedKey;
   }
 
   protected showPassengerDetail(passenger: TravelPassenger): void {
     if (!passenger) {
       return;
     }
+
     this.openSubDialog(
       TravelPassengerDetailComponent,
       { passenger },
@@ -107,6 +117,7 @@ export class PatientRequestTravelDetailComponent {
     if (!route) {
       return;
     }
+
     this.openSubDialog(
       TravelRouteDetailComponent,
       { route },

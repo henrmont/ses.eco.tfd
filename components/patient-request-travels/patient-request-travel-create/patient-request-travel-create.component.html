@@ -152,7 +152,7 @@
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Criar
+      <span>{{ isSubmitting() ? 'Criando...' : 'Criar' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

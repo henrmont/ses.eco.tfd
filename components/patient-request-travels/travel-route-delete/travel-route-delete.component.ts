@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,9 +27,15 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackOrigin: 'Origem não informada',
+  fallbackDestination: 'Destino não informado',
+  invalidIdMessage: 'Identificador da rota não encontrado.',
+  successMessage: 'Rota removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a rota.',
 } as const;
 
-export type TravelRouteDeleteDialogData = {
+type TravelRouteDeleteDialogData = {
   route?: TravelRoute;
 };
 
@@ -64,11 +71,13 @@ export class TravelRouteDeleteComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly routeId = computed(() => this.data?.route?.id ?? null);
+  protected readonly routeId = computed<number | null>(() => this.data?.route?.id ?? null);
 
   protected readonly routeDescription = computed<string>(() => {
-    const origin = this.data?.route?.origin ?? 'Origem não informada';
-    const destination = this.data?.route?.destination ?? 'Destino não informado';
+    const origin =
+      this.data?.route?.origin?.trim() || COMPONENT_CONFIG.fallbackOrigin;
+    const destination =
+      this.data?.route?.destination?.trim() || COMPONENT_CONFIG.fallbackDestination;
 
     return `${origin} para ${destination}`;
   });
@@ -87,7 +96,7 @@ export class TravelRouteDeleteComponent implements OnDestroy {
     const routeId = this.routeId();
 
     if (!routeId) {
-      this.messageService.showMessage('Identificador da rota não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -101,13 +110,16 @@ export class TravelRouteDeleteComponent implements OnDestroy {
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Rota removida com sucesso!');
-          this.travelsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = err?.error?.message || 'Ocorreu um erro ao tentar remover a rota.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

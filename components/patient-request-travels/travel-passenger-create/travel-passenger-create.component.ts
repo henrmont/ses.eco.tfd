@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -41,24 +42,30 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
   childMaxAge: 11,
   discountMin: 0,
   discountMax: 100,
+  patientLabel: 'Paciente',
+  escortLabel: 'Acompanhante',
+  unnamedPassengerLabel: 'Sem nome',
+  successMessage: 'Passageiro adicionado com sucesso!',
+  errorMessage: 'Erro ao processar o cadastro do passageiro.',
 } as const;
 
-export interface UnifiedPassengerOption {
+type UnifiedPassengerOption = {
   id?: number;
   name?: string;
   isPatient?: boolean;
   typeLabel?: string;
   birthDate?: string | Date | null;
-}
+};
 
-export interface TravelPassengerCreateDialogData {
+type TravelPassengerCreateDialogData = {
   travel?: PatientRequestTravel;
   currentPassengers?: TravelPassenger[];
   passengers?: TravelPassenger[];
-}
+};
 
 interface ErrorMessage {
   type: string;
@@ -155,7 +162,11 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -180,8 +191,9 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
       tariff: rawValue.tariff,
       tax: rawValue.tax,
       discount: rawValue.discount,
-      seat: rawValue.seat,
-      ticket: rawValue.ticket,
+      seat: typeof rawValue.seat === 'string' ? rawValue.seat.trim() || null : rawValue.seat,
+      ticket:
+        typeof rawValue.ticket === 'string' ? rawValue.ticket.trim() || null : rawValue.ticket,
     };
 
     this.isSubmitting.set(true);
@@ -195,14 +207,15 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Passageiro adicionado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar o cadastro do passageiro.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -252,7 +265,9 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
     const attachedKeys = new Set(
       currentList.map((item) => {
         const isPatient = Boolean(
-          item['is_patient'] ?? item['isPatient'] ?? item['typeLabel'] === 'Paciente'
+          item['is_patient'] ??
+            item['isPatient'] ??
+            item['typeLabel'] === COMPONENT_CONFIG.patientLabel
         );
 
         const realId = isPatient
@@ -272,11 +287,12 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
     const candidates: UnifiedPassengerOption[] = [];
 
     if (reportData.patient) {
+      const patientName = reportData.patient.name?.trim();
       candidates.push({
         id: reportData.patient.id,
-        name: reportData.patient.name,
+        name: patientName || COMPONENT_CONFIG.unnamedPassengerLabel,
         isPatient: true,
-        typeLabel: 'Paciente',
+        typeLabel: COMPONENT_CONFIG.patientLabel,
         birthDate: reportData.patient.birth_date ?? null,
       });
     }
@@ -284,11 +300,12 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
     if (Array.isArray(reportData.escorts)) {
       for (const escort of reportData.escorts) {
         if (escort?.status === true) {
+          const escortName = escort.name?.trim();
           candidates.push({
             id: escort.id,
-            name: escort.name,
+            name: escortName || COMPONENT_CONFIG.unnamedPassengerLabel,
             isPatient: false,
-            typeLabel: 'Acompanhante',
+            typeLabel: COMPONENT_CONFIG.escortLabel,
             birthDate: escort.birth_date ?? null,
           });
         }

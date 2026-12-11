@@ -1,22 +1,25 @@
 // src/app/tfd/components/patient-request-travels/travel-route-create/travel-route-create.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatDatepickerInputEvent } from '@angular/material/datepicker';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import moment, { Moment } from 'moment';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  TravelRouteCreateComponent,
-  TravelRouteCreateDialogData,
-} from './travel-route-create.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
-import { CustomValidators } from '../../../../core/validators/custom.validator';
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
 import { PatientRequestTravelService } from '../../../services/patient-request-travel.service';
+import { TravelRouteCreateComponent } from './travel-route-create.component';
+
+interface TravelRouteCreateDialogData {
+  travel?: PatientRequestTravel;
+}
+
+type DatepickerEvent = MatDatepickerInputEvent<Moment | Date | null>;
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -25,7 +28,7 @@ describe('TravelRouteCreateComponent', () => {
   let component: TravelRouteCreateComponent;
   let fixture: ComponentFixture<TravelRouteCreateComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let travelServiceMock: {
     createRoute: ReturnType<typeof vi.fn>;
   };
@@ -37,19 +40,26 @@ describe('TravelRouteCreateComponent', () => {
   };
 
   const baseDialogData: TravelRouteCreateDialogData = {
-    travel: {
-      id: 33,
-    } as unknown as PatientRequestTravel,
+    travel: { id: 77 } as unknown as PatientRequestTravel,
   };
 
   async function createComponent(
-    dialogData: TravelRouteCreateDialogData | null = baseDialogData
+    dialogData: TravelRouteCreateDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [TravelRouteCreateComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestTravelService, useValue: travelServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -63,20 +73,13 @@ describe('TravelRouteCreateComponent', () => {
 
     fixture = TestBed.createComponent(TravelRouteCreateComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
-    vi.spyOn(CustomValidators, 'dateValidator').mockReturnValue(() => null);
-
     travelServiceMock = {
       createRoute: vi.fn(),
     };
@@ -89,97 +92,103 @@ describe('TravelRouteCreateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e inicializar createRouteForm', () => {
+  it('deve criar o componente, abrir BroadcastChannel e inicializar createRouteForm inválido sem campos obrigatórios', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-travels-channel');
-    expect(component['createRouteForm']).toBeDefined();
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['createRouteForm'].getRawValue()).toEqual({
-      flight: null,
-      airplane: null,
-      departure: null,
-      arrival: null,
-      origin: null,
-      destination: null,
-      distance: null,
-      class: null,
-      scales: null,
-      family: null,
+    expect(component['createRouteForm']).toBeDefined();
+    expect(component['createRouteForm'].invalid).toBe(true);
+  });
+
+  it('deve ignorar execução do effect quando createRouteForm ainda não estiver inicializado', async () => {
+    await createComponent(baseDialogData, { skipInitialDetectChanges: true });
+
+    expect(component['createRouteForm']).toBeUndefined();
+    expect(() => component['isSubmitting'].set(true)).not.toThrow();
+  });
+
+  it('deve fechar o BroadcastChannel ao destruir o componente e ignorar falha caso close lance erro', () => {
+    channelInstance.close.mockImplementationOnce(() => {
+      throw new Error('Erro ao fechar canal');
     });
+
+    expect(() => fixture.destroy()).not.toThrow();
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  it('deve fechar o BroadcastChannel ao destruir o componente', () => {
-    fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
-  });
+  describe('setDepartureDate(), setArrivalDate() e onlyNumbersAndSlashes()', () => {
+    it('deve atualizar e marcar departure como dirty quando data for válida e ignorar valores inválidos ou nulos', () => {
+      const ctrl = component['createRouteForm'].get('departure')!;
+      const validDate = moment('2026-12-20T14:30:00');
 
-  describe('Datas de partida e chegada e filtro de caracteres', () => {
-    it('deve atualizar departure e arrival quando o evento do datepicker tiver data válida', () => {
-      const depDate = moment('2026-12-10 08:30:00');
-      const arrDate = moment('2026-12-10 11:45:00');
+      component['setDepartureDate']({ value: validDate } as unknown as DatepickerEvent);
+      expect(moment.isMoment(ctrl.value)).toBe(true);
+      expect(ctrl.value.isSame(validDate)).toBe(true);
+      expect(ctrl.dirty).toBe(true);
 
+      ctrl.markAsPristine();
       component['setDepartureDate']({
-        value: depDate,
-      } as MatDatepickerInputEvent<Moment | Date | null>);
-      component['setArrivalDate']({
-        value: arrDate,
-      } as MatDatepickerInputEvent<Moment | Date | null>);
+        value: moment.invalid(),
+      } as unknown as DatepickerEvent);
+      expect(ctrl.dirty).toBe(false);
 
-      const depCtrl = component['createRouteForm'].get('departure');
-      const arrCtrl = component['createRouteForm'].get('arrival');
-
-      expect(depCtrl?.value).toEqual(depDate);
-      expect(depCtrl?.dirty).toBe(true);
-      expect(arrCtrl?.value).toEqual(arrDate);
-      expect(arrCtrl?.dirty).toBe(true);
+      component['setDepartureDate']({ value: null } as unknown as DatepickerEvent);
+      expect(ctrl.dirty).toBe(false);
     });
 
-    it('deve ignorar valor nulo ou data inválida em setDepartureDate e setArrivalDate', () => {
-      component['setDepartureDate']({
-        value: null,
-      } as MatDatepickerInputEvent<Moment | Date | null>);
-      component['setArrivalDate']({
-        value: moment('data-invalida'),
-      } as MatDatepickerInputEvent<Moment | Date | null>);
+    it('deve atualizar e marcar arrival como dirty quando data for válida e ignorar valores inválidos ou nulos', () => {
+      const ctrl = component['createRouteForm'].get('arrival')!;
+      const validDate = new Date(2026, 11, 20, 16, 45, 0);
 
-      expect(component['createRouteForm'].get('departure')?.value).toBeNull();
-      expect(component['createRouteForm'].get('arrival')?.value).toBeNull();
+      component['setArrivalDate']({ value: validDate } as unknown as DatepickerEvent);
+      expect(moment.isMoment(ctrl.value)).toBe(true);
+      expect(ctrl.value.isValid()).toBe(true);
+      expect(ctrl.dirty).toBe(true);
+
+      ctrl.markAsPristine();
+      component['setArrivalDate']({ value: moment.invalid() } as unknown as DatepickerEvent);
+      expect(ctrl.dirty).toBe(false);
+
+      component['setArrivalDate']({ value: null } as unknown as DatepickerEvent);
+      expect(ctrl.dirty).toBe(false);
     });
 
-    it('deve permitir apenas números e barras em onlyNumbersAndSlashes', () => {
-      const preventDefault = vi.fn();
+    it('deve permitir apenas números e barras em onlyNumbersAndSlashes() e bloquear outros caracteres', () => {
+      const preventDefaultMock = vi.fn();
+      const validNumEvent = { key: '5', preventDefault: preventDefaultMock } as unknown as KeyboardEvent;
+      const validSlashEvent = { key: '/', preventDefault: preventDefaultMock } as unknown as KeyboardEvent;
+      const invalidLetterEvent = { key: 'a', preventDefault: preventDefaultMock } as unknown as KeyboardEvent;
 
-      expect(
-        component['onlyNumbersAndSlashes']({ key: '3', preventDefault } as unknown as KeyboardEvent)
-      ).toBe(true);
-      expect(
-        component['onlyNumbersAndSlashes']({ key: '/', preventDefault } as unknown as KeyboardEvent)
-      ).toBe(true);
-      expect(preventDefault).not.toHaveBeenCalled();
+      expect(component['onlyNumbersAndSlashes'](validNumEvent)).toBe(true);
+      expect(component['onlyNumbersAndSlashes'](validSlashEvent)).toBe(true);
+      expect(preventDefaultMock).not.toHaveBeenCalled();
 
-      expect(
-        component['onlyNumbersAndSlashes']({ key: 'a', preventDefault } as unknown as KeyboardEvent)
-      ).toBe(false);
-      expect(preventDefault).toHaveBeenCalledTimes(1);
+      expect(component['onlyNumbersAndSlashes'](invalidLetterEvent)).toBe(false);
+      expect(preventDefaultMock).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('Criação da Rota (onSubmit)', () => {
-    it('não deve chamar createRoute quando formulário for inválido ou travelId estiver ausente', async () => {
+  describe('onSubmit()', () => {
+    it('não deve submeter e deve marcar controles como touched quando formulário for inválido ou travel.id faltar', async () => {
+      const markAllAsTouchedSpy = vi.spyOn(
+        component['createRouteForm'],
+        'markAllAsTouched'
+      );
+
       component['onSubmit']();
+      expect(markAllAsTouchedSpy).toHaveBeenCalledTimes(1);
       expect(travelServiceMock.createRoute).not.toHaveBeenCalled();
-      expect(component['createRouteForm'].get('origin')?.touched).toBe(true);
-      expect(component['createRouteForm'].get('destination')?.touched).toBe(true);
 
-      await createComponent(null);
+      await createComponent({});
       component['createRouteForm'].patchValue({
         origin: 'Cuiabá',
         destination: 'São Paulo',
@@ -187,103 +196,121 @@ describe('TravelRouteCreateComponent', () => {
 
       component['onSubmit']();
       expect(travelServiceMock.createRoute).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve desabilitar formulário durante submissão, formatar datas Moment e concluir no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      travelServiceMock.createRoute.mockReturnValue(pending$.asObservable());
+    it('deve formatar datas Moment, normalizar campos de texto, desabilitar form no envio e notificar no sucesso', () => {
+      const departureMoment = moment('2026-12-15 08:30:00', 'YYYY-MM-DD HH:mm:ss');
+      const arrivalMoment = moment('2026-12-15 11:15:00', 'YYYY-MM-DD HH:mm:ss');
 
-      const dep = moment('2026-12-10 09:15:00');
-      const arr = moment('2026-12-10 12:30:00');
-
-      component['createRouteForm'].patchValue({
-        flight: 'LA3120',
-        airplane: 'A320',
-        departure: dep,
-        arrival: arr,
-        origin: 'Cuiabá',
-        destination: 'São Paulo',
-        distance: 1580,
-        class: 'Y',
-        scales: 1,
-        family: 'ECONOMY',
+      component['createRouteForm'].setValue({
+        flight: '  LA3410  ',
+        airplane: '  A320  ',
+        departure: departureMoment,
+        arrival: arrivalMoment,
+        origin: '  Cuiabá  ',
+        destination: '  Brasília  ',
+        distance: 1130,
+        class: '  Econômica  ',
+        scales: '  1 escala  ',
+        family: '  A320neo  ',
       });
+
+      const response$ = new Subject<ApiResponse>();
+      travelServiceMock.createRoute.mockReturnValueOnce(response$);
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(true);
       expect(component['createRouteForm'].disabled).toBe(true);
-      expect(travelServiceMock.createRoute).toHaveBeenCalledWith(33, {
-        flight: 'LA3120',
+      expect(travelServiceMock.createRoute).toHaveBeenCalledWith(77, {
+        flight: 'LA3410',
         airplane: 'A320',
-        departure: dep.format('YYYY-MM-DD HH:mm:ss'),
-        arrival: arr.format('YYYY-MM-DD HH:mm:ss'),
-        origin: 'Cuiabá',
-        destination: 'São Paulo',
-        distance: 1580,
-        class: 'Y',
-        scales: 1,
-        family: 'ECONOMY',
-      });
-
-      pending$.next({ message: 'Rota cadastrada!' } as ApiResponse);
-      pending$.complete();
-      fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Rota cadastrada!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['createRouteForm'].enabled).toBe(true);
-    });
-
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      travelServiceMock.createRoute.mockReturnValue(of({} as ApiResponse));
-
-      component['createRouteForm'].patchValue({
+        departure: '2026-12-15 08:30:00',
+        arrival: '2026-12-15 11:15:00',
         origin: 'Cuiabá',
         destination: 'Brasília',
-        departure: '2026-12-10 08:00:00',
-        arrival: '2026-12-10 10:00:00',
+        distance: 1130,
+        class: 'Econômica',
+        scales: '1 escala',
+        family: 'A320neo',
       });
 
-      component['onSubmit']();
+      response$.next({ message: 'Rota cadastrada pela API!' } as ApiResponse);
+      response$.complete();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Rota criada com sucesso!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['createRouteForm'].enabled).toBe(true);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Rota cadastrada pela API!'
+      );
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
+    it('deve converter strings vazias/em branco opcionais para null, manter datas não-Moment e usar mensagem padrão de sucesso', () => {
+      component['createRouteForm'].setValue({
+        flight: '   ',
+        airplane: '',
+        departure: '2026-12-16 09:00:00',
+        arrival: null,
+        origin: '  Cuiabá  ',
+        destination: '  Campo Grande  ',
+        distance: 0,
+        class: '   ',
+        scales: '',
+        family: '   ',
+      });
+      travelServiceMock.createRoute.mockReturnValueOnce(of({} as ApiResponse));
+
+      component['onSubmit']();
+
+      expect(travelServiceMock.createRoute).toHaveBeenCalledWith(77, {
+        flight: null,
+        airplane: null,
+        departure: '2026-12-16 09:00:00',
+        arrival: null,
+        origin: 'Cuiabá',
+        destination: 'Campo Grande',
+        distance: 0,
+        class: null,
+        scales: null,
+        family: null,
+      });
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Rota criada com sucesso!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro do backend ou fallback e reabilitar formulário em caso de falha', () => {
       component['createRouteForm'].patchValue({
         origin: 'Cuiabá',
         destination: 'São Paulo',
       });
 
-      travelServiceMock.createRoute.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Voo não encontrado.' } }))
-      );
+      travelServiceMock.createRoute
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Conflito de horário na rota.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
       fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Voo não encontrado.');
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Conflito de horário na rota.'
+      );
       expect(component['isSubmitting']()).toBe(false);
-
-      travelServiceMock.createRoute.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
+      expect(component['createRouteForm'].enabled).toBe(true);
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Erro ao processar a criação da rota.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

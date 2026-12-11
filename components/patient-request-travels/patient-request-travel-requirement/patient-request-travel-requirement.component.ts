@@ -9,7 +9,20 @@ import { MatListModule } from '@angular/material/list';
 // Models
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
 
-export type PatientRequestTravelRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  typeLabel: 'Tipo de passagem',
+  originLabel: 'Origem',
+  destinationLabel: 'Destino',
+  datesLabel: 'Data de ida ou data de volta',
+  descriptionLabel: 'Descrição',
+  passengersLabel: 'Tem passageiros cadastrados',
+  routesLabel: 'Tem rotas cadastradas',
+} as const;
+
+type PatientRequestTravelRequirementDialogData = {
   travel?: PatientRequestTravel;
 };
 
@@ -53,32 +66,32 @@ export class PatientRequestTravelRequirementComponent {
 
     return [
       {
-        label: 'Tipo de passagem',
+        label: COMPONENT_CONFIG.typeLabel,
         fulfilled: this.hasValue(travelItem.type),
       },
       {
-        label: 'Origem',
+        label: COMPONENT_CONFIG.originLabel,
         fulfilled: this.hasValue(travelItem.origin),
       },
       {
-        label: 'Destino',
+        label: COMPONENT_CONFIG.destinationLabel,
         fulfilled: this.hasValue(travelItem.destination),
       },
       {
-        label: 'Data de ida ou data de volta',
+        label: COMPONENT_CONFIG.datesLabel,
         fulfilled:
           this.hasValue(travelItem.departure_date) || this.hasValue(travelItem.return_date),
       },
       {
-        label: 'Descrição',
+        label: COMPONENT_CONFIG.descriptionLabel,
         fulfilled: this.hasValue(travelItem.description),
       },
       {
-        label: 'Tem passageiros cadastrados',
+        label: COMPONENT_CONFIG.passengersLabel,
         fulfilled: Array.isArray(travelItem.passengers) && travelItem.passengers.length > 0,
       },
       {
-        label: 'Tem rotas cadastradas',
+        label: COMPONENT_CONFIG.routesLabel,
         fulfilled: Array.isArray(travelItem.routes) && travelItem.routes.length > 0,
       },
     ];

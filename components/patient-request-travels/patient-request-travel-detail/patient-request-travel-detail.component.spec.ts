@@ -1,53 +1,66 @@
 // src/app/tfd/components/patient-request-travels/patient-request-travel-detail/patient-request-travel-detail.component.spec.ts
+import { Overlay } from '@angular/cdk/overlay';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog } from '@angular/material/dialog';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestTravelDetailComponent,
-  PatientRequestTravelDetailDialogData,
-} from './patient-request-travel-detail.component';
 import { TravelCompany } from '../../../enums/travel-company';
 import { PatientRequestTravel } from '../../../models/patient-request-travel.model';
 import { TravelPassenger } from '../../../models/travel-passenger.model';
 import { TravelRoute } from '../../../models/travel-route.model';
 import { TravelPassengerDetailComponent } from '../travel-passenger-detail/travel-passenger-detail.component';
 import { TravelRouteDetailComponent } from '../travel-route-detail/travel-route-detail.component';
+import { PatientRequestTravelDetailComponent } from './patient-request-travel-detail.component';
+
+type PatientRequestTravelDetailDialogData = {
+  travel?: PatientRequestTravel;
+};
 
 describe('PatientRequestTravelDetailComponent', () => {
   let component: PatientRequestTravelDetailComponent;
   let fixture: ComponentFixture<PatientRequestTravelDetailComponent>;
-  let dialogOpenSpy: ReturnType<typeof vi.spyOn>;
 
-  const samplePassenger: TravelPassenger = {
-    id: 10,
-    name: 'João Silva',
+  let noopStrategyMock: symbol;
+  let overlayMock: {
+    scrollStrategies: {
+      noop: ReturnType<typeof vi.fn>;
+    };
+  };
+  let dialogMock: {
+    open: ReturnType<typeof vi.fn>;
+  };
+
+  const mockPassenger: TravelPassenger = {
+    id: 11,
+    name: 'Mariana Costa',
   } as unknown as TravelPassenger;
 
-  const sampleRoute: TravelRoute = {
-    id: 20,
+  const mockRoute: TravelRoute = {
+    id: 22,
     origin: 'Cuiabá',
     destination: 'São Paulo',
   } as unknown as TravelRoute;
 
   const baseDialogData: PatientRequestTravelDetailDialogData = {
     travel: {
-      id: 33,
-      passengers: [samplePassenger],
-      routes: [sampleRoute],
+      id: 300,
+      os: 'OS-300',
+      passengers: [mockPassenger],
+      routes: [mockRoute],
     } as unknown as PatientRequestTravel,
   };
 
   async function createComponent(
-    dialogData: PatientRequestTravelDetailDialogData | null = baseDialogData
+    dialogData: PatientRequestTravelDetailDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestTravelDetailComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: MAT_DIALOG_DATA, useValue: dialogData },
+          { provide: MatDialog, useValue: dialogMock },
+          { provide: Overlay, useValue: overlayMock },
         ],
       })
       .overrideComponent(PatientRequestTravelDetailComponent, {
@@ -55,39 +68,42 @@ describe('PatientRequestTravelDetailComponent', () => {
       })
       .compileComponents();
 
-    dialogOpenSpy = vi.spyOn(MatDialog.prototype, 'open').mockReturnValue({
-      afterClosed: () => of(undefined),
-    } as unknown as MatDialogRef<unknown>);
-
     fixture = TestBed.createComponent(PatientRequestTravelDetailComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   }
 
   beforeEach(async () => {
-    await createComponent();
+    noopStrategyMock = Symbol('noop-scroll-strategy');
+    overlayMock = {
+      scrollStrategies: {
+        noop: vi.fn(() => noopStrategyMock),
+      },
+    };
+    dialogMock = {
+      open: vi.fn(() => ({
+        afterClosed: () => of(undefined),
+      })),
+    };
+
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente e expor travel, passengers e routes', () => {
+  it('deve criar o componente e expor travel, passengers e routes via computed signals', () => {
     expect(component).toBeTruthy();
     expect(component['travel']()).toEqual(baseDialogData.travel);
-    expect(component['passengers']()).toEqual([samplePassenger]);
-    expect(component['routes']()).toEqual([sampleRoute]);
+    expect(component['passengers']()).toEqual([mockPassenger]);
+    expect(component['routes']()).toEqual([mockRoute]);
   });
 
-  it('deve retornar null em travel e listas vazias em passengers e routes quando ausentes', async () => {
+  it('deve retornar null e listas vazias quando travel ou MAT_DIALOG_DATA estiver ausente', async () => {
     await createComponent({});
     expect(component['travel']()).toBeNull();
-    expect(component['passengers']()).toEqual([]);
-    expect(component['routes']()).toEqual([]);
-
-    await createComponent({
-      travel: { id: 99 } as unknown as PatientRequestTravel,
-    });
     expect(component['passengers']()).toEqual([]);
     expect(component['routes']()).toEqual([]);
 
@@ -97,73 +113,60 @@ describe('PatientRequestTravelDetailComponent', () => {
     expect(component['routes']()).toEqual([]);
   });
 
-  describe('getAirlineCompanyLabel', () => {
-    it('deve retornar "Não informada" quando key for nula, indefinida ou vazia', () => {
-      expect(component['getAirlineCompanyLabel'](null)).toBe('Não informada');
-      expect(component['getAirlineCompanyLabel'](undefined)).toBe('Não informada');
-      expect(component['getAirlineCompanyLabel']('')).toBe('Não informada');
+  describe('formatText() e getAirlineCompanyLabel()', () => {
+    it('deve retornar texto aparado ou fallback padrão em formatText()', () => {
+      expect(component['formatText']('  Cuiabá - MT  ')).toBe('Cuiabá - MT');
+      expect(component['formatText']('   ')).toBe('Não informado');
+      expect(component['formatText'](null)).toBe('Não informado');
+      expect(component['formatText'](undefined, 'Nenhuma descrição informada.')).toBe(
+        'Nenhuma descrição informada.'
+      );
     });
 
-    it('deve retornar o label correspondente do enum TravelCompany ou a própria key se não encontrada', () => {
-      const entries = Object.entries(TravelCompany);
-      if (entries.length > 0) {
-        const [firstKey, firstValue] = entries[0];
-        expect(component['getAirlineCompanyLabel'](firstKey)).toBe(firstValue);
-      }
+    it('deve mapear chave conhecida do TravelCompany, retornar chave normalizada ou fallback', () => {
+      const [sampleKey, sampleLabel] = Object.entries(TravelCompany)[0];
 
-      expect(component['getAirlineCompanyLabel']('COMPANHIA_INEXISTENTE')).toBe(
-        'COMPANHIA_INEXISTENTE'
-      );
+      expect(component['getAirlineCompanyLabel'](`  ${sampleKey}  `)).toBe(sampleLabel);
+      expect(component['getAirlineCompanyLabel']('  OUTRA_CIA  ')).toBe('OUTRA_CIA');
+      expect(component['getAirlineCompanyLabel']('   ')).toBe('Não informada');
+      expect(component['getAirlineCompanyLabel'](null)).toBe('Não informada');
     });
   });
 
-  describe('Sub-dialogs de passageiro e rota', () => {
-    it('deve abrir TravelPassengerDetailComponent ao chamar showPassengerDetail', () => {
-      component['showPassengerDetail'](samplePassenger);
+  describe('showPassengerDetail() e showRouteDetail()', () => {
+    it('deve abrir TravelPassengerDetailComponent com configuração esperada', () => {
+      component['showPassengerDetail'](mockPassenger);
 
-      expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
-        TravelPassengerDetailComponent,
-        expect.objectContaining({
-          width: '800px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          scrollStrategy: expect.anything(),
-          data: { passenger: samplePassenger },
-        })
-      );
+      expect(overlayMock.scrollStrategies.noop).toHaveBeenCalledTimes(1);
+      expect(dialogMock.open).toHaveBeenCalledWith(TravelPassengerDetailComponent, {
+        width: '800px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: noopStrategyMock,
+        data: { passenger: mockPassenger },
+      });
     });
 
-    it('deve ignorar showPassengerDetail quando passenger for nulo ou indefinido', () => {
+    it('deve abrir TravelRouteDetailComponent com configuração esperada', () => {
+      component['showRouteDetail'](mockRoute);
+
+      expect(overlayMock.scrollStrategies.noop).toHaveBeenCalledTimes(1);
+      expect(dialogMock.open).toHaveBeenCalledWith(TravelRouteDetailComponent, {
+        width: '800px',
+        height: 'auto',
+        disableClose: true,
+        autoFocus: false,
+        scrollStrategy: noopStrategyMock,
+        data: { route: mockRoute },
+      });
+    });
+
+    it('não deve abrir sub-dialog quando passenger ou route for falsy', () => {
       component['showPassengerDetail'](null as unknown as TravelPassenger);
-      component['showPassengerDetail'](undefined as unknown as TravelPassenger);
-
-      expect(dialogOpenSpy).not.toHaveBeenCalled();
-    });
-
-    it('deve abrir TravelRouteDetailComponent ao chamar showRouteDetail', () => {
-      component['showRouteDetail'](sampleRoute);
-
-      expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
-      expect(dialogOpenSpy).toHaveBeenCalledWith(
-        TravelRouteDetailComponent,
-        expect.objectContaining({
-          width: '800px',
-          height: 'auto',
-          disableClose: true,
-          autoFocus: false,
-          scrollStrategy: expect.anything(),
-          data: { route: sampleRoute },
-        })
-      );
-    });
-
-    it('deve ignorar showRouteDetail quando route for nula ou indefinida', () => {
-      component['showRouteDetail'](null as unknown as TravelRoute);
       component['showRouteDetail'](undefined as unknown as TravelRoute);
 
-      expect(dialogOpenSpy).not.toHaveBeenCalled();
+      expect(dialogMock.open).not.toHaveBeenCalled();
     });
   });
 });

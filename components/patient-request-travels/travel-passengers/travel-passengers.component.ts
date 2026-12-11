@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe, PercentPipe } from '@angular/common';
@@ -41,20 +42,22 @@ import { TravelPassengerUpdateComponent } from '../travel-passenger-update/trave
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  loadErrorMessage: 'Não foi possível carregar os passageiros da viagem.',
   defaultDialogWidth: '800px',
   defaultDialogHeight: 'auto',
   deleteDialogWidth: '400px',
   percentageDivisor: 100,
 } as const;
 
-export type TravelPassengersDialogData = {
+type TravelPassengersDialogData = {
   travel?: PatientRequestTravel;
   passenger?: TravelPassenger;
   roles?: Role[];
   currentPassengers?: TravelPassenger[];
 };
 
-export interface MappedTravelPassenger extends TravelPassenger {
+interface MappedTravelPassenger extends TravelPassenger {
   total: number;
 }
 
@@ -95,7 +98,7 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
-  protected readonly displayedColumns: string[] = [
+  protected readonly displayedColumns: readonly string[] = [
     'passenger',
     'is_patient',
     'tariff',
@@ -109,11 +112,11 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly dataSource = new MatTableDataSource<MappedTravelPassenger>([]);
 
-  protected readonly travelId = computed(() => this.data?.travel?.id ?? null);
-  protected readonly roles = computed(() => this.data?.roles ?? []);
+  protected readonly travelId = computed<number | null>(() => this.data?.travel?.id ?? null);
+  protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
 
   // Define dinamicamente as colunas do rodapé para garantir a reatividade ao adicionar/remover itens
-  protected readonly footerColumns = computed(() =>
+  protected readonly footerColumns = computed<readonly string[]>(() =>
     this.passengersList().length > 0 ? this.displayedColumns : []
   );
 
@@ -136,7 +139,7 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
   );
 
   // Calcula o valor total global exibido no rodapé/somatório
-  protected readonly totalValue = computed(() =>
+  protected readonly totalValue = computed<number>(() =>
     this.mappedPassengers().reduce((acc, item) => acc + item.total, 0)
   );
 
@@ -158,7 +161,11 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -235,20 +242,21 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (response) => {
+        next: (response: TravelPassenger[]) => {
           this.passengersList.set(response || []);
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           this.passengersList.set([]);
-          const fallbackError = 'Não foi possível carregar os passageiros da viagem.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
 
   private setupBroadcastChannel(): void {
     this.travelsChannel.onmessage = (message: MessageEvent<string>) => {
-      if (message.data === 'update') {
+      if (message.data === COMPONENT_CONFIG.updateEvent) {
         this.fetchPassengers(false);
       }
     };
@@ -281,6 +289,6 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
 
   private handlePassengerChange(): void {
     this.fetchPassengers(false);
-    this.travelsChannel.postMessage('update');
+    this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
   }
 }

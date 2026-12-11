@@ -11,7 +11,21 @@ import { MatIconModule } from '@angular/material/icon';
 import { TravelCompany } from '../../../enums/travel-company';
 import { TravelRoute } from '../../../models/travel-route.model';
 
-export type TravelRouteDetailDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  dateTimeFormat: 'dd/MM/yyyy HH:mm',
+  distanceDigitsInfo: '1.2-2',
+  distanceUnit: 'km',
+  fallbackLabel: 'Não informado',
+  fallbackShortLabel: 'N/I',
+  fallbackAirlineCompany: 'Não informada',
+  fallbackDistance: '0,00 km',
+  emptyRouteMessage: 'Nenhum dado de rota disponível.',
+} as const;
+
+type TravelRouteDetailDialogData = {
   route?: TravelRoute;
 };
 
@@ -41,19 +55,25 @@ export class TravelRouteDetailComponent {
   // ==========================================
   // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly config = COMPONENT_CONFIG;
   protected readonly route = computed<TravelRoute | null>(() => this.data?.route ?? null);
 
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  protected formatText(value?: string | null, fallback: string = COMPONENT_CONFIG.fallbackLabel): string {
+    return value?.trim() || fallback;
+  }
+
   /**
    * Converte a chave do Enum vinda do banco (ex: "LATAM") no valor de exibição (ex: "LATAM Airlines").
    */
   protected getAirlineCompanyLabel(key?: string | null): string {
-    if (!key) {
-      return 'Não informada';
+    const normalizedKey = key?.trim();
+    if (!normalizedKey) {
+      return COMPONENT_CONFIG.fallbackAirlineCompany;
     }
 
-    return TravelCompany[key as keyof typeof TravelCompany] ?? key;
+    return TravelCompany[normalizedKey as keyof typeof TravelCompany] ?? normalizedKey;
   }
 }

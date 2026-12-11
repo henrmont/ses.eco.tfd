@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,9 +27,14 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Status de sobrestamento atualizado com sucesso!',
+  errorMessage: 'Erro ao tentar atualizar o sobrestamento da solicitação.',
 } as const;
 
-export type PatientRequestHaltedDialogData = {
+type PatientRequestHaltedDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -64,12 +70,14 @@ export class PatientRequestHaltedComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
   );
 
-  protected readonly isBookmark = computed(
-    () => !!this.data?.patient_request?.is_travel_bookmark
+  protected readonly isBookmark = computed<boolean>(
+    () => Boolean(this.data?.patient_request?.is_travel_bookmark)
   );
 
   // ==========================================
@@ -89,7 +97,7 @@ export class PatientRequestHaltedComponent implements OnDestroy {
     const patientRequestId = this.data?.patient_request?.id;
 
     if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -104,14 +112,15 @@ export class PatientRequestHaltedComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Status de sobrestamento atualizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
-          this.travelsChannel.postMessage('update');
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao tentar atualizar o sobrestamento da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

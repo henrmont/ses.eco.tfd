@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -25,7 +26,6 @@ import moment, { Moment } from 'moment';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatChipsModule } from '@angular/material/chips';
-import { MAT_DATE_LOCALE, MatNativeDateModule } from '@angular/material/core';
 import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -48,10 +48,16 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 // ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
+  updateEvent: 'update',
   dateFormat: 'YYYY-MM-DD',
+  oneWayType: 'Ida',
+  returnType: 'Volta',
+  roundTripType: 'Ida e Volta',
+  successMessage: 'Viagem criada com sucesso!',
+  errorMessage: 'Erro ao processar a criação da viagem.',
 } as const;
 
-export interface PatientRequestTravelCreateDialogData {
+interface PatientRequestTravelCreateDialogData {
   patient_request?: PatientRequest;
 }
 
@@ -74,15 +80,11 @@ interface ErrorMessage {
     MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
-    MatNativeDateModule,
     MatProgressSpinnerModule,
     MatSelectModule,
   ],
   templateUrl: './patient-request-travel-create.component.html',
   styleUrl: './patient-request-travel-create.component.scss',
-  providers: [
-    { provide: MAT_DATE_LOCALE, useValue: 'pt-BR' },
-  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientRequestTravelCreateComponent implements OnInit, OnDestroy {
@@ -181,7 +183,11 @@ export class PatientRequestTravelCreateComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.travelsChannel.close();
+    try {
+      this.travelsChannel.close();
+    } catch {
+      // Ignora falhas ao encerrar o canal
+    }
   }
 
   // ==========================================
@@ -248,20 +254,21 @@ export class PatientRequestTravelCreateComponent implements OnInit, OnDestroy {
     this.travelService
       .createTravel(requestId, payload)
       .pipe(
-        finalize(() => {
-          this.isSubmitting.set(false);
-        }),
+        finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: ApiResponse) => {
-          this.messageService.showMessage(response?.message || 'Viagem criada com sucesso!');
-          this.travelsChannel.postMessage('update');
+          this.messageService.showMessage(
+            response?.message || COMPONENT_CONFIG.successMessage
+          );
+          this.travelsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err) => {
-          const fallbackError = 'Erro ao processar a criação da viagem.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -297,13 +304,13 @@ export class PatientRequestTravelCreateComponent implements OnInit, OnDestroy {
   }
 
   private setType(type: string): void {
-    if (type === 'Ida') {
+    if (type === COMPONENT_CONFIG.oneWayType) {
       this.disableDepartureDate.set(false);
       this.disableReturnDate.set(true);
-    } else if (type === 'Volta') {
+    } else if (type === COMPONENT_CONFIG.returnType) {
       this.disableDepartureDate.set(true);
       this.disableReturnDate.set(false);
-    } else if (type === 'Ida e Volta') {
+    } else if (type === COMPONENT_CONFIG.roundTripType) {
       this.disableDepartureDate.set(false);
       this.disableReturnDate.set(false);
     } else {
