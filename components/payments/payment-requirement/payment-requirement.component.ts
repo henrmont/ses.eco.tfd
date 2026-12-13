@@ -9,7 +9,26 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { Payment } from '../../../models/payment.model';
 
-export type PaymentRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+type PaymentRequirementRecord = Payment & {
+  sigadoc?: unknown;
+  creditor?: unknown;
+  document_number?: unknown;
+};
+
+const COMPONENT_CONFIG = {
+  requirements: [
+    { field: 'sigadoc', label: 'Número do Sigadoc' },
+    { field: 'creditor', label: 'Registro do Credor (FIPLAN)' },
+    { field: 'document_number', label: 'Número do documento' },
+  ],
+} as const satisfies {
+  requirements: ReadonlyArray<{ field: keyof PaymentRequirementRecord; label: string }>;
+};
+
+type PaymentRequirementDialogData = {
   payment?: Payment;
 };
 
@@ -40,36 +59,22 @@ export class PaymentRequirementComponent {
   });
 
   // ==========================================
-  // Computed Properties (Consolidação de Dados)
+  // Propriedades e Estado Reativo
   // ==========================================
-  private readonly rawData = computed<Payment | null>(() => this.data?.payment ?? null);
+  private readonly payment = computed<PaymentRequirementRecord | null>(
+    () => this.data?.payment ?? null
+  );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
-    const payment = this.rawData();
+    const payment = this.payment();
     if (!payment) {
       return [];
     }
 
-    const paymentRecord = payment as Payment & {
-      sigadoc?: unknown;
-      creditor?: unknown;
-      document_number?: unknown;
-    };
-
-    return [
-      {
-        label: 'Número do Sigadoc',
-        fulfilled: this.hasValue(paymentRecord.sigadoc),
-      },
-      {
-        label: 'Registro do Credor (FIPLAN)',
-        fulfilled: this.hasValue(paymentRecord.creditor),
-      },
-      {
-        label: 'Número do documento',
-        fulfilled: this.hasValue(paymentRecord.document_number),
-      },
-    ];
+    return COMPONENT_CONFIG.requirements.map(({ field, label }) => ({
+      label,
+      fulfilled: this.hasValue(payment[field]),
+    }));
   });
 
   // ==========================================

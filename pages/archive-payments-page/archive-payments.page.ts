@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import {
@@ -32,6 +33,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
+import { MessageService } from '../../../core/services/message.service';
 import { BudgetAllocation } from '../../models/budget-allocation.model';
 import { PatientRequest } from '../../models/patient-request.model';
 import { Payment } from '../../models/payment.model';
@@ -52,19 +54,26 @@ const PAGE_CONFIG = {
   channelName: 'tfd-payments-channel',
   updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  emptyValue: '-',
   pageSize: 8,
   patientNameMaxLength: 40,
   patientNamePrefixLength: 32,
   patientNameSuffixLength: 5,
-  loadingDialogHeight: '200px',
-  defaultDialogWidth: '400px',
-  defaultDialogHeight: 'auto',
-  detailDialogWidth: '1000px',
+  dialogs: {
+    loadingHeight: '200px',
+    defaultWidth: '400px',
+    defaultHeight: 'auto',
+    detailWidth: '1000px',
+  },
+  messages: {
+    loadError: 'Erro ao carregar pagamentos arquivados.',
+  },
 } as const;
 
-type PaymentDialogData =
-  | { patient_request: PatientRequest }
-  | { payment: Payment };
+type PaymentDialogData = {
+  patient_request?: PatientRequest;
+  payment?: Payment;
+};
 
 interface ArchivePaymentTableRow extends Payment {
   name: string;
@@ -100,6 +109,7 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   // Injeção de Dependências
   private readonly paymentService = inject(PaymentService);
   private readonly authService = inject(AuthService);
+  private readonly messageService = inject(MessageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
@@ -112,7 +122,7 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
   private readonly currentUser = computed(
-    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser?.()) as User | null
   );
 
   private readonly userPermissions = computed<Set<string>>(() => {
@@ -135,10 +145,11 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
     'actions',
   ];
 
-  protected readonly archivedDataSource =
-    new MatTableDataSource<ArchivePaymentTableRow>([]);
+  protected readonly archivedDataSource = new MatTableDataSource<ArchivePaymentTableRow>([]);
 
   constructor() {
+    this.configureDataSources();
+
     effect(
       () => {
         const archiveSort = this.archiveSort();
@@ -162,7 +173,7 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
+  // Métodos Acessíveis no Template
   // ==========================================
   protected applyFilter(event: Event): void {
     const filterValue = (event.target as HTMLInputElement).value;
@@ -188,13 +199,12 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
     return !hasPermission;
   }
 
-  // Ações disparadas pelos botões da tabela
   protected showPatientRequest(patientRequest: PatientRequest): void {
     this.openDialog(
       PatientRequestDetailComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.detailDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight,
+      PAGE_CONFIG.dialogs.detailWidth,
+      PAGE_CONFIG.dialogs.defaultHeight,
       false
     );
   }
@@ -203,13 +213,31 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
     this.openDialog(
       PaymentMoveFromArchiveComponent,
       { payment },
-      PAGE_CONFIG.defaultDialogWidth
+      PAGE_CONFIG.dialogs.defaultWidth
     );
   }
 
   // ==========================================
-  // Métodos Privados / Auxiliares
+  // Métodos Privados
   // ==========================================
+  private configureDataSources(): void {
+    this.archivedDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'patient':
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type;
+        case 'responsible':
+          return item.responsible;
+        default:
+          return '';
+      }
+    };
+  }
+
   private fetchArchivePayments(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -229,11 +257,14 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
           const budgetAllocation = response?.budget_allocation ?? undefined;
 
           this.archivedDataSource.data = rawData.map((item) =>
-            this.mapPaymentRow(item, budgetAllocation)
+            this.mapArchivePaymentRow(item, budgetAllocation)
           );
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.archivedDataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.loadError
+          );
         },
       });
   }
@@ -246,36 +277,40 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
     };
   }
 
-  private mapPaymentRow(item: Payment, budgetAllocation?: BudgetAllocation): ArchivePaymentTableRow {
-    const rawName = item.patient_request?.report?.patient_care?.patient?.name?.trim() || '-';
-    const rawResponsible = item.payment_professional?.name?.trim() || '-';
+  private mapArchivePaymentRow(
+    item: Payment,
+    budgetAllocation?: BudgetAllocation
+  ): ArchivePaymentTableRow {
+    const patient = item.patient_request?.report?.patient_care?.patient;
+    const rawName = patient?.name?.trim() || PAGE_CONFIG.emptyValue;
+    const rawResponsible = item.payment_professional?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: item.patient_request?.report?.patient_care?.patient?.cns || '-',
-      type: item.patient_request?.type || '-',
+      cns: patient?.cns || PAGE_CONFIG.emptyValue,
+      type: item.patient_request?.type || PAGE_CONFIG.emptyValue,
       responsible: this.formatResponsibleName(rawResponsible),
       budget_allocation: budgetAllocation ?? item.budget_allocation,
     };
   }
 
   private formatPatientName(name: string): string {
-    if (name === '-' || name.length <= PAGE_CONFIG.patientNameMaxLength) {
-      return name;
+    if (!name || name === PAGE_CONFIG.emptyValue || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name || PAGE_CONFIG.emptyValue;
     }
     return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
   }
 
   private formatResponsibleName(name: string): string {
-    if (name === '-') return name;
+    if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: PAGE_CONFIG.loadingDialogHeight,
+      height: PAGE_CONFIG.dialogs.loadingHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -284,8 +319,8 @@ export class ArchivePaymentsPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PaymentDialogData,
-    width: string = PAGE_CONFIG.defaultDialogWidth,
-    height: string = PAGE_CONFIG.defaultDialogHeight,
+    width: string = PAGE_CONFIG.dialogs.defaultWidth,
+    height: string = PAGE_CONFIG.dialogs.defaultHeight,
     requiresRefresh = true
   ): void {
     this.dialog

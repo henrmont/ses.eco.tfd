@@ -1,5 +1,13 @@
-import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -14,12 +22,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { Payment } from '../../../models/payment.model';
 import { PaymentService } from '../../../services/payment.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-payments-channel',
   updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdMessage: 'Identificador do pagamento inválido.',
+  successMessage: 'Status de sobrestamento atualizado!',
+  errorMessage: 'Ocorreu um erro operacional ao atualizar o sobrestamento.',
 } as const;
 
-export type PaymentHaltedDialogData = {
+type PaymentHaltedDialogData = {
   payment?: Payment;
 };
 
@@ -27,9 +42,8 @@ export type PaymentHaltedDialogData = {
   selector: 'app-payment-halted',
   standalone: true,
   imports: [
-    CommonModule,
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatProgressSpinnerModule,
   ],
   templateUrl: './payment-halted.component.html',
@@ -56,6 +70,16 @@ export class PaymentHaltedComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.payment?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
+  );
+
+  protected readonly isBookmark = computed<boolean>(
+    () => Boolean(this.data?.payment?.is_payment_bookmark)
+  );
+
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
@@ -66,18 +90,15 @@ export class PaymentHaltedComponent implements OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  /**
-   * Dispara a requisição para paralisar/sobrestar o pagamento da solicitação.
-   */
   protected onSubmit(): void {
-    const paymentId = this.data?.payment?.id;
-
-    if (!paymentId) {
-      this.messageService.showMessage('Identificador do pagamento inválido.');
+    if (this.isSubmitting()) {
       return;
     }
 
-    if (this.isSubmitting()) {
+    const paymentId = this.data?.payment?.id;
+
+    if (!paymentId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -92,14 +113,15 @@ export class PaymentHaltedComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Status de sobrestamento atualizado!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.paymentsChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro operacional ao atualizar o sobrestamento.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

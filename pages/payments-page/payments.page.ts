@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
@@ -33,6 +34,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
+import { MessageService } from '../../../core/services/message.service';
 import { BudgetAllocation } from '../../models/budget-allocation.model';
 import { PatientRequest } from '../../models/patient-request.model';
 import { Payment } from '../../models/payment.model';
@@ -59,16 +61,28 @@ const PAGE_CONFIG = {
   channelName: 'tfd-payments-channel',
   updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  emptyValue: '-',
   pageSize: 8,
   patientNameMaxLength: 40,
   patientNamePrefixLength: 32,
   patientNameSuffixLength: 5,
-  loadingDialogHeight: '200px',
-  defaultDialogWidth: '400px',
-  defaultDialogHeight: 'auto',
-  mediumDialogWidth: '500px',
-  memoDialogSize: '800px',
-  detailDialogWidth: '1000px',
+  dialogs: {
+    loadingHeight: '200px',
+    defaultWidth: '400px',
+    defaultHeight: 'auto',
+    mediumWidth: '500px',
+    memoWidth: '800px',
+    memoHeight: 'auto',
+    detailWidth: '1000px',
+  },
+  files: {
+    pdfMimeType: 'application/pdf',
+    mergedPdfName: (id: number | string) => `processo_${id}_completo.pdf`,
+  },
+  messages: {
+    loadError: 'Erro ao carregar pagamentos.',
+    downloadError: 'Erro ao realizar o download do processo completo.',
+  },
 } as const;
 
 type PaymentDialogData = {
@@ -76,18 +90,18 @@ type PaymentDialogData = {
   payment?: Payment;
 };
 
-interface PaymentRow extends Payment {
+type PaymentWithProfessionalId = Payment & {
+  payment_professional_id?: number | null;
+};
+
+interface OwnerPaymentTableRow extends PaymentWithProfessionalId {
   name: string;
   cns: string;
   type?: string;
   consultation_date?: string;
-  responsible?: string;
-  payment_professional_id?: number | null;
 }
 
-type OwnerPaymentTableRow = PaymentRow;
-
-interface OthersPaymentTableRow extends PaymentRow {
+interface OthersPaymentTableRow extends OwnerPaymentTableRow {
   responsible: string;
 }
 
@@ -120,6 +134,7 @@ export class PaymentsPage implements OnInit, OnDestroy {
   // Injeção de Dependências
   private readonly paymentService = inject(PaymentService);
   private readonly authService = inject(AuthService);
+  private readonly messageService = inject(MessageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
@@ -134,7 +149,7 @@ export class PaymentsPage implements OnInit, OnDestroy {
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
   private readonly currentUser = computed(
-    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser?.()) as User | null
   );
 
   private readonly userPermissions = computed<Set<string>>(() => {
@@ -172,6 +187,8 @@ export class PaymentsPage implements OnInit, OnDestroy {
   protected readonly othersDataSource = new MatTableDataSource<OthersPaymentTableRow>([]);
 
   constructor() {
+    this.configureDataSources();
+
     effect(
       () => {
         const ownerSort = this.ownerSort();
@@ -241,32 +258,25 @@ export class PaymentsPage implements OnInit, OnDestroy {
   }
 
   protected downloadMergedPdf(patientRequest: PatientRequest): void {
-    if (!patientRequest.id) return;
+    const patientRequestId = patientRequest.id;
+    if (!patientRequestId) return;
 
     this.openLoading();
 
     this.paymentService
-      .downloadMergedPdf(patientRequest.id)
+      .downloadMergedPdf(patientRequestId)
       .pipe(
-        finalize(() => {
-          this.loadingDialog?.close();
-        }),
+        finalize(() => this.loadingDialog?.close()),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (blobData: Blob) => {
-          const file = new Blob([blobData], { type: 'application/pdf' });
-          const fileURL = URL.createObjectURL(file);
-
-          const anchor = document.createElement('a');
-          anchor.href = fileURL;
-          anchor.download = `processo_${patientRequest.id}_completo.pdf`;
-          anchor.click();
-
-          URL.revokeObjectURL(fileURL);
+          this.triggerFileDownload(blobData, PAGE_CONFIG.files.mergedPdfName(patientRequestId));
         },
-        error: (err: unknown) => {
-          console.error('Erro ao realizar o download do arquivo mesclado:', err);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.downloadError
+          );
         },
       });
   }
@@ -275,22 +285,9 @@ export class PaymentsPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestDetailComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.detailDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight,
+      PAGE_CONFIG.dialogs.detailWidth,
+      PAGE_CONFIG.dialogs.defaultHeight,
       false
-    );
-  }
-
-  protected paymentUpdate(payment: Payment): void {
-    this.openDialog(PaymentUpdateComponent, { payment }, PAGE_CONFIG.defaultDialogWidth);
-  }
-
-  protected paymentMemo(payment: Payment): void {
-    this.openDialog(
-      PaymentMemoComponent,
-      { payment },
-      PAGE_CONFIG.memoDialogSize,
-      PAGE_CONFIG.memoDialogSize
     );
   }
 
@@ -298,33 +295,98 @@ export class PaymentsPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestUndoComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.mediumDialogWidth
+      PAGE_CONFIG.dialogs.mediumWidth
+    );
+  }
+
+  protected paymentUpdate(payment: Payment): void {
+    this.openDialog(
+      PaymentUpdateComponent,
+      { payment },
+      PAGE_CONFIG.dialogs.defaultWidth
+    );
+  }
+
+  protected paymentMemo(payment: Payment): void {
+    this.openDialog(
+      PaymentMemoComponent,
+      { payment },
+      PAGE_CONFIG.dialogs.memoWidth,
+      PAGE_CONFIG.dialogs.memoHeight
     );
   }
 
   protected paymentArchive(payment: Payment): void {
-    this.openDialog(PaymentArchiveComponent, { payment }, PAGE_CONFIG.defaultDialogWidth);
+    this.openDialog(
+      PaymentArchiveComponent,
+      { payment },
+      PAGE_CONFIG.dialogs.defaultWidth
+    );
   }
 
   protected paymentHalted(payment: Payment): void {
-    this.openDialog(PaymentHaltedComponent, { payment }, PAGE_CONFIG.defaultDialogWidth);
+    this.openDialog(
+      PaymentHaltedComponent,
+      { payment },
+      PAGE_CONFIG.dialogs.defaultWidth
+    );
   }
 
   protected paymentMoveFromOthers(payment: Payment): void {
-    this.openDialog(PaymentMoveFromOthersComponent, { payment }, PAGE_CONFIG.defaultDialogWidth);
+    this.openDialog(
+      PaymentMoveFromOthersComponent,
+      { payment },
+      PAGE_CONFIG.dialogs.defaultWidth
+    );
   }
 
   protected paymentRequirement(payment: Payment): void {
     this.openDialog(
       PaymentRequirementComponent,
       { payment },
-      PAGE_CONFIG.mediumDialogWidth
+      PAGE_CONFIG.dialogs.mediumWidth
     );
   }
 
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private configureDataSources(): void {
+    this.ownerDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'patient':
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type ?? '';
+        case 'consultation_date':
+          return item.consultation_date ?? '';
+        default:
+          return '';
+      }
+    };
+
+    this.othersDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'patient':
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type ?? '';
+        case 'consultation_date':
+          return item.consultation_date ?? '';
+        case 'responsible':
+          return item.responsible;
+        default:
+          return '';
+      }
+    };
+  }
+
   private fetchPayments(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -340,27 +402,23 @@ export class PaymentsPage implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (response: PaymentsListResponse) => {
-          const rawList = response?.payments ?? [];
+          const rawData = (response?.payments ?? []) as PaymentWithProfessionalId[];
           const budgetAllocation = response?.budget_allocation ?? undefined;
 
-          const normalizedRows = rawList.map((item) =>
-            this.mapPaymentRow(item, budgetAllocation)
-          );
+          this.ownerDataSource.data = rawData
+            .filter((item) => this.hasPaymentProfessional(item))
+            .map((item) => this.mapOwnerPaymentRow(item, budgetAllocation));
 
-          this.ownerDataSource.data = normalizedRows.filter((row) =>
-            Boolean(row.payment_professional_id || row.payment_professional)
-          );
-
-          this.othersDataSource.data = normalizedRows
-            .filter((row) => !row.payment_professional_id && !row.payment_professional)
-            .map((row) => ({
-              ...row,
-              responsible: row.responsible ?? '-',
-            }));
+          this.othersDataSource.data = rawData
+            .filter((item) => !this.hasPaymentProfessional(item))
+            .map((item) => this.mapOthersPaymentRow(item, budgetAllocation));
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.ownerDataSource.data = [];
           this.othersDataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.loadError
+          );
         },
       });
   }
@@ -373,37 +431,67 @@ export class PaymentsPage implements OnInit, OnDestroy {
     };
   }
 
-  private mapPaymentRow(item: Payment, budgetAllocation?: BudgetAllocation): PaymentRow {
-    const rawName = item.patient_request?.report?.patient_care?.patient?.name?.trim() || '-';
-    const rawResponsible = item.payment_professional?.name?.trim() || '-';
+  private hasPaymentProfessional(item: PaymentWithProfessionalId): boolean {
+    return Boolean(item.payment_professional_id || item.payment_professional);
+  }
+
+  private mapOwnerPaymentRow(
+    item: PaymentWithProfessionalId,
+    budgetAllocation?: BudgetAllocation
+  ): OwnerPaymentTableRow {
+    const patient = item.patient_request?.report?.patient_care?.patient;
+    const rawName = patient?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: item.patient_request?.report?.patient_care?.patient?.cns || '-',
+      cns: patient?.cns || PAGE_CONFIG.emptyValue,
       type: item.patient_request?.type,
       consultation_date: item.patient_request?.consultation_date,
-      responsible: this.formatResponsibleName(rawResponsible),
       budget_allocation: budgetAllocation ?? item.budget_allocation,
     };
   }
 
+  private mapOthersPaymentRow(
+    item: PaymentWithProfessionalId,
+    budgetAllocation?: BudgetAllocation
+  ): OthersPaymentTableRow {
+    const rawResponsible = item.payment_professional?.name?.trim() || PAGE_CONFIG.emptyValue;
+
+    return {
+      ...this.mapOwnerPaymentRow(item, budgetAllocation),
+      responsible: this.formatResponsibleName(rawResponsible),
+    };
+  }
+
   private formatPatientName(name: string): string {
-    if (name === '-' || name.length <= PAGE_CONFIG.patientNameMaxLength) {
-      return name;
+    if (!name || name === PAGE_CONFIG.emptyValue || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name || PAGE_CONFIG.emptyValue;
     }
     return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
   }
 
   private formatResponsibleName(name: string): string {
-    if (name === '-') return name;
+    if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
+  private triggerFileDownload(blobData: Blob, fileName: string): void {
+    const file = new Blob([blobData], { type: PAGE_CONFIG.files.pdfMimeType });
+    const fileURL = URL.createObjectURL(file);
+
+    const anchor = document.createElement('a');
+    anchor.href = fileURL;
+    anchor.download = fileName;
+    anchor.click();
+
+    URL.revokeObjectURL(fileURL);
+  }
+
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: PAGE_CONFIG.loadingDialogHeight,
+      height: PAGE_CONFIG.dialogs.loadingHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -412,8 +500,8 @@ export class PaymentsPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PaymentDialogData,
-    width: string = PAGE_CONFIG.defaultDialogWidth,
-    height: string = PAGE_CONFIG.defaultDialogHeight,
+    width: string = PAGE_CONFIG.dialogs.defaultWidth,
+    height: string = PAGE_CONFIG.dialogs.defaultHeight,
     requiresRefresh = true
   ): void {
     this.dialog

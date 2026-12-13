@@ -3,17 +3,17 @@
 <mat-dialog-content class="memo-content" #memoContent>
   <p class="paragraph">
     Prezado(a) Senhor(a):<br />
-    Vimos solicitar, por meio deste pagamento de ajuda de custo paro o 
-    <strong>{{ data?.payment?.sigadoc }}</strong> e código do credor 
-    <strong>{{ data?.payment?.creditor }}</strong> referente ao (a) paciente 
-    <strong>{{ data?.payment?.patient_request?.report?.patient_care?.patient?.name }}</strong> 
-    com diagnóstico de <strong>{{ data?.payment?.patient_request?.report?.cid?.name }}</strong> 
-    de CID <strong>{{ data?.payment?.patient_request?.report?.cid?.code }}</strong> e tem como acompanhante 
-    <strong>{{ getEscortNames(data) }}</strong> 
-    e realiza tratamento no <strong>{{ data?.payment?.patient_request?.hospital_unity?.name }}</strong> 
-    na cidade de <strong>{{ data?.payment?.patient_request?.hospital_unity?.city ?? 'Não informada' }} - {{ data?.payment?.patient_request?.hospital_unity?.state ?? 'Não informado' }}</strong>. 
-    Autorização dada pelo (a) médico (a) regulador (a) Dr. 
-    <strong>{{ data?.payment?.patient_request?.medical_professional?.name }}</strong>, conforme especificação abaixo:
+    Vimos solicitar, por meio deste pagamento de ajuda de custo paro o
+    <strong>{{ payment()?.sigadoc }}</strong> e código do credor
+    <strong>{{ payment()?.creditor }}</strong> referente ao (a) paciente
+    <strong>{{ patientName() }}</strong>
+    com diagnóstico de <strong>{{ payment()?.patient_request?.report?.cid?.name }}</strong>
+    de CID <strong>{{ payment()?.patient_request?.report?.cid?.code }}</strong> e tem como acompanhante
+    <strong>{{ escortNames() }}</strong>
+    e realiza tratamento no <strong>{{ payment()?.patient_request?.hospital_unity?.name }}</strong>
+    na cidade de <strong>{{ hospitalLocation() }}</strong>.
+    Autorização dada pelo (a) médico (a) regulador (a) Dr.
+    <strong>{{ payment()?.patient_request?.medical_professional?.name }}</strong>, conforme especificação abaixo:
   </p>
 
   <div class="table-container">
@@ -28,25 +28,31 @@
         </tr>
       </thead>
       <tbody>
-        @for (daily of data?.payment?.cost_assistance?.cost_assistance_dailies; track $index; let first = $first) {
+        @for (daily of dailies(); track $index; let first = $first) {
           <tr>
             @if (first) {
-              <td [attr.rowspan]="data?.payment?.cost_assistance?.cost_assistance_dailies?.length">
-                {{ data?.payment?.travel?.departure_date | date:'dd/MM/yyyy' }} A {{ data?.payment?.travel?.return_date | date:'dd/MM/yyyy' }}
+              <td [attr.rowspan]="dailies().length">
+                {{ payment()?.travel?.departure_date | date: 'dd/MM/yyyy' }} A
+                {{ payment()?.travel?.return_date | date: 'dd/MM/yyyy' }}
               </td>
             }
             <td>{{ daily?.amount ?? 0 }} {{ daily?.daily_cost?.name }}</td>
-            <td>{{ daily?.amount ?? 0 }} x {{ (daily?.daily_cost?.value ?? 0) | currency:'BRL':'symbol':'1.2-2' }}</td>
-            <td>{{ calcDailyTotal(daily) | currency:'BRL':'symbol':'1.2-2' }}</td>
-            <td>{{ calcDailyTotal(daily) | currency:'BRL':'symbol':'1.2-2' }}</td>
+            <td>{{ daily?.amount ?? 0 }} x {{ (daily?.daily_cost?.value ?? 0) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
+            <td>{{ calcDailyTotal(daily) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
+            <td>{{ calcDailyTotal(daily) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
           </tr>
         }
       </tbody>
       <tfoot>
         <tr>
-          <td colspan="2"><strong>Total:</strong> {{ data?.payment?.cost_assistance?.total_amount }}</td>
-          <td colspan="2"><strong>Valor Total:</strong> {{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</td>
-          <td><strong>{{ data?.payment?.cost_assistance?.total_dailies | currency:'BRL':'symbol':'1.2-2' }}</strong></td>
+          <td colspan="2"><strong>Total:</strong> {{ payment()?.cost_assistance?.total_amount }}</td>
+          <td colspan="2">
+            <strong>Valor Total:</strong>
+            {{ payment()?.cost_assistance?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2' }}
+          </td>
+          <td>
+            <strong>{{ payment()?.cost_assistance?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2' }}</strong>
+          </td>
         </tr>
       </tfoot>
     </table>
@@ -72,25 +78,36 @@
       <mat-card-title>DOTAÇÃO ORÇAMENTÁRIA</mat-card-title>
     </mat-card-header>
     <mat-card-content>
-      <p><strong>Programa:</strong> {{ data?.payment?.budget_allocation?.program }}</p>
-      <p><strong>Projeto Atividade:</strong> {{ data?.payment?.budget_allocation?.active_project }}</p>
-      <p><strong>Natureza da Despesa:</strong> {{ data?.payment?.budget_allocation?.nature_of_expenditure }}</p>
-      <p><strong>Fonte:</strong> {{ data?.payment?.budget_allocation?.source }}</p>
+      <p><strong>Programa:</strong> {{ payment()?.budget_allocation?.program }}</p>
+      <p><strong>Projeto Atividade:</strong> {{ payment()?.budget_allocation?.active_project }}</p>
+      <p><strong>Natureza da Despesa:</strong> {{ payment()?.budget_allocation?.nature_of_expenditure }}</p>
+      <p><strong>Fonte:</strong> {{ payment()?.budget_allocation?.source }}</p>
     </mat-card-content>
   </mat-card>
 </mat-dialog-content>
 
 <mat-dialog-actions class="dialog-actions">
   <div class="action-buttons">
-    <button mat-icon-button matTooltip="Copiar texto" (click)="onCopyText()">
+    <button mat-icon-button type="button" matTooltip="Copiar texto" (click)="onCopyText()">
       <mat-icon>content_copy</mat-icon>
     </button>
-    <button mat-icon-button matTooltip="Baixar PDF" (click)="downloadMemoPdf()">
-      <mat-icon>save_alt</mat-icon>
+
+    <button
+      mat-icon-button
+      type="button"
+      matTooltip="Baixar PDF"
+      [disabled]="isSubmitting()"
+      (click)="downloadMemoPdf()"
+    >
+      @if (isSubmitting()) {
+        <mat-spinner [diameter]="20"></mat-spinner>
+      } @else {
+        <mat-icon>save_alt</mat-icon>
+      }
     </button>
   </div>
 
-  <button mat-button mat-dialog-close>
+  <button mat-button type="button" mat-dialog-close>
     Fechar
   </button>
 </mat-dialog-actions>

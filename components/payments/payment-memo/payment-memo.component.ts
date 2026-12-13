@@ -1,9 +1,11 @@
-import { CommonModule } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
+  computed,
   inject,
   signal,
   viewChild,
@@ -12,19 +14,42 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
 // Angular Material
-import { MatButtonModule, MatIconButton } from '@angular/material/button';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Services & Models
+// Core, Services & Models
 import { MessageService } from '../../../../core/services/message.service';
 import { Payment } from '../../../models/payment.model';
 import { PaymentService } from '../../../services/payment.service';
 
-export type PaymentMemoDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  fallbackName: 'Não informado',
+  fallbackCity: 'Não informada',
+  fallbackState: 'Não informado',
+  invalidIdMessage: 'Identificador do pagamento inválido.',
+  copySuccessMessage: 'Memorando copiado para a área de transferência!',
+  copyPlainTextSuccessMessage: 'Texto do memorando copiado!',
+  downloadSuccessMessage: 'Download do PDF iniciado com sucesso!',
+  downloadErrorMessage: 'Erro ao tentar realizar o download do memorando.',
+  pdfMimeType: 'application/pdf',
+  pdfFilePrefix: 'memorando_',
+} as const;
+
+const COPY_STYLES = {
+  table:
+    'border-collapse: collapse; width: 100%; border: 1px solid #000; background-color: transparent;',
+  cell:
+    'border: 1px solid #000000; padding: 6px 10px; text-align: center; font-family: Arial, sans-serif; font-size: 11pt; background-color: transparent;',
+} as const;
+
+type PaymentMemoDialogData = {
   payment?: Payment;
 };
 
@@ -47,14 +72,14 @@ interface DailyItem {
   selector: 'app-payment-memo',
   standalone: true,
   imports: [
-    CommonModule,
-    MatDialogModule,
+    CurrencyPipe,
+    DatePipe,
     MatButtonModule,
-    MatIconButton,
     MatCardModule,
+    MatDialogModule,
     MatIconModule,
-    MatTooltipModule,
     MatProgressSpinnerModule,
+    MatTooltipModule,
   ],
   templateUrl: './payment-memo.component.html',
   styleUrl: './payment-memo.component.scss',
@@ -81,34 +106,51 @@ export class PaymentMemoComponent {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
-  // ==========================================
-  // Métodos Auxiliares
-  // ==========================================
-  protected getEscortNames(data: PaymentMemoDialogData | null | undefined): string {
-    const passengers = (data?.payment as { travel?: { passengers?: EscortPassenger[] } } | undefined)
-      ?.travel?.passengers;
+  protected readonly payment = computed(() => this.data?.payment ?? null);
+
+  protected readonly patientName = computed<string>(
+    () =>
+      this.payment()?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackName
+  );
+
+  protected readonly hospitalLocation = computed<string>(() => {
+    const hospital = this.payment()?.patient_request?.hospital_unity;
+    const city = hospital?.city?.trim() || COMPONENT_CONFIG.fallbackCity;
+    const state = hospital?.state?.trim() || COMPONENT_CONFIG.fallbackState;
+    return `${city} - ${state}`;
+  });
+
+  protected readonly escortNames = computed<string>(() => {
+    const passengers = (
+      this.payment() as { travel?: { passengers?: EscortPassenger[] } } | null
+    )?.travel?.passengers;
 
     if (!Array.isArray(passengers) || passengers.length === 0) {
-      return 'Não informado';
+      return COMPONENT_CONFIG.fallbackName;
     }
 
-    const escortNames = passengers
-      .filter((p) => Boolean(p?.escort && p?.escort_id))
-      .map((p) => p.escort?.name)
+    const names = passengers
+      .filter((passenger) => Boolean(passenger?.escort && passenger?.escort_id))
+      .map((passenger) => passenger.escort?.name?.trim())
       .filter((name): name is string => Boolean(name));
 
-    return escortNames.length > 0 ? escortNames.join(', ') : 'Não informado';
-  }
+    return names.length > 0 ? names.join(', ') : COMPONENT_CONFIG.fallbackName;
+  });
 
+  protected readonly dailies = computed<DailyItem[]>(
+    () => this.payment()?.cost_assistance?.cost_assistance_dailies ?? []
+  );
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
   protected calcDailyTotal(daily: DailyItem | null | undefined): number {
     const amount = daily?.amount ?? 0;
     const value = daily?.daily_cost?.value ?? 0;
     return amount * value;
   }
 
-  // ==========================================
-  // Ações do Template
-  // ==========================================
   /**
    * Copia o conteúdo do memorando mantendo a formatação rica de tabela (HTML)
    * e um fallback legível em texto puro.
@@ -122,36 +164,23 @@ export class PaymentMemoComponent {
     // Clona o conteúdo para não afetar a interface
     const clone = contentElement.cloneNode(true) as HTMLElement;
 
-    // Remove o background de todos os elementos e garante fundo transparente
-    const allElements = clone.querySelectorAll<HTMLElement>('*');
-    allElements.forEach((el) => {
+    clone.querySelectorAll<HTMLElement>('*').forEach((el) => {
       el.style.backgroundColor = 'transparent';
     });
 
-    // Aplica estilos inline para a tabela
-    const tables = clone.querySelectorAll<HTMLTableElement>('table');
-    tables.forEach((table) => {
-      table.setAttribute(
-        'style',
-        'border-collapse: collapse; width: 100%; border: 1px solid #000; background-color: transparent;'
-      );
+    clone.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
+      table.setAttribute('style', COPY_STYLES.table);
     });
 
-    const cells = clone.querySelectorAll<HTMLTableCellElement>('th, td');
-    cells.forEach((cell) => {
-      cell.setAttribute(
-        'style',
-        'border: 1px solid #000000; padding: 6px 10px; text-align: center; font-family: Arial, sans-serif; font-size: 11pt; background-color: transparent;'
-      );
+    clone.querySelectorAll<HTMLTableCellElement>('th, td').forEach((cell) => {
+      cell.setAttribute('style', COPY_STYLES.cell);
     });
 
-    const headers = clone.querySelectorAll<HTMLTableCellElement>('th');
-    headers.forEach((header) => {
+    clone.querySelectorAll<HTMLTableCellElement>('th').forEach((header) => {
       header.style.fontWeight = 'bold';
-      header.style.backgroundColor = 'transparent';
     });
 
-    // Cria um container temporário fora da tela
+    // Container temporário fora da tela
     const container = document.createElement('div');
     container.style.position = 'fixed';
     container.style.left = '-9999px';
@@ -159,45 +188,37 @@ export class PaymentMemoComponent {
     container.appendChild(clone);
     document.body.appendChild(container);
 
-    // Seleciona e executa a cópia
     const range = document.createRange();
     range.selectNodeContents(container);
 
     const selection = window.getSelection();
-    if (selection) {
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
+    selection?.removeAllRanges();
+    selection?.addRange(range);
 
     try {
       const successful = document.execCommand('copy');
       if (successful) {
-        this.messageService.showMessage('Memorando copiado para a área de transferência!');
+        this.messageService.showMessage(COMPONENT_CONFIG.copySuccessMessage);
       } else {
         this.copyPlainTextFallback(contentElement.innerText);
       }
     } catch {
       this.copyPlainTextFallback(contentElement.innerText);
     } finally {
-      if (selection) {
-        selection.removeAllRanges();
-      }
+      selection?.removeAllRanges();
       document.body.removeChild(container);
     }
   }
 
-  /**
-   * Realiza o download do PDF do memorando.
-   */
   protected downloadMemoPdf(): void {
-    const paymentId = this.data?.payment?.id;
-
-    if (!paymentId) {
-      this.messageService.showMessage('Erro: Identificador do pagamento não encontrado.');
+    if (this.isSubmitting()) {
       return;
     }
 
-    if (this.isSubmitting()) {
+    const paymentId = this.payment()?.id;
+
+    if (!paymentId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -211,22 +232,18 @@ export class PaymentMemoComponent {
       )
       .subscribe({
         next: (blobData: Blob) => {
-          const file = new Blob([blobData], { type: 'application/pdf' });
-          const fileURL = URL.createObjectURL(file);
-
-          const anchor = document.createElement('a');
-          anchor.href = fileURL;
-          const documentNumber = (this.data?.payment as { document_number?: string } | undefined)
+          const documentNumber = (this.payment() as { document_number?: string } | null)
             ?.document_number;
-          anchor.download = `memorando_${documentNumber || paymentId}.pdf`;
-          anchor.click();
-
-          URL.revokeObjectURL(fileURL);
-          this.messageService.showMessage('Download do PDF iniciado com sucesso!');
+          this.triggerFileDownload(
+            blobData,
+            `${COMPONENT_CONFIG.pdfFilePrefix}${documentNumber || paymentId}.pdf`
+          );
+          this.messageService.showMessage(COMPONENT_CONFIG.downloadSuccessMessage);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar realizar o download do memorando.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.downloadErrorMessage
+          );
         },
       });
   }
@@ -234,9 +251,21 @@ export class PaymentMemoComponent {
   // ==========================================
   // Métodos Auxiliares Privados
   // ==========================================
+  private triggerFileDownload(blobData: Blob, fileName: string): void {
+    const file = new Blob([blobData], { type: COMPONENT_CONFIG.pdfMimeType });
+    const fileURL = URL.createObjectURL(file);
+
+    const anchor = document.createElement('a');
+    anchor.href = fileURL;
+    anchor.download = fileName;
+    anchor.click();
+
+    URL.revokeObjectURL(fileURL);
+  }
+
   private copyPlainTextFallback(text: string): void {
     void navigator.clipboard?.writeText(text).then(() => {
-      this.messageService.showMessage('Texto do memorando copiado!');
+      this.messageService.showMessage(COMPONENT_CONFIG.copyPlainTextSuccessMessage);
     });
   }
 }
