@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import {
@@ -32,6 +33,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
+import { MessageService } from '../../../core/services/message.service';
 import { PatientRequest } from '../../models/patient-request.model';
 import { TfdUser as User } from '../../models/user.model';
 
@@ -51,20 +53,26 @@ const PAGE_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  emptyValue: '-',
   pageSize: 8,
   patientNameMaxLength: 40,
   patientNamePrefixLength: 32,
   patientNameSuffixLength: 5,
-  loadingDialogHeight: '200px',
-  defaultDialogWidth: '1000px',
-  defaultDialogHeight: 'auto',
-  moveDialogWidth: '400px',
-  requirementDialogWidth: '500px',
+  dialogs: {
+    loadingHeight: '200px',
+    defaultWidth: '1000px',
+    defaultHeight: 'auto',
+    moveWidth: '400px',
+    requirementWidth: '500px',
+  },
+  messages: {
+    loadError: 'Erro ao carregar solicitações arquivadas de ajuda de custo.',
+  },
 } as const;
 
-interface PatientRequestDialogData {
+type PatientRequestDialogData = {
   patient_request?: PatientRequest;
-}
+};
 
 interface ArchivePatientRequestCostAssistanceTableRow extends PatientRequest {
   name: string;
@@ -100,6 +108,7 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
   // Injeção de Dependências
   private readonly costAssistanceService = inject(PatientRequestCostAssistanceService);
   private readonly authService = inject(AuthService);
+  private readonly messageService = inject(MessageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
@@ -111,7 +120,9 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
 
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
-  private readonly currentUser = computed(() => this.authService.currentUser() as User | null);
+  private readonly currentUser = computed(
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser?.()) as User | null
+  );
 
   private readonly userPermissions = computed<Set<string>>(() => {
     const roles = this.currentUser()?.roles || [];
@@ -138,6 +149,8 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
     new MatTableDataSource<ArchivePatientRequestCostAssistanceTableRow>([]);
 
   constructor() {
+    this.configureDataSource();
+
     effect(
       () => {
         const archiveSort = this.archiveSort();
@@ -156,7 +169,6 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
   }
 
   ngOnDestroy(): void {
-    this.loadingDialog?.close();
     this.costAssistancesChannel.close();
   }
 
@@ -192,8 +204,8 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
     this.openDialog(
       PatientRequestDetailComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.defaultDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight,
+      PAGE_CONFIG.dialogs.defaultWidth,
+      PAGE_CONFIG.dialogs.defaultHeight,
       false
     );
   }
@@ -202,7 +214,7 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
     this.openDialog(
       PatientRequestMoveFromArchiveComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.moveDialogWidth
+      PAGE_CONFIG.dialogs.moveWidth
     );
   }
 
@@ -210,13 +222,30 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
     this.openDialog(
       PatientRequestRequirementComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.requirementDialogWidth
+      PAGE_CONFIG.dialogs.requirementWidth
     );
   }
 
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private configureDataSource(): void {
+    this.archivedDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type ?? '';
+        case 'responsible':
+          return item.responsible;
+        default:
+          return '';
+      }
+    };
+  }
+
   private fetchArchivePatientRequests(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -224,19 +253,22 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
       .getArchivePatientRequests()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: PatientRequest[]) => {
-          const rawData = response || [];
+          const rawData = response ?? [];
           this.archivedDataSource.data = rawData.map((item) => this.mapPatientRequestRow(item));
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.archivedDataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.loadError
+          );
         },
       });
   }
@@ -250,34 +282,34 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
   }
 
   private mapPatientRequestRow(item: PatientRequest): ArchivePatientRequestCostAssistanceTableRow {
-    const rawName = item.report?.patient_care?.patient?.name?.trim() || '-';
-    const rawResponsible = item.cost_assistance_professional?.name?.trim() || '-';
+    const rawName = item.report?.patient_care?.patient?.name?.trim() || PAGE_CONFIG.emptyValue;
+    const rawResponsible = item.cost_assistance_professional?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: item.report?.patient_care?.patient?.cns || '-',
-      type: item.type || '-',
+      cns: item.report?.patient_care?.patient?.cns || PAGE_CONFIG.emptyValue,
+      type: item.type?.trim() || PAGE_CONFIG.emptyValue,
       responsible: this.formatResponsibleName(rawResponsible),
     };
   }
 
   private formatPatientName(name: string): string {
-    if (name === '-' || name.length <= PAGE_CONFIG.patientNameMaxLength) {
-      return name;
+    if (!name || name === PAGE_CONFIG.emptyValue || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name || PAGE_CONFIG.emptyValue;
     }
     return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
   }
 
   private formatResponsibleName(name: string): string {
-    if (name === '-') return name;
+    if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: PAGE_CONFIG.loadingDialogHeight,
+      height: PAGE_CONFIG.dialogs.loadingHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -286,8 +318,8 @@ export class ArchivePatientRequestCostAssistancesPage implements OnInit, OnDestr
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientRequestDialogData,
-    width: string = PAGE_CONFIG.defaultDialogWidth,
-    height: string = PAGE_CONFIG.defaultDialogHeight,
+    width: string = PAGE_CONFIG.dialogs.defaultWidth,
+    height: string = PAGE_CONFIG.dialogs.defaultHeight,
     requiresRefresh = true
   ): void {
     this.dialog

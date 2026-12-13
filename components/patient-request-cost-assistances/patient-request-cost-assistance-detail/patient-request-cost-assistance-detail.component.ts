@@ -1,5 +1,5 @@
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
@@ -9,7 +9,16 @@ import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 // Services, Models & Interfaces
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 
-export type PatientRequestCostAssistanceDetailDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  notInformedLabel: 'Não informado',
+  patientLabel: 'Paciente',
+  escortLabel: 'Acompanhante',
+} as const;
+
+type PatientRequestCostAssistanceDetailDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
 };
 
@@ -43,16 +52,19 @@ export class PatientRequestCostAssistanceDetailComponent {
   );
 
   // ==========================================
-  // Helpers e Métodos de Exibição
+  // Propriedades e Estado Reativo
   // ==========================================
+  protected readonly costAssistance = computed<PatientRequestCostAssistance | null>(
+    () => this.data?.cost_assistance ?? null
+  );
 
   /**
    * Obtém o nome formatado do passageiro vinculado (Paciente ou Acompanhante).
    */
-  protected get passengerName(): string {
-    const passengerRelation = this.data?.cost_assistance?.passenger;
+  protected readonly passengerName = computed<string>(() => {
+    const passengerRelation = this.costAssistance()?.passenger;
     if (!passengerRelation) {
-      return 'Não informado';
+      return COMPONENT_CONFIG.notInformedLabel;
     }
 
     const isPatient = Boolean(passengerRelation.is_patient);
@@ -62,18 +74,20 @@ export class PatientRequestCostAssistanceDetailComponent {
         : passengerRelation.escort
     ) as PassengerEntityWithFullName | undefined;
 
-    return entity?.name ?? entity?.full_name ?? 'Não informado';
-  }
+    return entity?.name ?? entity?.full_name ?? COMPONENT_CONFIG.notInformedLabel;
+  });
 
   /**
    * Obtém o rótulo do tipo/vínculo do passageiro (Paciente ou Acompanhante).
    */
-  protected get passengerTypeLabel(): string | null {
-    const passengerRelation = this.data?.cost_assistance?.passenger;
+  protected readonly passengerTypeLabel = computed<string | null>(() => {
+    const passengerRelation = this.costAssistance()?.passenger;
     if (!passengerRelation) {
       return null;
     }
 
-    return Boolean(passengerRelation.is_patient) ? 'Paciente' : 'Acompanhante';
-  }
+    return Boolean(passengerRelation.is_patient)
+      ? COMPONENT_CONFIG.patientLabel
+      : COMPONENT_CONFIG.escortLabel;
+  });
 }

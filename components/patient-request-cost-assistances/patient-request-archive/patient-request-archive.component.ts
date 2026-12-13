@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
@@ -13,12 +14,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  notInformedLabel: 'Não informado',
+  invalidIdErrorMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Solicitação arquivada com sucesso!',
+  errorMessage: 'Erro ao tentar arquivar a solicitação.',
 } as const;
 
-export type PatientRequestArchiveDialogData = {
+type PatientRequestArchiveDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -54,6 +62,15 @@ export class PatientRequestArchiveComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly patientRequestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name ??
+      COMPONENT_CONFIG.notInformedLabel
+  );
+
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
@@ -62,20 +79,13 @@ export class PatientRequestArchiveComponent implements OnDestroy {
   }
 
   // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected readonly patientName = computed(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
-  );
-
-  // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientRequestId = this.data?.patient_request?.id;
+    const patientRequestId = this.patientRequestId();
 
     if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdErrorMessage);
       return;
     }
 
@@ -94,14 +104,15 @@ export class PatientRequestArchiveComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação arquivada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar arquivar a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

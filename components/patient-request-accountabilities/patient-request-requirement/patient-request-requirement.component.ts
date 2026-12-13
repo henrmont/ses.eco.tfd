@@ -9,7 +9,14 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequest } from '../../../models/patient-request.model';
 
-export type PatientRequestRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  validAccountabilityRequirementLabel: 'Prestação de contas válida cadastrada',
+} as const;
+
+type PatientRequestRequirementDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -54,7 +61,7 @@ export class PatientRequestRequirementComponent {
 
     return [
       {
-        label: 'Prestação de contas válida cadastrada',
+        label: COMPONENT_CONFIG.validAccountabilityRequirementLabel,
         fulfilled: Boolean(request.accountability_status),
       },
     ];

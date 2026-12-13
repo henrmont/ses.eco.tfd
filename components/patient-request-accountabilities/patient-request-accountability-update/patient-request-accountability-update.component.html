@@ -48,7 +48,7 @@
       @if (isSubmitting()) {
         <mat-spinner [diameter]="20"></mat-spinner>
       }
-      Atualizar
+      <span>{{ isSubmitting() ? 'Atualizando...' : 'Atualizar' }}</span>
     </div>
   </button>
 </mat-dialog-actions>

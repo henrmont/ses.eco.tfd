@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -36,13 +38,19 @@ import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   minAmount: 1,
+  successMessage: 'Diária adicionada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao vincular a diária.',
+  loadOptionsErrorMessage: 'Falha ao carregar as opções de diária.',
 } as const;
 
-export type CostAssistanceDailyCreateDialogData = {
+type CostAssistanceDailyCreateDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
 };
 
@@ -58,8 +66,8 @@ interface ErrorMessage {
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
@@ -96,6 +104,10 @@ export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingOptions = signal<boolean>(true);
 
+  protected readonly costAssistanceId = computed<number | null>(
+    () => this.data?.cost_assistance?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
@@ -112,13 +124,11 @@ export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   constructor() {
     effect(() => {
-      const submitting = this.isSubmitting();
-
       if (!this.createCostAssistanceDailyForm) {
         return;
       }
 
-      if (submitting) {
+      if (this.isSubmitting()) {
         this.createCostAssistanceDailyForm.disable({ emitEvent: false });
       } else {
         this.createCostAssistanceDailyForm.enable({ emitEvent: false });
@@ -142,7 +152,7 @@ export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const costAssistanceId = this.data?.cost_assistance?.id;
+    const costAssistanceId = this.costAssistanceId();
 
     if (this.createCostAssistanceDailyForm.invalid || !costAssistanceId) {
       this.createCostAssistanceDailyForm.markAllAsTouched();
@@ -166,14 +176,15 @@ export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária adicionada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao vincular a diária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -207,7 +218,7 @@ export class CostAssistanceDailyCreateComponent implements OnInit, OnDestroy {
           this.dailyCostsOptions.set(items);
         },
         error: () => {
-          this.messageService.showMessage('Falha ao carregar as opções de diária.');
+          this.messageService.showMessage(COMPONENT_CONFIG.loadOptionsErrorMessage);
         },
       });
   }

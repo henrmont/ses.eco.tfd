@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,12 +22,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Solicitação retirada do arquivo com sucesso!',
+  errorMessage: 'Erro ao tentar retirar a solicitação do arquivo.',
 } as const;
 
-export type PatientRequestMoveFromArchiveDialogData = {
+type PatientRequestMoveFromArchiveDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -63,7 +71,13 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
 
   protected readonly patientName = computed<string>(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
+  );
+
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
   );
 
   // ==========================================
@@ -77,10 +91,10 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const requestId = this.data?.patient_request?.id;
+    const requestId = this.requestId();
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdMessage);
       return;
     }
 
@@ -99,14 +113,15 @@ export class PatientRequestMoveFromArchiveComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação retirada do arquivo com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar retirar a solicitação do arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

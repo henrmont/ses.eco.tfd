@@ -1,10 +1,12 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -36,13 +38,20 @@ import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
   minAmount: 1,
+  missingAccountabilityErrorMessage: 'Prestação de contas não encontrada.',
+  successMessage: 'Diária adicionada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao vincular a diária.',
+  loadOptionsErrorMessage: 'Falha ao carregar as opções de diária.',
 } as const;
 
-export type AccountabilityDailyCreateDialogData = {
+type AccountabilityDailyCreateDialogData = {
   accountability?: PatientRequestAccountability;
 };
 
@@ -96,6 +105,10 @@ export class AccountabilityDailyCreateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingOptions = signal<boolean>(true);
 
+  private readonly accountabilityId = computed<number | null>(
+    () => this.data?.accountability?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
@@ -142,10 +155,15 @@ export class AccountabilityDailyCreateComponent implements OnInit, OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const accountabilityId = this.data?.accountability?.id;
-
-    if (this.createAccountabilityDailyForm.invalid || !accountabilityId) {
+    if (this.createAccountabilityDailyForm.invalid) {
       this.createAccountabilityDailyForm.markAllAsTouched();
+      return;
+    }
+
+    const currentAccountabilityId = this.accountabilityId();
+
+    if (!currentAccountabilityId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingAccountabilityErrorMessage);
       return;
     }
 
@@ -158,7 +176,7 @@ export class AccountabilityDailyCreateComponent implements OnInit, OnDestroy {
     const payload = this.createAccountabilityDailyForm.getRawValue();
 
     this.accountabilityService
-      .createAccountabilityDaily(accountabilityId, payload)
+      .createAccountabilityDaily(currentAccountabilityId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -166,14 +184,15 @@ export class AccountabilityDailyCreateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária adicionada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao vincular a diária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -206,8 +225,10 @@ export class AccountabilityDailyCreateComponent implements OnInit, OnDestroy {
           const items = Array.isArray(response) ? response : response?.data || [];
           this.dailyCostsOptions.set(items);
         },
-        error: () => {
-          this.messageService.showMessage('Falha ao carregar as opções de diária.');
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadOptionsErrorMessage
+          );
         },
       });
   }

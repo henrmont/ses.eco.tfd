@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -27,16 +28,23 @@ import { Professionals } from '../../../enums/professionals';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  fallbackProfessionalName: 'Não informado',
+  invalidIdErrorMessage: 'Identificador da solicitação ou perfil inválido.',
+  successMessage: 'Solicitação devolvida com sucesso!',
+  errorMessage: 'Erro ao tentar devolver a solicitação.',
 } as const;
 
-export type PatientRequestUndoDialogData = {
+type PatientRequestUndoDialogData = {
   patient_request?: PatientRequest;
 };
 
-export interface DestinationOption {
+interface DestinationOption {
   value: string;
   label: string;
 }
@@ -83,6 +91,10 @@ export class PatientRequestUndoComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     reason: [
       { type: 'required', message: 'A justificativa do retorno é obrigatória.' },
@@ -103,26 +115,28 @@ export class PatientRequestUndoComponent implements OnDestroy {
       return [];
     }
 
+    const fallbackName = COMPONENT_CONFIG.fallbackProfessionalName;
+
     return [
       {
         value: 'user',
-        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.CADASTRO} (${request.report?.patient_care?.user?.professional?.name ?? fallbackName})`,
       },
       {
         value: 'owner',
-        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ADMINISTRATIVO} (${request.owner_professional?.name ?? fallbackName})`,
       },
       {
         value: 'social',
-        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.ASSISTENTE_SOCIAL} (${request.social_professional?.name ?? fallbackName})`,
       },
       {
         value: 'medical',
-        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.MEDICO} (${request.medical_professional?.name ?? fallbackName})`,
       },
       {
         value: 'travel',
-        label: `${Professionals.PASSAGEM} (${request.travel_professional?.name ?? 'Não informado'})`,
+        label: `${Professionals.PASSAGEM} (${request.travel_professional?.name ?? fallbackName})`,
       },
     ];
   });
@@ -160,10 +174,10 @@ export class PatientRequestUndoComponent implements OnDestroy {
       return;
     }
 
-    const requestId = this.data?.patient_request?.id;
+    const currentRequestId = this.requestId();
 
-    if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação ou perfil inválido.');
+    if (!currentRequestId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdErrorMessage);
       return;
     }
 
@@ -171,7 +185,7 @@ export class PatientRequestUndoComponent implements OnDestroy {
     const payload = this.undoForm.getRawValue();
 
     this.costAssistanceService
-      .undoPatientRequest(requestId, payload)
+      .undoPatientRequest(currentRequestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -179,14 +193,15 @@ export class PatientRequestUndoComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação devolvida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar devolver a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

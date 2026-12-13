@@ -9,7 +9,18 @@ import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 // Services, Models & Interfaces
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 
-export type PatientRequestAccountabilityDetailDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  fallbackValue: 'Não informado',
+  currencyCode: 'BRL',
+  currencyDisplay: 'symbol',
+  currencyDigitsInfo: '1.2-2',
+  dateFormat: 'dd/MM/yyyy',
+} as const;
+
+type PatientRequestAccountabilityDetailDialogData = {
   accountability?: PatientRequestAccountability;
 };
 
@@ -38,9 +49,22 @@ export class PatientRequestAccountabilityDetailComponent {
   );
 
   // ==========================================
+  // Propriedades e Estado Reativo
+  // ==========================================
+  protected readonly fallbackValue = COMPONENT_CONFIG.fallbackValue;
+  protected readonly currencyCode = COMPONENT_CONFIG.currencyCode;
+  protected readonly currencyDisplay = COMPONENT_CONFIG.currencyDisplay;
+  protected readonly currencyDigitsInfo = COMPONENT_CONFIG.currencyDigitsInfo;
+  protected readonly dateFormat = COMPONENT_CONFIG.dateFormat;
+
+  // ==========================================
   // Propriedades Computadas
   // ==========================================
   protected readonly accountability = computed<PatientRequestAccountability | null>(
     () => this.data?.accountability ?? null
+  );
+
+  protected readonly accountabilityDailies = computed(
+    () => this.accountability()?.accountability_dailies ?? []
   );
 }

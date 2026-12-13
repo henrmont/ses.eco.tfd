@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -13,12 +14,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  notAvailableLabel: 'Informação de retorno não disponível.',
+  invalidIdErrorMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Retorno da solicitação finalizado com sucesso!',
+  errorMessage: 'Erro ao tentar finalizar o retorno da solicitação.',
 } as const;
 
-export type PatientRequestFinishBackDialogData = {
+type PatientRequestFinishBackDialogData = {
   patient_request?: PatientRequest;
   back_to_cost_assistance?: string;
 };
@@ -55,6 +63,15 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly patientRequestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+  protected readonly backToCostAssistance = computed<string>(
+    () =>
+      this.data?.patient_request?.back_to_cost_assistance ??
+      COMPONENT_CONFIG.notAvailableLabel
+  );
+
   // ==========================================
   // Ciclo de Vida (Hooks)
   // ==========================================
@@ -63,23 +80,13 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
   }
 
   // ==========================================
-  // Getters para Facilitação do Template
-  // ==========================================
-  protected get backToCostAssistance(): string {
-    return (
-      this.data?.patient_request?.back_to_cost_assistance ||
-      'Informação de retorno não disponível.'
-    );
-  }
-
-  // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const requestId = this.data?.patient_request?.id;
+    const requestId = this.patientRequestId();
 
     if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdErrorMessage);
       return;
     }
 
@@ -98,14 +105,15 @@ export class PatientRequestFinishBackComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Retorno da solicitação finalizado com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar finalizar o retorno da solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

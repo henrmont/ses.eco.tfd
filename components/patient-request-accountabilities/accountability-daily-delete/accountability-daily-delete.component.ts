@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,12 +22,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  fallbackDailyName: 'Não informado',
+  missingIdErrorMessage: 'Identificador da diária não encontrado.',
+  successMessage: 'Diária removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a diária.',
 } as const;
 
-export type AccountabilityDailyDeleteDialogData = {
+type AccountabilityDailyDeleteDialogData = {
   accountability_daily?: AccountabilityDaily;
 };
 
@@ -63,7 +71,13 @@ export class AccountabilityDailyDeleteComponent implements OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
 
   protected readonly dailyName = computed<string>(
-    () => this.data?.accountability_daily?.daily_cost?.name ?? 'Não informado'
+    () =>
+      this.data?.accountability_daily?.daily_cost?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackDailyName
+  );
+
+  private readonly dailyId = computed<number | null>(
+    () => this.data?.accountability_daily?.id ?? null
   );
 
   // ==========================================
@@ -77,10 +91,10 @@ export class AccountabilityDailyDeleteComponent implements OnDestroy {
   // Métodos de Ação
   // ==========================================
   protected onSubmit(): void {
-    const dailyId = this.data?.accountability_daily?.id;
+    const currentDailyId = this.dailyId();
 
-    if (!dailyId) {
-      this.messageService.showMessage('Identificador da diária não encontrado.');
+    if (!currentDailyId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -91,7 +105,7 @@ export class AccountabilityDailyDeleteComponent implements OnDestroy {
     this.isSubmitting.set(true);
 
     this.accountabilityService
-      .deleteAccountabilityDaily(dailyId)
+      .deleteAccountabilityDaily(currentDailyId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -99,15 +113,15 @@ export class AccountabilityDailyDeleteComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária removida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError =
-            err?.error?.message || 'Ocorreu um erro ao tentar remover a diária.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

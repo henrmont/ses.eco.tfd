@@ -1,35 +1,35 @@
-// src/app/tfd/components/patient-request-accountabilities/patient-request-requirement/patient-request-requirement.component.spec.ts
+// patient-request-requirement.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestRequirementComponent,
-  PatientRequestRequirementDialogData,
-} from './patient-request-requirement.component';
 import { PatientRequest } from '../../../models/patient-request.model';
+import { PatientRequestRequirementComponent } from './patient-request-requirement.component';
+
+interface PatientRequestRequirementDialogData {
+  patient_request?: PatientRequest;
+}
 
 describe('PatientRequestRequirementComponent', () => {
   let component: PatientRequestRequirementComponent;
   let fixture: ComponentFixture<PatientRequestRequirementComponent>;
 
+  const mockPatientRequest = {
+    id: 77,
+    accountability_status: true,
+  } as unknown as PatientRequest;
+
   const baseDialogData: PatientRequestRequirementDialogData = {
-    patient_request: {
-      id: 55,
-      accountability_status: 'valid',
-    } as unknown as PatientRequest,
+    patient_request: mockPatientRequest,
   };
 
   async function createComponent(
-    dialogData: PatientRequestRequirementDialogData | null = baseDialogData
+    dialogData: PatientRequestRequirementDialogData | null
   ): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestRequirementComponent],
-        providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
-          { provide: MAT_DIALOG_DATA, useValue: dialogData },
-        ],
+        providers: [{ provide: MAT_DIALOG_DATA, useValue: dialogData }],
       })
       .overrideComponent(PatientRequestRequirementComponent, {
         set: { template: '' },
@@ -42,57 +42,65 @@ describe('PatientRequestRequirementComponent', () => {
   }
 
   beforeEach(async () => {
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente e marcar "Prestação de contas válida cadastrada" como fulfilled quando houver accountability_status', () => {
+  it('deve criar o componente e expor os dados da solicitação', () => {
     expect(component).toBeTruthy();
-    expect(component['requirements']()).toEqual([
-      {
-        label: 'Prestação de contas válida cadastrada',
-        fulfilled: true,
-      },
-    ]);
+    expect(component['data']).toEqual(baseDialogData);
+    expect(component['rawData']()).toEqual(mockPatientRequest);
   });
 
-  it('deve marcar "Prestação de contas válida cadastrada" como false quando accountability_status estiver vazio ou ausente', async () => {
-    await createComponent({
-      patient_request: {
-        id: 56,
-        accountability_status: null,
-      } as unknown as PatientRequest,
+  describe('requirements()', () => {
+    it('deve marcar o requisito como cumprido quando accountability_status for true', () => {
+      expect(component['requirements']()).toEqual([
+        { label: 'Prestação de contas válida cadastrada', fulfilled: true },
+      ]);
     });
 
-    expect(component['requirements']()).toEqual([
-      {
-        label: 'Prestação de contas válida cadastrada',
-        fulfilled: false,
-      },
-    ]);
+    it.each([
+      ['accountability_status = 1', 1],
+      ['accountability_status = "1"', '1'],
+    ])('deve marcar o requisito como cumprido quando %s', async (_label, value) => {
+      await createComponent({
+        patient_request: { id: 1, accountability_status: value } as unknown as PatientRequest,
+      });
 
-    await createComponent({
-      patient_request: {
-        id: 57,
-      } as unknown as PatientRequest,
+      expect(component['requirements']()).toEqual([
+        { label: 'Prestação de contas válida cadastrada', fulfilled: true },
+      ]);
     });
 
-    expect(component['requirements']()).toEqual([
-      {
-        label: 'Prestação de contas válida cadastrada',
-        fulfilled: false,
-      },
-    ]);
-  });
+    it.each([
+      ['accountability_status = false', { id: 1, accountability_status: false }],
+      ['accountability_status = 0', { id: 1, accountability_status: 0 }],
+      ['accountability_status = null', { id: 1, accountability_status: null }],
+      ['accountability_status ausente', { id: 1 }],
+    ])(
+      'deve marcar o requisito como não cumprido quando %s',
+      async (_label, patientRequest) => {
+        await createComponent({ patient_request: patientRequest as unknown as PatientRequest });
 
-  it('deve retornar lista vazia de requisitos quando patient_request ou MAT_DIALOG_DATA estiver ausente', async () => {
-    await createComponent({});
-    expect(component['requirements']()).toEqual([]);
+        expect(component['requirements']()).toEqual([
+          { label: 'Prestação de contas válida cadastrada', fulfilled: false },
+        ]);
+      }
+    );
 
-    await createComponent(null);
-    expect(component['requirements']()).toEqual([]);
+    it.each([
+      ['dados sem patient_request', {}],
+      ['patient_request nulo', { patient_request: null }],
+      ['MAT_DIALOG_DATA nulo', null],
+    ])('deve retornar lista vazia quando %s', async (_label, dialogData) => {
+      await createComponent(dialogData as PatientRequestRequirementDialogData | null);
+
+      expect(component['rawData']()).toBeNull();
+      expect(component['requirements']()).toEqual([]);
+    });
   });
 });

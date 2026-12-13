@@ -1,9 +1,11 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -21,12 +23,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdErrorMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Status de sobrestamento atualizado!',
+  errorMessage: 'Ocorreu um erro operacional ao atualizar o sobrestamento.',
 } as const;
 
-export type PatientRequestHaltedDialogData = {
+type PatientRequestHaltedDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -59,9 +68,23 @@ export class PatientRequestHaltedComponent implements OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Estados Reativos via Signals
+  // Estados Reativos via Signals e Computed
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly isBookmark = computed<boolean>(
+    () => Boolean(this.data?.patient_request?.is_accountability_bookmark)
+  );
+
+  protected readonly patientName = computed<string>(
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
+  );
+
+  private readonly patientRequestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -77,10 +100,10 @@ export class PatientRequestHaltedComponent implements OnDestroy {
    * Dispara a requisição para paralisar/sobrestar a prestação de contas da solicitação do paciente.
    */
   protected onSubmit(): void {
-    const patientRequestId = this.data?.patient_request?.id;
+    const currentPatientRequestId = this.patientRequestId();
 
-    if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+    if (!currentPatientRequestId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdErrorMessage);
       return;
     }
 
@@ -91,7 +114,7 @@ export class PatientRequestHaltedComponent implements OnDestroy {
     this.isSubmitting.set(true);
 
     this.accountabilityService
-      .haltedPatientRequest(patientRequestId)
+      .haltedPatientRequest(currentPatientRequestId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -99,15 +122,15 @@ export class PatientRequestHaltedComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Status de sobrestamento atualizado!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError =
-            'Ocorreu um erro operacional ao atualizar o sobrestamento.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

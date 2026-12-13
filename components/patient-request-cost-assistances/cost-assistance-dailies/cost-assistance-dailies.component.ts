@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe } from '@angular/common';
@@ -8,7 +9,6 @@ import {
   OnDestroy,
   OnInit,
   computed,
-  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -23,30 +23,37 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-// Core, Models e Serviços
+// Core, Models & Services
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { CostAssistanceDaily } from '../../../models/cost-assistance-daily.model';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// Modais do Contexto de Diárias
+// Dialog Components
 import { CostAssistanceDailyCreateComponent } from '../cost-assistance-daily-create/cost-assistance-daily-create.component';
 import { CostAssistanceDailyDeleteComponent } from '../cost-assistance-daily-delete/cost-assistance-daily-delete.component';
 import { CostAssistanceDailyUpdateComponent } from '../cost-assistance-daily-update/cost-assistance-daily-update.component';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  loadErrorMessage: 'Não foi possível carregar as diárias da ajuda de custo.',
+  defaultDialogWidth: '500px',
+  defaultDialogHeight: 'auto',
+  deleteDialogWidth: '400px',
 } as const;
 
-export type CostAssistanceDailiesDialogData = {
+type CostAssistanceDailiesDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
   cost_assistance_daily?: CostAssistanceDaily;
   roles?: Role[];
 };
 
-export interface MappedCostAssistanceDaily extends CostAssistanceDaily {
+interface MappedCostAssistanceDaily extends CostAssistanceDaily {
   partial: number;
 }
 
@@ -56,12 +63,12 @@ export interface MappedCostAssistanceDaily extends CostAssistanceDaily {
   imports: [
     CommonModule,
     CurrencyPipe,
-    MatDialogModule,
     MatButtonModule,
-    MatTableModule,
+    MatDialogModule,
     MatIconModule,
-    MatTooltipModule,
     MatProgressSpinnerModule,
+    MatTableModule,
+    MatTooltipModule,
   ],
   templateUrl: './cost-assistance-dailies.component.html',
   styleUrl: './cost-assistance-dailies.component.scss',
@@ -93,37 +100,26 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
     'partial',
     'actions',
   ];
-  protected readonly dailiesList = signal<CostAssistanceDaily[]>([]);
-  protected readonly isLoading = signal<boolean>(true);
+  private readonly dailiesRows = signal<MappedCostAssistanceDaily[]>([]);
   protected readonly dataSource = new MatTableDataSource<MappedCostAssistanceDaily>([]);
+  protected readonly isLoading = signal<boolean>(true);
 
-  protected readonly mappedDailies = computed<MappedCostAssistanceDaily[]>(() =>
-    this.dailiesList().map((item: CostAssistanceDaily) => ({
-      ...item,
-      partial: (Number(item.amount) || 0) * (Number(item.daily_cost?.value) || 0),
-    }))
+  protected readonly costAssistance = computed(() => this.data?.cost_assistance ?? null);
+  protected readonly costAssistanceId = computed<number | null>(
+    () => this.costAssistance()?.id ?? null
   );
+  protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
 
   protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.dailiesList().length > 0 ? this.displayedColumns : []
+    this.dailiesRows().length > 0 ? this.displayedColumns : []
   );
 
   protected readonly totalValue = computed<number>(() =>
-    this.mappedDailies().reduce((acc: number, item: MappedCostAssistanceDaily) => acc + item.partial, 0)
+    this.dailiesRows().reduce(
+      (acc: number, item: MappedCostAssistanceDaily) => acc + item.partial,
+      0
+    )
   );
-
-  private readonly costAssistanceId = computed<number | null>(
-    () => this.data?.cost_assistance?.id ?? null
-  );
-
-  // ==========================================
-  // Construtor
-  // ==========================================
-  constructor() {
-    effect(() => {
-      this.dataSource.data = this.mappedDailies();
-    });
-  }
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -138,23 +134,21 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Avaliação de Permissões
+  // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
-    const roles = this.data?.roles || [];
-    return !roles.some((role: Role) =>
+    return !this.roles().some((role: Role) =>
       role?.permissions?.some((p) => p?.name === permissionName)
     );
   }
 
-  // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
-  // ==========================================
   protected costAssistanceDailyCreate(): void {
     this.openDialog(
       CostAssistanceDailyCreateComponent,
-      { cost_assistance: this.data?.cost_assistance },
-      '500px'
+      { cost_assistance: this.costAssistance() ?? undefined },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -162,7 +156,9 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
     this.openDialog(
       CostAssistanceDailyUpdateComponent,
       { cost_assistance_daily: costAssistanceDaily },
-      '500px'
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -170,7 +166,9 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
     this.openDialog(
       CostAssistanceDailyDeleteComponent,
       { cost_assistance_daily: costAssistanceDaily },
-      '400px'
+      COMPONENT_CONFIG.deleteDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -198,14 +196,25 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: CostAssistanceDaily[] | { data?: CostAssistanceDaily[] }) => {
           const items = Array.isArray(response) ? response : response?.data || [];
-          this.dailiesList.set(items);
+          const mapped = this.mapDailies(items);
+          this.dailiesRows.set(mapped);
+          this.dataSource.data = [...mapped];
         },
-        error: (err: { error?: { message?: string } }) => {
-          this.dailiesList.set([]);
-          const fallbackError = 'Não foi possível carregar as diárias da ajuda de custo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.dailiesRows.set([]);
+          this.dataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
+  }
+
+  private mapDailies(items: CostAssistanceDaily[]): MappedCostAssistanceDaily[] {
+    return items.map((item: CostAssistanceDaily) => ({
+      ...item,
+      partial: (Number(item.amount) || 0) * (Number(item.daily_cost?.value) || 0),
+    }));
   }
 
   private setupBroadcastChannel(): void {
@@ -219,8 +228,8 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: CostAssistanceDailiesDialogData,
-    width = '500px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog
@@ -235,7 +244,7 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result: unknown) => {
-        if (result && requiresRefresh) {
+        if (result !== false && result !== undefined && requiresRefresh) {
           this.handleDailyChange();
         }
       });

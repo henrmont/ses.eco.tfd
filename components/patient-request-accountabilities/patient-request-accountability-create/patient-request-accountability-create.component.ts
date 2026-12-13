@@ -1,10 +1,12 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -33,12 +35,18 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  missingRequestErrorMessage: 'Solicitação não encontrada.',
+  successMessage: 'Prestação de contas criada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao criar a prestação de contas.',
 } as const;
 
-export type PatientRequestAccountabilityCreateDialogData = {
+type PatientRequestAccountabilityCreateDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -88,6 +96,10 @@ export class PatientRequestAccountabilityCreateComponent implements OnInit, OnDe
   protected createAccountabilityForm!: FormGroup;
   protected readonly isSubmitting = signal<boolean>(false);
 
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -129,10 +141,15 @@ export class PatientRequestAccountabilityCreateComponent implements OnInit, OnDe
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const requestId = this.data?.patient_request?.id;
-
-    if (this.createAccountabilityForm.invalid || !requestId) {
+    if (this.createAccountabilityForm.invalid) {
       this.createAccountabilityForm.markAllAsTouched();
+      return;
+    }
+
+    const currentRequestId = this.requestId();
+
+    if (!currentRequestId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingRequestErrorMessage);
       return;
     }
 
@@ -145,7 +162,7 @@ export class PatientRequestAccountabilityCreateComponent implements OnInit, OnDe
     const payload = this.createAccountabilityForm.getRawValue();
 
     this.accountabilityService
-      .createAccountability(requestId, payload)
+      .createAccountability(currentRequestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -153,14 +170,15 @@ export class PatientRequestAccountabilityCreateComponent implements OnInit, OnDe
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Prestação de contas criada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao criar a prestação de contas.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

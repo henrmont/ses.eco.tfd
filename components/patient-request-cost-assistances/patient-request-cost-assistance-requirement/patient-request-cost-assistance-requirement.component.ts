@@ -9,7 +9,18 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 
-export type PatientRequestCostAssistanceRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  creditorLabel: 'Credor (Paciente ou Acompanhante)',
+  bankLabel: 'Banco',
+  agencyLabel: 'Agência',
+  accountLabel: 'Conta',
+  dailiesLabel: 'Diárias cadastradas',
+} as const;
+
+type PatientRequestCostAssistanceRequirementDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
 };
 
@@ -41,37 +52,37 @@ export class PatientRequestCostAssistanceRequirementComponent {
   );
 
   // ==========================================
-  // Computed Properties (Consolidação de Dados)
+  // Propriedades e Estado Reativo
   // ==========================================
-  private readonly rawData = computed<PatientRequestCostAssistance | null>(
+  private readonly costAssistance = computed<PatientRequestCostAssistance | null>(
     () => this.data?.cost_assistance ?? null
   );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
-    const costAssistance = this.rawData();
+    const costAssistance = this.costAssistance();
     if (!costAssistance) {
       return [];
     }
 
     return [
       {
-        label: 'Credor (Paciente ou Acompanhante)',
+        label: COMPONENT_CONFIG.creditorLabel,
         fulfilled: this.hasValue(costAssistance.passenger),
       },
       {
-        label: 'Banco',
+        label: COMPONENT_CONFIG.bankLabel,
         fulfilled: this.hasValue(costAssistance.bank),
       },
       {
-        label: 'Agência',
+        label: COMPONENT_CONFIG.agencyLabel,
         fulfilled: this.hasValue(costAssistance.agency),
       },
       {
-        label: 'Conta',
+        label: COMPONENT_CONFIG.accountLabel,
         fulfilled: this.hasValue(costAssistance.account),
       },
       {
-        label: 'Diárias cadastradas',
+        label: COMPONENT_CONFIG.dailiesLabel,
         fulfilled:
           Array.isArray(costAssistance.cost_assistance_dailies) &&
           costAssistance.cost_assistance_dailies.length > 0,
@@ -80,7 +91,7 @@ export class PatientRequestCostAssistanceRequirementComponent {
   });
 
   // ==========================================
-  // Métodos Auxiliares Privados
+  // Métodos Privados / Auxiliares
   // ==========================================
   private hasValue(value?: unknown): boolean {
     if (value == null) {

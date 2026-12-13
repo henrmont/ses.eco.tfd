@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -35,21 +36,29 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   initialLabel: 'Inicial',
   complementLabel: 'Complemento',
+  patientLabel: 'Paciente',
+  escortLabel: 'Acompanhante',
+  passengerFallbackPrefix: 'Passageiro',
+  successMessage: 'Ajuda de custo criada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao criar a ajuda de custo.',
 } as const;
 
-export interface UnifiedPassengerOption {
+interface UnifiedPassengerOption {
   id: number;
   name: string;
   isPatient: boolean;
   typeLabel: string;
 }
 
-export type PatientRequestCostAssistanceCreateDialogData = {
+type PatientRequestCostAssistanceCreateDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -71,8 +80,8 @@ interface PassengerEntityWithFullName {
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
-    MatDialogModule,
     MatButtonModule,
+    MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
     MatProgressSpinnerModule,
@@ -105,9 +114,14 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDe
   // ==========================================
   protected createCostAssistanceForm!: FormGroup;
 
-  // Signal para guardar o estado de has_initial_cost_assistance vindo da requisição
   protected readonly hasInitialCostAssistance = signal<boolean>(
     Boolean(this.data?.patient_request?.has_initial_cost_assistance)
+  );
+  protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
+  protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly patientRequestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
   );
 
   /**
@@ -119,9 +133,6 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDe
       ? COMPONENT_CONFIG.complementLabel
       : COMPONENT_CONFIG.initialLabel
   );
-
-  protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
-  protected readonly isSubmitting = signal<boolean>(false);
 
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
@@ -176,7 +187,7 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDe
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const requestId = this.data?.patient_request?.id;
+    const requestId = this.patientRequestId();
 
     if (this.createCostAssistanceForm.invalid || !requestId) {
       this.createCostAssistanceForm.markAllAsTouched();
@@ -200,15 +211,16 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDe
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Ajuda de custo criada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.hasInitialCostAssistance.set(true);
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao criar a ajuda de custo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -250,9 +262,14 @@ export class PatientRequestCostAssistanceCreateComponent implements OnInit, OnDe
           if (!mapPassengers.has(mapKey)) {
             mapPassengers.set(mapKey, {
               id: item.id,
-              name: entity.name || entity.full_name || `Passageiro ${entity.id}`,
+              name:
+                entity.name ||
+                entity.full_name ||
+                `${COMPONENT_CONFIG.passengerFallbackPrefix} ${entity.id}`,
               isPatient,
-              typeLabel: isPatient ? 'Paciente' : 'Acompanhante',
+              typeLabel: isPatient
+                ? COMPONENT_CONFIG.patientLabel
+                : COMPONENT_CONFIG.escortLabel,
             });
           }
         }

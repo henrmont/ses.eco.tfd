@@ -9,7 +9,17 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequest } from '../../../models/patient-request.model';
 
-export type PatientRequestRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  medicalOpinionLabel: 'Parecer médico favorável',
+  socialOpinionLabel: 'Parecer social favorável',
+  validTravelLabel: 'Passagem válida cadastrada',
+  validCostAssistanceLabel: 'Ajuda de custo válida cadastrada',
+} as const;
+
+type PatientRequestRequirementDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -40,33 +50,33 @@ export class PatientRequestRequirementComponent {
   });
 
   // ==========================================
-  // Computed Properties (Consolidação de Dados)
+  // Propriedades e Estado Reativo
   // ==========================================
-  private readonly rawData = computed<PatientRequest | null>(
+  private readonly patientRequest = computed<PatientRequest | null>(
     () => this.data?.patient_request ?? null
   );
 
   protected readonly requirements = computed<RequirementItem[]>(() => {
-    const request = this.rawData();
+    const request = this.patientRequest();
     if (!request) {
       return [];
     }
 
     return [
       {
-        label: 'Parecer médico favorável',
+        label: COMPONENT_CONFIG.medicalOpinionLabel,
         fulfilled: Boolean(request.medical_status),
       },
       {
-        label: 'Parecer social favorável',
+        label: COMPONENT_CONFIG.socialOpinionLabel,
         fulfilled: Boolean(request.social_status),
       },
       {
-        label: 'Passagem válida cadastrada',
+        label: COMPONENT_CONFIG.validTravelLabel,
         fulfilled: Boolean(request.travel_status),
       },
       {
-        label: 'Ajuda de custo válida cadastrada',
+        label: COMPONENT_CONFIG.validCostAssistanceLabel,
         fulfilled: Boolean(request.cost_assistance_status),
       },
     ];

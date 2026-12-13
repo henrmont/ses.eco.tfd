@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
@@ -33,6 +34,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { LoadingComponent } from '../../../core/components/loading-component/loading-component';
 import { Permission } from '../../../core/models/permission.model';
 import { Role } from '../../../core/models/role.model';
+import { MessageService } from '../../../core/services/message.service';
 import { PatientCare } from '../../models/patient-care.model';
 import { PatientRequest } from '../../models/patient-request.model';
 import { TfdUser as User } from '../../models/user.model';
@@ -58,16 +60,22 @@ const PAGE_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
   permissionPrefix: 'tfd/',
+  emptyValue: '-',
   pageSize: 8,
   patientNameMaxLength: 40,
   patientNamePrefixLength: 32,
   patientNameSuffixLength: 5,
-  loadingDialogHeight: '200px',
-  defaultDialogWidth: '400px',
-  defaultDialogHeight: 'auto',
-  mediumDialogWidth: '500px',
-  attachmentsDialogWidth: '600px',
-  detailDialogWidth: '1000px',
+  dialogs: {
+    loadingHeight: '200px',
+    defaultWidth: '400px',
+    defaultHeight: 'auto',
+    mediumWidth: '500px',
+    attachmentsWidth: '600px',
+    detailWidth: '1000px',
+  },
+  messages: {
+    loadError: 'Erro ao carregar solicitações de prestação de contas.',
+  },
 } as const;
 
 type PatientRequestDialogData = {
@@ -116,6 +124,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   // Injeção de Dependências
   private readonly accountabilityService = inject(PatientRequestAccountabilityService);
   private readonly authService = inject(AuthService);
+  private readonly messageService = inject(MessageService);
   private readonly dialog = inject(MatDialog);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
@@ -130,7 +139,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   // Estado e Controle Reativo
   private loadingDialog?: MatDialogRef<LoadingComponent>;
   private readonly currentUser = computed(
-    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser()) as User | null
+    () => (this.authService.currentUser?.() ?? this.authService.getCurrentUser?.()) as User | null
   );
 
   private readonly userPermissions = computed<Set<string>>(() => {
@@ -169,6 +178,8 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   protected readonly othersDataSource = new MatTableDataSource<OthersPatientRequestTableRow>([]);
 
   constructor() {
+    this.configureDataSources();
+
     effect(
       () => {
         const ownerSort = this.ownerSort();
@@ -193,7 +204,6 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.loadingDialog?.close();
     this.accountabilitiesChannel.close();
   }
 
@@ -241,8 +251,8 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestDetailComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.detailDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight,
+      PAGE_CONFIG.dialogs.detailWidth,
+      PAGE_CONFIG.dialogs.defaultHeight,
       false
     );
   }
@@ -251,8 +261,8 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestAttachmentsComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.attachmentsDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight,
+      PAGE_CONFIG.dialogs.attachmentsWidth,
+      PAGE_CONFIG.dialogs.defaultHeight,
       false
     );
   }
@@ -261,8 +271,8 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestAccountabilitiesComponent,
       { patient_request: patientRequest, roles: this.currentUser()?.roles },
-      PAGE_CONFIG.detailDialogWidth,
-      PAGE_CONFIG.defaultDialogHeight
+      PAGE_CONFIG.dialogs.detailWidth,
+      PAGE_CONFIG.dialogs.defaultHeight
     );
   }
 
@@ -270,7 +280,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestArchiveComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.defaultDialogWidth
+      PAGE_CONFIG.dialogs.defaultWidth
     );
   }
 
@@ -278,7 +288,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestHaltedComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.defaultDialogWidth
+      PAGE_CONFIG.dialogs.defaultWidth
     );
   }
 
@@ -286,7 +296,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestFinishBackComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.defaultDialogWidth
+      PAGE_CONFIG.dialogs.defaultWidth
     );
   }
 
@@ -294,7 +304,7 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestMoveFromOthersComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.defaultDialogWidth
+      PAGE_CONFIG.dialogs.defaultWidth
     );
   }
 
@@ -302,13 +312,49 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
     this.openDialog(
       PatientRequestRequirementComponent,
       { patient_request: patientRequest },
-      PAGE_CONFIG.mediumDialogWidth
+      PAGE_CONFIG.dialogs.mediumWidth
     );
   }
 
   // ==========================================
   // Métodos Privados
   // ==========================================
+  private configureDataSources(): void {
+    this.ownerDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'patient':
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type ?? '';
+        case 'consultation_date':
+          return item.consultation_date ?? '';
+        default:
+          return '';
+      }
+    };
+
+    this.othersDataSource.sortingDataAccessor = (item, property) => {
+      switch (property) {
+        case 'patient':
+        case 'name':
+          return item.name;
+        case 'cns':
+          return item.cns;
+        case 'type':
+          return item.type ?? '';
+        case 'consultation_date':
+          return item.consultation_date ?? '';
+        case 'responsible':
+          return item.responsible;
+        default:
+          return '';
+      }
+    };
+  }
+
   private fetchPatientRequests(showLoading = false): void {
     if (showLoading) this.openLoading();
 
@@ -316,15 +362,15 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
       .getPatientRequests()
       .pipe(
         finalize(() => {
-          if (showLoading && this.loadingDialog) {
-            this.loadingDialog.close();
+          if (showLoading) {
+            this.loadingDialog?.close();
           }
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (response: PatientRequest[]) => {
-          const rawData = response || [];
+          const rawData = response ?? [];
 
           this.ownerDataSource.data = rawData
             .filter((req) => req.accountability)
@@ -334,9 +380,12 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
             .filter((req) => !req.accountability)
             .map((item) => this.mapOthersPatientRequestRow(item));
         },
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.ownerDataSource.data = [];
           this.othersDataSource.data = [];
+          this.messageService.showMessage(
+            err?.error?.message || PAGE_CONFIG.messages.loadError
+          );
         },
       });
   }
@@ -350,43 +399,43 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   }
 
   private mapOwnerPatientRequestRow(item: PatientRequest): OwnerPatientRequestTableRow {
-    const rawName = item.report?.patient_care?.patient?.name?.trim() || '-';
+    const rawName = item.report?.patient_care?.patient?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: item.report?.patient_care?.patient?.cns || '-',
+      cns: item.report?.patient_care?.patient?.cns || PAGE_CONFIG.emptyValue,
     };
   }
 
   private mapOthersPatientRequestRow(item: PatientRequest): OthersPatientRequestTableRow {
-    const rawName = item.report?.patient_care?.patient?.name?.trim() || '-';
-    const rawResponsible = item.owner_professional?.name?.trim() || '-';
+    const rawName = item.report?.patient_care?.patient?.name?.trim() || PAGE_CONFIG.emptyValue;
+    const rawResponsible = item.owner_professional?.name?.trim() || PAGE_CONFIG.emptyValue;
 
     return {
       ...item,
       name: this.formatPatientName(rawName),
-      cns: item.report?.patient_care?.patient?.cns || '-',
+      cns: item.report?.patient_care?.patient?.cns || PAGE_CONFIG.emptyValue,
       responsible: this.formatResponsibleName(rawResponsible),
     };
   }
 
   private formatPatientName(name: string): string {
-    if (name === '-' || name.length <= PAGE_CONFIG.patientNameMaxLength) {
-      return name;
+    if (!name || name === PAGE_CONFIG.emptyValue || name.length <= PAGE_CONFIG.patientNameMaxLength) {
+      return name || PAGE_CONFIG.emptyValue;
     }
     return `${name.slice(0, PAGE_CONFIG.patientNamePrefixLength)} ...${name.slice(-PAGE_CONFIG.patientNameSuffixLength)}`;
   }
 
   private formatResponsibleName(name: string): string {
-    if (name === '-') return name;
+    if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
   }
 
   private openLoading(): void {
     this.loadingDialog = this.dialog.open(LoadingComponent, {
-      height: PAGE_CONFIG.loadingDialogHeight,
+      height: PAGE_CONFIG.dialogs.loadingHeight,
       disableClose: true,
       autoFocus: false,
     });
@@ -395,8 +444,8 @@ export class PatientRequestAccountabilitiesPage implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: PatientRequestDialogData,
-    width: string = PAGE_CONFIG.defaultDialogWidth,
-    height: string = PAGE_CONFIG.defaultDialogHeight,
+    width: string = PAGE_CONFIG.dialogs.defaultWidth,
+    height: string = PAGE_CONFIG.dialogs.defaultHeight,
     requiresRefresh = true
   ): void {
     this.dialog

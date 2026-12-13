@@ -4,16 +4,18 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  AccountabilityDailyDeleteComponent,
-  AccountabilityDailyDeleteDialogData,
-} from './accountability-daily-delete.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
+import { AccountabilityDailyDeleteComponent } from './accountability-daily-delete.component';
+
+type AccountabilityDailyDeleteDialogData = {
+  accountability_daily?: AccountabilityDaily;
+};
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -22,7 +24,7 @@ describe('AccountabilityDailyDeleteComponent', () => {
   let component: AccountabilityDailyDeleteComponent;
   let fixture: ComponentFixture<AccountabilityDailyDeleteComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let accountabilityServiceMock: {
     deleteAccountabilityDaily: ReturnType<typeof vi.fn>;
   };
@@ -35,19 +37,28 @@ describe('AccountabilityDailyDeleteComponent', () => {
 
   const baseDialogData: AccountabilityDailyDeleteDialogData = {
     accountability_daily: {
-      id: 91,
-      daily_cost: { name: 'Diária Completa' },
+      id: 55,
+      daily_cost: { name: '  Diária Completa  ' },
     } as unknown as AccountabilityDaily,
   };
 
   async function createComponent(
-    dialogData: AccountabilityDailyDeleteDialogData | null = baseDialogData
+    dialogData: AccountabilityDailyDeleteDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [AccountabilityDailyDeleteComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -61,18 +72,13 @@ describe('AccountabilityDailyDeleteComponent', () => {
 
     fixture = TestBed.createComponent(AccountabilityDailyDeleteComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     accountabilityServiceMock = {
       deleteAccountabilityDaily: vi.fn(),
     };
@@ -85,107 +91,120 @@ describe('AccountabilityDailyDeleteComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir BroadcastChannel e computar dailyName corretamente', async () => {
+  it('deve criar o componente, abrir o BroadcastChannel e resolver dailyName e dailyId', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
     expect(component['isSubmitting']()).toBe(false);
     expect(component['dailyName']()).toBe('Diária Completa');
+    expect(component['dailyId']()).toBe(55);
+  });
 
+  it('deve usar fallback "Não informado" para dailyName quando nome estiver ausente ou vazio', async () => {
     await createComponent({
-      accountability_daily: { id: 92 } as unknown as AccountabilityDaily,
+      accountability_daily: { id: 10, daily_cost: { name: '   ' } } as unknown as AccountabilityDaily,
     });
     expect(component['dailyName']()).toBe('Não informado');
 
+    await createComponent({});
+    expect(component['dailyName']()).toBe('Não informado');
+    expect(component['dailyId']()).toBeNull();
+
     await createComponent(null);
     expect(component['dailyName']()).toBe('Não informado');
+    expect(component['dailyId']()).toBeNull();
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Exclusão da diária (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar deleteAccountabilityDaily quando dailyId estiver ausente', async () => {
-      await createComponent(null);
+  describe('onSubmit()', () => {
+    it('não deve excluir e deve exibir mensagem quando dailyId estiver ausente', async () => {
+      await createComponent({ accountability_daily: {} as AccountabilityDaily });
 
       component['onSubmit']();
 
-      expect(accountabilityServiceMock.deleteAccountabilityDaily).not.toHaveBeenCalled();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificador da diária não encontrado.'
       );
+      expect(accountabilityServiceMock.deleteAccountabilityDaily).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve gerenciar isSubmitting, evitar disparo duplicado, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValue(pending$.asObservable());
+    it('não deve iniciar nova exclusão se já estiver submetendo', () => {
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValueOnce(response$);
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(component['isSubmitting']()).toBe(true);
+
+      component['onSubmit']();
+      expect(accountabilityServiceMock.deleteAccountabilityDaily).toHaveBeenCalledTimes(1);
+    });
+
+    it('deve excluir diária, exibir mensagem da API, notificar canal e fechar dialog no sucesso', () => {
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValueOnce(response$);
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(true);
-      expect(accountabilityServiceMock.deleteAccountabilityDaily).toHaveBeenCalledWith(91);
+      expect(accountabilityServiceMock.deleteAccountabilityDaily).toHaveBeenCalledWith(55);
 
-      // Evita disparo duplicado enquanto já está enviando
-      component['onSubmit']();
-      expect(accountabilityServiceMock.deleteAccountabilityDaily).toHaveBeenCalledTimes(1);
-
-      pending$.next({ message: 'Diária excluída com sucesso!' } as ApiResponse);
-      pending$.complete();
+      response$.next({ message: 'Diária excluída pela API!' } as ApiResponse);
+      response$.complete();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária excluída com sucesso!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária excluída pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValue(of({} as ApiResponse));
+    it('deve usar mensagem padrão de sucesso quando response.message não vier preenchida', () => {
+      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValueOnce(
+        of({} as ApiResponse)
+      );
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária removida com sucesso!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Não é possível excluir diária vinculada.' } }))
-      );
+    it('deve exibir mensagem de erro do backend ou fallback e resetar isSubmitting em caso de falha', () => {
+      accountabilityServiceMock.deleteAccountabilityDaily
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Diária já faturada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
 
       component['onSubmit']();
       fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Não é possível excluir diária vinculada.'
-      );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária já faturada.');
       expect(component['isSubmitting']()).toBe(false);
-
-      accountabilityServiceMock.deleteAccountabilityDaily.mockReturnValueOnce(
-        throwError(() => new Error('Erro de rede'))
-      );
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Ocorreu um erro ao tentar remover a diária.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

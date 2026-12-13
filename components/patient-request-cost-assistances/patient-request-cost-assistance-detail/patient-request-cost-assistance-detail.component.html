@@ -12,42 +12,42 @@
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
-            <strong>Nome:</strong> {{ data?.cost_assistance?.name ?? 'Não informado' }}
+            <strong>Nome:</strong> {{ costAssistance()?.name ?? 'Não informado' }}
           </div>
           <div>
-            <strong>Total:</strong> {{ (data?.cost_assistance?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2') ?? 'R$ 0,00' }}
+            <strong>Total:</strong> {{ (costAssistance()?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2') ?? 'R$ 0,00' }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Tipo:</strong> {{ data?.cost_assistance?.type ?? 'Não informado' }}
+            <strong>Tipo:</strong> {{ costAssistance()?.type ?? 'Não informado' }}
           </div>
           <div>
             <strong>Data de criação:</strong> 
-            {{ (data?.cost_assistance?.created_at | date: 'dd/MM/yyyy') ?? 'Não informado' }}
+            {{ (costAssistance()?.created_at | date: 'dd/MM/yyyy') ?? 'Não informado' }}
           </div>
         </div>
 
         <div class="line cols-1-col">
           <div>
             <strong>Passageiro:</strong> 
-            {{ passengerName }}
-            @if (passengerTypeLabel) {
-              ({{ passengerTypeLabel }})
+            {{ passengerName() }}
+            @if (passengerTypeLabel()) {
+              ({{ passengerTypeLabel() }})
             }
           </div>
         </div>
 
         <div class="line cols-1-1-1">
           <div>
-            <strong>Banco:</strong> {{ data?.cost_assistance?.bank ?? 'Não informado' }}
+            <strong>Banco:</strong> {{ costAssistance()?.bank ?? 'Não informado' }}
           </div>
           <div>
-            <strong>Agência:</strong> {{ data?.cost_assistance?.agency ?? 'Não informado' }}
+            <strong>Agência:</strong> {{ costAssistance()?.agency ?? 'Não informado' }}
           </div>
           <div>
-            <strong>Conta:</strong> {{ data?.cost_assistance?.account ?? 'Não informado' }}
+            <strong>Conta:</strong> {{ costAssistance()?.account ?? 'Não informado' }}
           </div>
         </div>
       </mat-card-content>
@@ -60,7 +60,7 @@
       </mat-card-header>
 
       <mat-card-content>
-        @if (data?.cost_assistance?.cost_assistance_dailies?.length) {
+        @if (costAssistance()?.cost_assistance_dailies?.length) {
           <div class="table-responsive">
             <table class="mat-mdc-table custom-detail-table">
               <thead>
@@ -72,7 +72,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (item of data?.cost_assistance?.cost_assistance_dailies; track item.id || $index) {
+                @for (item of costAssistance()?.cost_assistance_dailies; track item.id || $index) {
                   <tr class="mat-mdc-row">
                     <td class="mat-mdc-cell">{{ item?.daily_cost?.name ?? 'Não informado' }}</td>
                     <td class="mat-mdc-cell">{{ item?.daily_cost?.value | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>

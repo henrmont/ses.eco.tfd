@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,12 +22,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  fallbackAccountabilityName: 'Não informado',
+  missingIdErrorMessage: 'Identificador da prestação de contas não encontrado.',
+  successMessage: 'Prestação de contas removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a prestação de contas.',
 } as const;
 
-export type PatientRequestAccountabilityDeleteDialogData = {
+type PatientRequestAccountabilityDeleteDialogData = {
   accountability?: PatientRequestAccountability;
 };
 
@@ -64,7 +72,13 @@ export class PatientRequestAccountabilityDeleteComponent implements OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
 
   protected readonly accountabilityName = computed<string>(
-    () => this.data?.accountability?.name ?? 'Não informado'
+    () =>
+      this.data?.accountability?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackAccountabilityName
+  );
+
+  private readonly accountabilityId = computed<number | null>(
+    () => this.data?.accountability?.id ?? null
   );
 
   // ==========================================
@@ -78,10 +92,10 @@ export class PatientRequestAccountabilityDeleteComponent implements OnDestroy {
   // Métodos de Ação
   // ==========================================
   protected onSubmit(): void {
-    const accountabilityId = this.data?.accountability?.id;
+    const currentAccountabilityId = this.accountabilityId();
 
-    if (!accountabilityId) {
-      this.messageService.showMessage('Identificador da prestação de contas não encontrado.');
+    if (!currentAccountabilityId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -92,7 +106,7 @@ export class PatientRequestAccountabilityDeleteComponent implements OnDestroy {
     this.isSubmitting.set(true);
 
     this.accountabilityService
-      .deleteAccountability(accountabilityId)
+      .deleteAccountability(currentAccountabilityId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -100,15 +114,15 @@ export class PatientRequestAccountabilityDeleteComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Prestação de contas removida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError =
-            err?.error?.message || 'Ocorreu um erro ao tentar remover a prestação de contas.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

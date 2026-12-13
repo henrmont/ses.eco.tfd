@@ -1,10 +1,12 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -36,13 +38,20 @@ import { AccountabilityDaily } from '../../../models/accountability-daily.model'
 import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
   minAmount: 1,
+  missingIdErrorMessage: 'Identificador da diária não encontrado.',
+  successMessage: 'Diária atualizada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao atualizar a diária.',
+  loadOptionsErrorMessage: 'Falha ao carregar as opções de diária.',
 } as const;
 
-export type AccountabilityDailyUpdateDialogData = {
+type AccountabilityDailyUpdateDialogData = {
   accountability_daily?: AccountabilityDaily;
 };
 
@@ -96,6 +105,10 @@ export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingOptions = signal<boolean>(true);
 
+  private readonly dailyId = computed<number | null>(
+    () => this.data?.accountability_daily?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
@@ -142,10 +155,10 @@ export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const dailyId = this.data?.accountability_daily?.id;
+    const currentDailyId = this.dailyId();
 
-    if (!dailyId) {
-      this.messageService.showMessage('Identificador da diária não encontrado.');
+    if (!currentDailyId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -163,7 +176,7 @@ export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
     const payload = this.updateAccountabilityDailyForm.getRawValue();
 
     this.accountabilityService
-      .updateAccountabilityDaily(dailyId, payload)
+      .updateAccountabilityDaily(currentDailyId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -171,14 +184,15 @@ export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao atualizar a diária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -213,8 +227,10 @@ export class AccountabilityDailyUpdateComponent implements OnInit, OnDestroy {
           const items = Array.isArray(response) ? response : response?.data || [];
           this.dailyCostsOptions.set(items);
         },
-        error: () => {
-          this.messageService.showMessage('Falha ao carregar as opções de diária.');
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadOptionsErrorMessage
+          );
         },
       });
   }

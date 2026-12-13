@@ -1,11 +1,13 @@
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   inject,
   signal,
 } from '@angular/core';
@@ -16,7 +18,7 @@ import { finalize } from 'rxjs';
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -29,28 +31,37 @@ import { PatientRequestOpinion } from '../../../models/patient-request-opinion.m
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
-// Modais e Componentes Relacionados
+// Componentes Relacionados
 import { PatientRequestOpinionDetailComponent } from '../../patient-request-opinions/patient-request-opinion-detail/patient-request-opinion-detail.component';
 import { PatientRequestDetailComponent } from '../../patient-requests/patient-request-detail/patient-request-detail.component';
 import { PatientRequestMoveFromHistoryComponent } from '../patient-request-move-from-history/patient-request-move-from-history.component';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   storageContext: 'tfd',
+  fallbackFileNamePrefix: 'anexo',
+  defaultDialogWidth: '1200px',
+  defaultDialogHeight: '700px',
+  detailDialogWidth: '1000px',
+  detailDialogHeight: 'auto',
+  moveDialogWidth: '400px',
+  moveDialogHeight: 'auto',
+  forbiddenDownloadMessage: 'Você não tem permissão para baixar este arquivo.',
+  downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+  historyErrorMessage: 'Erro ao carregar o histórico de solicitações.',
 } as const;
 
-export type PatientRequestHistoryDialogData = {
+interface PatientRequestHistoryDialogData {
   patient_request?: PatientRequest;
-};
-
-interface DialogDimensions {
-  width?: string;
-  height?: string;
 }
 
-interface DownloadArchiveResponse {
-  archive?: Blob | string;
+interface DialogSizeOptions {
+  width?: string;
+  height?: string;
 }
 
 @Component({
@@ -58,13 +69,13 @@ interface DownloadArchiveResponse {
   standalone: true,
   imports: [
     CommonModule,
-    MatDialogModule,
     MatButtonModule,
-    MatIconModule,
-    MatTooltipModule,
-    MatProgressSpinnerModule,
-    MatExpansionModule,
     MatCardModule,
+    MatDialogModule,
+    MatExpansionModule,
+    MatIconModule,
+    MatProgressSpinnerModule,
+    MatTooltipModule,
   ],
   templateUrl: './patient-request-history.component.html',
   styleUrl: './patient-request-history.component.scss',
@@ -90,7 +101,15 @@ export class PatientRequestHistoryComponent implements OnInit, OnDestroy {
   // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isLoading = signal<boolean>(true);
+  protected readonly downloadingArchiveId = signal<number | null>(null);
   protected readonly patient_requests = signal<PatientRequest[]>([]);
+
+  private readonly reportId = computed<number | null>(
+    () => this.data?.patient_request?.report?.id ?? null
+  );
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -104,77 +123,43 @@ export class PatientRequestHistoryComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // Métodos Acessíveis pelo Template (Protected)
+  // Métodos Privados Auxiliares
   // ==========================================
-  protected download(archiveId: number | null | undefined, name: string): void {
-    if (!archiveId) {
+  private async handleDownloadError(err: HttpErrorResponse): Promise<void> {
+    const parsedMessage = await this.extractErrorMessage(err);
+
+    if (err.status === 403) {
+      this.messageService.showMessage(parsedMessage || COMPONENT_CONFIG.forbiddenDownloadMessage);
       return;
     }
 
-    this.storageService
-      .download(COMPONENT_CONFIG.storageContext, archiveId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response: DownloadArchiveResponse) => {
-          if (response?.archive) {
-            saveAs(response.archive, name);
-          }
-        },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Não foi possível baixar o arquivo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
-        },
-      });
+    this.messageService.showMessage(parsedMessage || COMPONENT_CONFIG.downloadErrorMessage);
   }
 
-  protected clickEvent(event: MouseEvent): void {
-    event.stopPropagation();
+  private async extractErrorMessage(err: HttpErrorResponse): Promise<string | undefined> {
+    if (err?.error instanceof Blob) {
+      try {
+        const text = await err.error.text();
+        const json = JSON.parse(text) as { message?: string };
+        return json?.message || text || undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    if (typeof err?.error === 'object' && err.error !== null && 'message' in err.error) {
+      const msg = (err.error as { message?: unknown }).message;
+      return typeof msg === 'string' ? msg : undefined;
+    }
+
+    return undefined;
   }
 
-  protected showPatientRequest(patientRequest: PatientRequest): void {
-    this.openDialog(
-      PatientRequestDetailComponent,
-      { patient_request: patientRequest },
-      { width: '1000px', height: 'auto' }
-    );
-  }
-
-  protected showOpinion(opinion: PatientRequestOpinion): void {
-    this.openDialog(PatientRequestOpinionDetailComponent, { opinion });
-  }
-
-  protected movePatientRequestFromHistory(patientRequest: PatientRequest): void {
-    this.openDialog<
-      PatientRequestMoveFromHistoryComponent,
-      { patient_request: PatientRequest },
-      boolean
-    >(
-      PatientRequestMoveFromHistoryComponent,
-      { patient_request: patientRequest },
-      { width: '400px', height: 'auto' }
-    )
-      .afterClosed()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((result: boolean | undefined) => {
-        if (result) {
-          this.getHistoryPatientRequests();
-          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
-        }
-      });
-  }
-
-  // ==========================================
-  // Métodos Privados / Auxiliares
-  // ==========================================
-
-  /**
-   * Busca o histórico de requisições de forma reativa e segura.
-   */
   private getHistoryPatientRequests(): void {
-    const reportId = this.data?.patient_request?.report?.id;
-    const requestId = this.data?.patient_request?.id;
+    const currentReportId = this.reportId();
+    const currentRequestId = this.requestId();
 
-    if (!reportId || !requestId) {
+    if (!currentReportId || !currentRequestId) {
       this.isLoading.set(false);
       return;
     }
@@ -182,7 +167,7 @@ export class PatientRequestHistoryComponent implements OnInit, OnDestroy {
     this.isLoading.set(true);
 
     this.costAssistanceService
-      .getHistoryPatientRequests(reportId, requestId)
+      .getHistoryPatientRequests(currentReportId, currentRequestId)
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -192,28 +177,94 @@ export class PatientRequestHistoryComponent implements OnInit, OnDestroy {
           const items = Array.isArray(response) ? response : response?.data || [];
           this.patient_requests.set(items);
         },
-        error: (err: { error?: { message?: string } }) => {
+        error: (err: HttpErrorResponse) => {
           this.patient_requests.set([]);
-          const fallbackError = 'Não foi possível carregar o histórico de solicitações.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.historyErrorMessage
+          );
         },
       });
   }
 
-  /**
-   * Centraliza a abertura de modais com tipagem genérica para reutilização limpa.
-   */
-  private openDialog<T, D = Record<string, unknown>, R = unknown>(
-    component: ComponentType<T>,
-    data: D,
-    options: DialogDimensions = {}
-  ): MatDialogRef<T, R> {
-    return this.dialog.open<T, D, R>(component, {
-      width: options.width || '1200px',
-      height: options.height || '700px',
+  private openDialog<TData>(
+    component: ComponentType<unknown>,
+    dialogData: TData,
+    options: DialogSizeOptions = {}
+  ) {
+    return this.dialog.open(component, {
+      width: options.width || COMPONENT_CONFIG.defaultDialogWidth,
+      height: options.height || COMPONENT_CONFIG.defaultDialogHeight,
       disableClose: true,
       autoFocus: false,
-      data,
+      data: dialogData,
     });
+  }
+
+  // ==========================================
+  // Métodos Acessíveis pelo Template (Protected)
+  // ==========================================
+  protected download(archiveId: number | null | undefined, name?: string): void {
+    if (!archiveId || this.downloadingArchiveId() === archiveId) {
+      return;
+    }
+
+    this.downloadingArchiveId.set(archiveId);
+
+    const fileName = name?.trim() || `${COMPONENT_CONFIG.fallbackFileNamePrefix}-${archiveId}`;
+
+    this.storageService
+      .download(COMPONENT_CONFIG.storageContext, archiveId)
+      .pipe(
+        finalize(() => this.downloadingArchiveId.set(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (response) => {
+          if (response?.archive) {
+            saveAs(response.archive, fileName);
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          void this.handleDownloadError(err);
+        },
+      });
+  }
+
+  protected clickEvent(event: MouseEvent): void {
+    event.stopPropagation();
+  }
+
+  protected showPatientRequest(patient_request: PatientRequest): void {
+    this.openDialog(
+      PatientRequestDetailComponent,
+      { patient_request },
+      {
+        width: COMPONENT_CONFIG.detailDialogWidth,
+        height: COMPONENT_CONFIG.detailDialogHeight,
+      }
+    );
+  }
+
+  protected showOpinion(opinion: PatientRequestOpinion): void {
+    this.openDialog(PatientRequestOpinionDetailComponent, { opinion });
+  }
+
+  protected movePatientRequestFromHistory(patient_request: PatientRequest): void {
+    this.openDialog(
+      PatientRequestMoveFromHistoryComponent,
+      { patient_request },
+      {
+        width: COMPONENT_CONFIG.moveDialogWidth,
+        height: COMPONENT_CONFIG.moveDialogHeight,
+      }
+    )
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((result: boolean | undefined) => {
+        if (result) {
+          this.getHistoryPatientRequests();
+          this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
+        }
+      });
   }
 }

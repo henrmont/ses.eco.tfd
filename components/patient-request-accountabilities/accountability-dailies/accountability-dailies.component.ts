@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Overlay } from '@angular/cdk/overlay';
 import { ComponentType } from '@angular/cdk/portal';
 import { CommonModule, CurrencyPipe } from '@angular/common';
@@ -24,6 +25,7 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core, Models e Serviços
+import { Permission } from '../../../../core/models/permission.model';
 import { Role } from '../../../../core/models/role.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
@@ -35,18 +37,25 @@ import { AccountabilityDailyCreateComponent } from '../accountability-daily-crea
 import { AccountabilityDailyDeleteComponent } from '../accountability-daily-delete/accountability-daily-delete.component';
 import { AccountabilityDailyUpdateComponent } from '../accountability-daily-update/accountability-daily-update.component';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  defaultDialogWidth: '500px',
+  defaultDialogHeight: 'auto',
+  deleteDialogWidth: '400px',
+  loadErrorMessage: 'Não foi possível carregar as diárias da prestação de contas.',
 } as const;
 
-export type AccountabilityDailiesDialogData = {
+type AccountabilityDailiesDialogData = {
   accountability?: PatientRequestAccountability;
   accountability_daily?: AccountabilityDaily;
   roles?: Role[];
 };
 
-export interface MappedAccountabilityDaily extends AccountabilityDaily {
+interface MappedAccountabilityDaily extends AccountabilityDaily {
   partial: number;
 }
 
@@ -97,6 +106,14 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly dataSource = new MatTableDataSource<MappedAccountabilityDaily>([]);
 
+  protected readonly accountability = computed<PatientRequestAccountability | null>(
+    () => this.data?.accountability ?? null
+  );
+  protected readonly accountabilityId = computed<number | null>(
+    () => this.accountability()?.id ?? null
+  );
+  protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
+
   protected readonly mappedDailies = computed<MappedAccountabilityDaily[]>(() =>
     this.dailiesList().map((item: AccountabilityDaily) => ({
       ...item,
@@ -109,11 +126,10 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
   );
 
   protected readonly totalValue = computed<number>(() =>
-    this.mappedDailies().reduce((acc: number, item: MappedAccountabilityDaily) => acc + item.partial, 0)
-  );
-
-  private readonly accountabilityId = computed<number | null>(
-    () => this.data?.accountability?.id ?? null
+    this.mappedDailies().reduce(
+      (acc: number, item: MappedAccountabilityDaily) => acc + item.partial,
+      0
+    )
   );
 
   // ==========================================
@@ -141,9 +157,8 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
   // Avaliação de Permissões
   // ==========================================
   protected checkPermissions(permissionName: string): boolean {
-    const roles = this.data?.roles || [];
-    return !roles.some((role: Role) =>
-      role?.permissions?.some((p) => p?.name === permissionName)
+    return !this.roles().some((role: Role) =>
+      role?.permissions?.some((p: Permission) => p?.name === permissionName)
     );
   }
 
@@ -153,8 +168,10 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
   protected accountabilityDailyCreate(): void {
     this.openDialog(
       AccountabilityDailyCreateComponent,
-      { accountability: this.data?.accountability },
-      '500px'
+      { accountability: this.accountability() ?? undefined },
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -162,7 +179,9 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
     this.openDialog(
       AccountabilityDailyUpdateComponent,
       { accountability_daily: accountabilityDaily },
-      '500px'
+      COMPONENT_CONFIG.defaultDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -170,7 +189,9 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
     this.openDialog(
       AccountabilityDailyDeleteComponent,
       { accountability_daily: accountabilityDaily },
-      '400px'
+      COMPONENT_CONFIG.deleteDialogWidth,
+      COMPONENT_CONFIG.defaultDialogHeight,
+      true
     );
   }
 
@@ -200,10 +221,11 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
           const items = Array.isArray(response) ? response : response?.data || [];
           this.dailiesList.set(items);
         },
-        error: (err: { error?: { message?: string } }) => {
+        error: (err: HttpErrorResponse) => {
           this.dailiesList.set([]);
-          const fallbackError = 'Não foi possível carregar as diárias da prestação de contas.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.loadErrorMessage
+          );
         },
       });
   }
@@ -219,8 +241,8 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
   private openDialog<T>(
     component: ComponentType<T>,
     data: AccountabilityDailiesDialogData,
-    width = '500px',
-    height = 'auto',
+    width: string = COMPONENT_CONFIG.defaultDialogWidth,
+    height: string = COMPONENT_CONFIG.defaultDialogHeight,
     requiresRefresh = true
   ): void {
     this.dialog

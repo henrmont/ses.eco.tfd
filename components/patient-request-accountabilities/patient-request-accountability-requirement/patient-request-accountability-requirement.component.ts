@@ -9,7 +9,14 @@ import { MatListModule } from '@angular/material/list';
 // Core, Services & Models
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 
-export type PatientRequestAccountabilityRequirementDialogData = {
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
+const COMPONENT_CONFIG = {
+  dailiesRequirementLabel: 'Diárias cadastradas',
+} as const;
+
+type PatientRequestAccountabilityRequirementDialogData = {
   accountability?: PatientRequestAccountability;
 };
 
@@ -59,7 +66,7 @@ export class PatientRequestAccountabilityRequirementComponent {
 
     return [
       {
-        label: 'Diárias cadastradas',
+        label: COMPONENT_CONFIG.dailiesRequirementLabel,
         fulfilled: hasDailies,
       },
     ];

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,12 +24,19 @@ import { PatientRequest } from '../../../models/patient-request.model';
 // Services
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  fallbackPatientName: 'Não informado',
+  invalidIdErrorMessage: 'Identificador da solicitação inválido.',
+  successMessage: 'Solicitação movimentada com sucesso!',
+  errorMessage: 'Erro ao tentar movimentar a solicitação.',
 } as const;
 
-export type PatientRequestMoveFromOthersDialogData = {
+type PatientRequestMoveFromOthersDialogData = {
   patient_request?: PatientRequest;
 };
 
@@ -66,7 +74,13 @@ export class PatientRequestMoveFromOthersComponent implements OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
 
   protected readonly patientName = computed<string>(
-    () => this.data?.patient_request?.report?.patient_care?.patient?.name || 'Não informado'
+    () =>
+      this.data?.patient_request?.report?.patient_care?.patient?.name?.trim() ||
+      COMPONENT_CONFIG.fallbackPatientName
+  );
+
+  private readonly patientRequestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
   );
 
   // ==========================================
@@ -80,10 +94,10 @@ export class PatientRequestMoveFromOthersComponent implements OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const patientRequestId = this.data?.patient_request?.id;
+    const currentPatientRequestId = this.patientRequestId();
 
-    if (!patientRequestId) {
-      this.messageService.showMessage('Identificador da solicitação inválido.');
+    if (!currentPatientRequestId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.invalidIdErrorMessage);
       return;
     }
 
@@ -94,7 +108,7 @@ export class PatientRequestMoveFromOthersComponent implements OnDestroy {
     this.isSubmitting.set(true);
 
     this.accountabilityService
-      .movePatientRequestFromOthers(patientRequestId)
+      .movePatientRequestFromOthers(currentPatientRequestId)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -102,14 +116,15 @@ export class PatientRequestMoveFromOthersComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação movimentada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar movimentar a solicitação.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

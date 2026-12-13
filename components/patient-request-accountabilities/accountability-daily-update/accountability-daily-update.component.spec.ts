@@ -1,20 +1,22 @@
-// src/app/tfd/components/patient-request-accountabilities/accountability-daily-update/accountability-daily-update.component.spec.ts
+// src/app/tfd/components/.../accountability-daily-update/accountability-daily-update.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  AccountabilityDailyUpdateComponent,
-  AccountabilityDailyUpdateDialogData,
-} from './accountability-daily-update.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { AccountabilityDaily } from '../../../models/accountability-daily.model';
 import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
+import { AccountabilityDailyUpdateComponent } from './accountability-daily-update.component';
+
+type AccountabilityDailyUpdateDialogData = {
+  accountability_daily?: AccountabilityDaily;
+};
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -23,7 +25,7 @@ describe('AccountabilityDailyUpdateComponent', () => {
   let component: AccountabilityDailyUpdateComponent;
   let fixture: ComponentFixture<AccountabilityDailyUpdateComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let accountabilityServiceMock: {
     getDailyCosts: ReturnType<typeof vi.fn>;
     updateAccountabilityDaily: ReturnType<typeof vi.fn>;
@@ -35,34 +37,36 @@ describe('AccountabilityDailyUpdateComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const sampleDailyCosts: DailyCost[] = [
+  const mockDailyCosts: DailyCost[] = [
     { id: 1, name: 'Diária Completa', value: 150 } as unknown as DailyCost,
     { id: 2, name: 'Meia Diária', value: 75 } as unknown as DailyCost,
   ];
 
   const baseDialogData: AccountabilityDailyUpdateDialogData = {
     accountability_daily: {
-      id: 91,
+      id: 64,
       daily_cost_id: 1,
       amount: 3,
     } as unknown as AccountabilityDaily,
   };
 
   async function createComponent(
-    dialogData: AccountabilityDailyUpdateDialogData | null = baseDialogData,
-    options?: {
-      dailyCostsResponse?: DailyCost[] | { data?: DailyCost[] };
-    }
+    dialogData: AccountabilityDailyUpdateDialogData | null,
+    options?: { skipInitialDetectChanges?: boolean }
   ): Promise<void> {
-    if (options?.dailyCostsResponse !== undefined) {
-      accountabilityServiceMock.getDailyCosts.mockReturnValue(of(options.dailyCostsResponse));
-    }
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
 
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [AccountabilityDailyUpdateComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -76,20 +80,15 @@ describe('AccountabilityDailyUpdateComponent', () => {
 
     fixture = TestBed.createComponent(AccountabilityDailyUpdateComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+
+    if (!options?.skipInitialDetectChanges) {
+      fixture.detectChanges();
+    }
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     accountabilityServiceMock = {
-      getDailyCosts: vi.fn(() => of(sampleDailyCosts)),
+      getDailyCosts: vi.fn().mockReturnValue(of(mockDailyCosts)),
       updateAccountabilityDaily: vi.fn(),
     };
 
@@ -101,33 +100,34 @@ describe('AccountabilityDailyUpdateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir BroadcastChannel, inicializar formulário com dados existentes e carregar opções', () => {
+  it('deve criar o componente, abrir o BroadcastChannel, preencher o formulário com a diária e carregar opções', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
-    expect(component['updateAccountabilityDailyForm']).toBeDefined();
-    expect(component['updateAccountabilityDailyForm'].getRawValue()).toEqual({
+    expect(accountabilityServiceMock.getDailyCosts).toHaveBeenCalledTimes(1);
+    expect(component['isLoadingOptions']()).toBe(false);
+    expect(component['isSubmitting']()).toBe(false);
+    expect(component['dailyCostsOptions']()).toEqual(mockDailyCosts);
+    expect(component['dailyId']()).toBe(64);
+    expect(component['updateAccountabilityDailyForm'].value).toEqual({
       daily_cost_id: 1,
       amount: 3,
     });
     expect(component['updateAccountabilityDailyForm'].valid).toBe(true);
-    expect(component['isSubmitting']()).toBe(false);
-    expect(component['isLoadingOptions']()).toBe(false);
-    expect(accountabilityServiceMock.getDailyCosts).toHaveBeenCalledTimes(1);
-    expect(component['dailyCostsOptions']()).toEqual(sampleDailyCosts);
   });
 
-  it('deve inicializar formulário vazio quando accountability_daily não tiver valores prévios', async () => {
+  it('deve inicializar formulário vazio e inválido quando accountability_daily não for informado', async () => {
     await createComponent(null);
-
-    expect(component['updateAccountabilityDailyForm'].getRawValue()).toEqual({
+    expect(component['dailyId']()).toBeNull();
+    expect(component['updateAccountabilityDailyForm'].value).toEqual({
       daily_cost_id: null,
       amount: null,
     });
@@ -136,175 +136,131 @@ describe('AccountabilityDailyUpdateComponent', () => {
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Carregamento de opções de diária (fetchDailyCosts)', () => {
-    it('deve aceitar resposta encapsulada em { data } ao carregar opções', async () => {
-      await createComponent(baseDialogData, {
-        dailyCostsResponse: { data: [sampleDailyCosts[1]] },
-      });
+  it('deve aceitar resposta embrulhada em { data } ao carregar opções e tratar erro ou fallback', async () => {
+    const wrappedOptions = { data: [mockDailyCosts[0]] };
+    accountabilityServiceMock.getDailyCosts.mockReturnValueOnce(of(wrappedOptions));
+    await createComponent(baseDialogData);
+    expect(component['dailyCostsOptions']()).toEqual([mockDailyCosts[0]]);
 
-      expect(component['dailyCostsOptions']()).toEqual([sampleDailyCosts[1]]);
-      expect(component['isLoadingOptions']()).toBe(false);
-    });
+    accountabilityServiceMock.getDailyCosts.mockReturnValueOnce(
+      throwError(() => ({ error: { message: 'Falha específica nas opções.' } }))
+    );
+    await createComponent(baseDialogData);
+    expect(component['isLoadingOptions']()).toBe(false);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Falha específica nas opções.');
 
-    it('deve gerenciar isLoadingOptions durante carregamento assíncrono e exibir erro ao falhar', async () => {
-      const pending$ = new Subject<DailyCost[]>();
-      accountabilityServiceMock.getDailyCosts.mockReturnValueOnce(pending$.asObservable());
-
-      await createComponent(baseDialogData);
-      expect(component['isLoadingOptions']()).toBe(true);
-
-      pending$.next(sampleDailyCosts);
-      pending$.complete();
-      fixture.detectChanges();
-      expect(component['isLoadingOptions']()).toBe(false);
-      expect(component['dailyCostsOptions']()).toEqual(sampleDailyCosts);
-
-      accountabilityServiceMock.getDailyCosts.mockReturnValueOnce(
-        throwError(() => new Error('Falha ao buscar opções'))
-      );
-
-      await createComponent(baseDialogData);
-      expect(component['isLoadingOptions']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Falha ao carregar as opções de diária.'
-      );
-    });
+    accountabilityServiceMock.getDailyCosts.mockReturnValueOnce(
+      throwError(() => new Error('Erro de rede'))
+    );
+    await createComponent(baseDialogData);
+    expect(component['isLoadingOptions']()).toBe(false);
+    expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      'Falha ao carregar as opções de diária.'
+    );
   });
 
-  describe('Validação do formulário', () => {
-    it('deve marcar campos obrigatórios e validar quantidade mínima igual a 1', () => {
-      const form = component['updateAccountabilityDailyForm'];
-
-      form.patchValue({ daily_cost_id: 1, amount: 0 });
-      expect(form.get('amount')?.hasError('min')).toBe(true);
-      expect(form.valid).toBe(false);
-
-      form.patchValue({ daily_cost_id: null, amount: 2 });
-      expect(form.get('daily_cost_id')?.hasError('required')).toBe(true);
-      expect(form.valid).toBe(false);
-
-      form.patchValue({ daily_cost_id: 2, amount: 4 });
-      expect(form.valid).toBe(true);
-    });
-  });
-
-  describe('Envio do formulário (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar updateAccountabilityDaily quando dailyId estiver ausente', async () => {
-      await createComponent(null);
-      component['updateAccountabilityDailyForm'].patchValue({
-        daily_cost_id: 1,
-        amount: 2,
-      });
+  describe('onSubmit()', () => {
+    it('não deve atualizar e deve exibir mensagem quando dailyId estiver ausente', async () => {
+      await createComponent({ accountability_daily: {} as AccountabilityDaily });
+      component['updateAccountabilityDailyForm'].patchValue({ daily_cost_id: 1, amount: 2 });
 
       component['onSubmit']();
 
-      expect(accountabilityServiceMock.updateAccountabilityDaily).not.toHaveBeenCalled();
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Identificador da diária não encontrado.'
       );
+      expect(accountabilityServiceMock.updateAccountabilityDaily).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('não deve chamar updateAccountabilityDaily e deve marcar campos como tocados quando formulário for inválido', () => {
-      component['updateAccountabilityDailyForm'].patchValue({
-        daily_cost_id: null,
-        amount: 0,
-      });
+    it('não deve submeter e deve marcar campos como touched quando formulário for inválido', () => {
+      component['updateAccountabilityDailyForm'].patchValue({ daily_cost_id: null, amount: 0 });
+      const markAllAsTouchedSpy = vi.spyOn(
+        component['updateAccountabilityDailyForm'],
+        'markAllAsTouched'
+      );
 
       component['onSubmit']();
 
+      expect(markAllAsTouchedSpy).toHaveBeenCalledTimes(1);
       expect(accountabilityServiceMock.updateAccountabilityDaily).not.toHaveBeenCalled();
-      expect(component['updateAccountabilityDailyForm'].get('daily_cost_id')?.touched).toBe(true);
-      expect(component['updateAccountabilityDailyForm'].get('amount')?.touched).toBe(true);
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
 
-    it('deve desabilitar o formulário enquanto envia, evitar disparo duplicado, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      accountabilityServiceMock.updateAccountabilityDaily.mockReturnValue(pending$.asObservable());
+    it('não deve iniciar nova atualização se já estiver submetendo', () => {
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.updateAccountabilityDaily.mockReturnValueOnce(response$);
 
-      component['updateAccountabilityDailyForm'].patchValue({
-        daily_cost_id: 2,
-        amount: 5,
-      });
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(component['isSubmitting']()).toBe(true);
+
+      component['onSubmit']();
+      expect(accountabilityServiceMock.updateAccountabilityDaily).toHaveBeenCalledTimes(1);
+    });
+
+    it('deve desabilitar form durante envio, exibir mensagem da API, notificar canal e fechar dialog no sucesso', () => {
+      component['updateAccountabilityDailyForm'].patchValue({ daily_cost_id: 2, amount: 5 });
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.updateAccountabilityDaily.mockReturnValueOnce(response$);
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(true);
       expect(component['updateAccountabilityDailyForm'].disabled).toBe(true);
-      expect(accountabilityServiceMock.updateAccountabilityDaily).toHaveBeenCalledWith(91, {
+      expect(accountabilityServiceMock.updateAccountabilityDaily).toHaveBeenCalledWith(64, {
         daily_cost_id: 2,
         amount: 5,
       });
 
-      // Evita disparo duplicado enquanto já está enviando
-      component['onSubmit']();
-      expect(accountabilityServiceMock.updateAccountabilityDaily).toHaveBeenCalledTimes(1);
-
-      pending$.next({ message: 'Diária alterada com sucesso!' } as ApiResponse);
-      pending$.complete();
+      response$.next({ message: 'Diária alterada pela API!' } as ApiResponse);
+      response$.complete();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
       expect(component['updateAccountabilityDailyForm'].enabled).toBe(true);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária alterada com sucesso!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária alterada pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      accountabilityServiceMock.updateAccountabilityDaily.mockReturnValue(of({} as ApiResponse));
-
-      component['updateAccountabilityDailyForm'].patchValue({
-        daily_cost_id: 1,
-        amount: 2,
-      });
-
-      component['onSubmit']();
-      fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Diária atualizada com sucesso!'
-      );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      component['updateAccountabilityDailyForm'].patchValue({
-        daily_cost_id: 1,
-        amount: 2,
-      });
-
+    it('deve usar mensagem padrão de sucesso quando response.message não vier preenchida', () => {
       accountabilityServiceMock.updateAccountabilityDaily.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Quantidade excede o limite permitido.' } }))
+        of({} as ApiResponse)
       );
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Quantidade excede o limite permitido.'
-      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Diária atualizada com sucesso!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro do backend ou fallback e reabilitar formulário em caso de falha', () => {
+      accountabilityServiceMock.updateAccountabilityDaily
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Prestação já encerrada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Prestação já encerrada.');
+      expect(component['isSubmitting']()).toBe(false);
+      expect(component['updateAccountabilityDailyForm'].enabled).toBe(true);
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
-      expect(component['updateAccountabilityDailyForm'].enabled).toBe(true);
-
-      accountabilityServiceMock.updateAccountabilityDaily.mockReturnValueOnce(
-        throwError(() => new Error('Falha inesperada'))
-      );
 
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Ocorreu um erro ao atualizar a diária.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
     });
   });

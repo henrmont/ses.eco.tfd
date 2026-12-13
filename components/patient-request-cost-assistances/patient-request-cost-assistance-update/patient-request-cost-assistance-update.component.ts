@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -35,19 +37,28 @@ import { PatientRequestCostAssistance } from '../../../models/patient-request-co
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  patientLabel: 'Paciente',
+  escortLabel: 'Acompanhante',
+  passengerFallbackPrefix: 'Passageiro',
+  missingIdErrorMessage: 'Identificador da ajuda de custo não encontrado.',
+  successMessage: 'Ajuda de custo atualizada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao atualizar a ajuda de custo.',
 } as const;
 
-export interface UnifiedPassengerOption {
+interface UnifiedPassengerOption {
   id: number;
   name: string;
   isPatient: boolean;
   typeLabel: string;
 }
 
-export type PatientRequestCostAssistanceUpdateDialogData = {
+type PatientRequestCostAssistanceUpdateDialogData = {
   cost_assistance?: PatientRequestCostAssistance;
   patient_request?: PatientRequest;
 };
@@ -107,6 +118,13 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
   protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
   protected readonly isSubmitting = signal<boolean>(false);
 
+  protected readonly costAssistance = computed<PatientRequestCostAssistance | null>(
+    () => this.data?.cost_assistance ?? null
+  );
+  protected readonly costAssistanceId = computed<number | null>(
+    () => this.costAssistance()?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -126,13 +144,11 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
   // ==========================================
   constructor() {
     effect(() => {
-      const submitting = this.isSubmitting();
-
       if (!this.updateCostAssistanceForm) {
         return;
       }
 
-      if (submitting) {
+      if (this.isSubmitting()) {
         this.updateCostAssistanceForm.disable({ emitEvent: false });
       } else {
         this.updateCostAssistanceForm.enable({ emitEvent: false });
@@ -158,10 +174,10 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const costAssistanceId = this.data?.cost_assistance?.id;
+    const costAssistanceId = this.costAssistanceId();
 
     if (!costAssistanceId) {
-      this.messageService.showMessage('Identificador da ajuda de custo não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -187,14 +203,15 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Ajuda de custo atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao atualizar a ajuda de custo.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -203,7 +220,7 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
   // Métodos Privados / Auxiliares
   // ==========================================
   private initForm(): void {
-    const costAssistance = this.data?.cost_assistance;
+    const costAssistance = this.costAssistance();
 
     this.updateCostAssistanceForm = this.fb.group({
       name: [costAssistance?.name ?? null, [Validators.required]],
@@ -222,7 +239,7 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
   private extractPassengers(): void {
     const travels =
       this.data?.patient_request?.travels ||
-      this.data?.cost_assistance?.patient_request?.travels ||
+      this.costAssistance()?.patient_request?.travels ||
       [];
     const mapPassengers = new Map<string, UnifiedPassengerOption>();
 
@@ -241,9 +258,14 @@ export class PatientRequestCostAssistanceUpdateComponent implements OnInit, OnDe
           if (!mapPassengers.has(mapKey)) {
             mapPassengers.set(mapKey, {
               id: item.id,
-              name: entity.name || entity.full_name || `Passageiro ${entity.id}`,
+              name:
+                entity.name ||
+                entity.full_name ||
+                `${COMPONENT_CONFIG.passengerFallbackPrefix} ${entity.id}`,
               isPatient,
-              typeLabel: isPatient ? 'Paciente' : 'Acompanhante',
+              typeLabel: isPatient
+                ? COMPONENT_CONFIG.patientLabel
+                : COMPONENT_CONFIG.escortLabel,
             });
           }
         }

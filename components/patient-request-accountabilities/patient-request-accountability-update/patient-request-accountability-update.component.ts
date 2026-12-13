@@ -1,10 +1,12 @@
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -33,12 +35,18 @@ import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestAccountability } from '../../../models/patient-request-accountability.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-accountabilities-channel',
   updateEvent: 'update',
+  missingIdErrorMessage: 'Identificador da prestação de contas não encontrado.',
+  successMessage: 'Prestação de contas atualizada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao atualizar a prestação de contas.',
 } as const;
 
-export type PatientRequestAccountabilityUpdateDialogData = {
+type PatientRequestAccountabilityUpdateDialogData = {
   accountability?: PatientRequestAccountability;
 };
 
@@ -88,6 +96,13 @@ export class PatientRequestAccountabilityUpdateComponent implements OnInit, OnDe
   protected updateAccountabilityForm!: FormGroup;
   protected readonly isSubmitting = signal<boolean>(false);
 
+  private readonly accountabilityId = computed<number | null>(
+    () => this.data?.accountability?.id ?? null
+  );
+  private readonly initialName = computed<string | null>(
+    () => this.data?.accountability?.name ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     name: [
@@ -129,15 +144,15 @@ export class PatientRequestAccountabilityUpdateComponent implements OnInit, OnDe
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const accountabilityId = this.data?.accountability?.id;
-
-    if (!accountabilityId) {
-      this.messageService.showMessage('Identificador da prestação de contas não encontrado.');
+    if (this.updateAccountabilityForm.invalid) {
+      this.updateAccountabilityForm.markAllAsTouched();
       return;
     }
 
-    if (this.updateAccountabilityForm.invalid) {
-      this.updateAccountabilityForm.markAllAsTouched();
+    const currentAccountabilityId = this.accountabilityId();
+
+    if (!currentAccountabilityId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -150,7 +165,7 @@ export class PatientRequestAccountabilityUpdateComponent implements OnInit, OnDe
     const payload = this.updateAccountabilityForm.getRawValue();
 
     this.accountabilityService
-      .updateAccountability(accountabilityId, payload)
+      .updateAccountability(currentAccountabilityId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -158,14 +173,15 @@ export class PatientRequestAccountabilityUpdateComponent implements OnInit, OnDe
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Prestação de contas atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.accountabilitiesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao atualizar a prestação de contas.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -174,10 +190,8 @@ export class PatientRequestAccountabilityUpdateComponent implements OnInit, OnDe
   // Métodos Privados / Auxiliares
   // ==========================================
   private initForm(): void {
-    const accountability = this.data?.accountability;
-
     this.updateAccountabilityForm = this.fb.group({
-      name: [accountability?.name ?? null, [Validators.required]],
+      name: [this.initialName(), [Validators.required]],
     });
   }
 }

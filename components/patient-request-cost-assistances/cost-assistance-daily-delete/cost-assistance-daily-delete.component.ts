@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 
@@ -13,12 +14,19 @@ import { MessageService } from '../../../../core/services/message.service';
 import { CostAssistanceDaily } from '../../../models/cost-assistance-daily.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
+  notInformedLabel: 'Não informado',
+  missingIdErrorMessage: 'Identificador da diária não encontrado.',
+  successMessage: 'Diária removida com sucesso!',
+  errorMessage: 'Ocorreu um erro ao tentar remover a diária.',
 } as const;
 
-export type CostAssistanceDailyDeleteDialogData = {
+type CostAssistanceDailyDeleteDialogData = {
   cost_assistance_daily?: CostAssistanceDaily;
 };
 
@@ -50,9 +58,16 @@ export class CostAssistanceDailyDeleteComponent implements OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
 
   // ==========================================
-  // Estados Reativos via Signals
+  // Propriedades e Estado Reativo
   // ==========================================
   protected readonly isSubmitting = signal<boolean>(false);
+
+  protected readonly dailyId = computed<number | null>(
+    () => this.data?.cost_assistance_daily?.id ?? null
+  );
+  protected readonly dailyName = computed<string>(
+    () => this.data?.cost_assistance_daily?.daily_cost?.name ?? COMPONENT_CONFIG.notInformedLabel
+  );
 
   // ==========================================
   // Ciclo de Vida (Hooks)
@@ -62,20 +77,13 @@ export class CostAssistanceDailyDeleteComponent implements OnDestroy {
   }
 
   // ==========================================
-  // Getters / Helpers de Exibição
-  // ==========================================
-  protected get dailyName(): string {
-    return this.data?.cost_assistance_daily?.daily_cost?.name ?? 'Não informado';
-  }
-
-  // ==========================================
-  // Métodos de Ação
+  // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const dailyId = this.data?.cost_assistance_daily?.id;
+    const dailyId = this.dailyId();
 
     if (!dailyId) {
-      this.messageService.showMessage('Identificador da diária não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -94,15 +102,15 @@ export class CostAssistanceDailyDeleteComponent implements OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária removida com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError =
-            err?.error?.message || 'Ocorreu um erro ao tentar remover a diária.';
-          this.messageService.showMessage(fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }

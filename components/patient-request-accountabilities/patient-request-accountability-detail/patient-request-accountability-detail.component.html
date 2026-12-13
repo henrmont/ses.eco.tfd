@@ -12,17 +12,22 @@
       <mat-card-content>
         <div class="line cols-1-1">
           <div>
-            <strong>Nome:</strong> {{ data?.accountability?.name ?? 'Não informado' }}
+            <strong>Nome:</strong> {{ accountability()?.name?.trim() || fallbackValue }}
           </div>
           <div>
-            <strong>Total:</strong> {{ (data?.accountability?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2') ?? 'R$ 0,00' }}
+            <strong>Total:</strong>
+            {{ (accountability()?.total_dailies ?? 0) | currency: currencyCode : currencyDisplay : currencyDigitsInfo }}
           </div>
         </div>
 
         <div class="line cols-1-1">
           <div>
-            <strong>Data de criação:</strong> 
-            {{ (data?.accountability?.created_at | date: 'dd/MM/yyyy') ?? 'Não informado' }}
+            <strong>Data de criação:</strong>
+            @if (accountability()?.created_at) {
+              {{ accountability()?.created_at | date: dateFormat }}
+            } @else {
+              {{ fallbackValue }}
+            }
           </div>
         </div>
       </mat-card-content>
@@ -35,7 +40,7 @@
       </mat-card-header>
 
       <mat-card-content>
-        @if (data?.accountability?.accountability_dailies?.length) {
+        @if (accountabilityDailies().length) {
           <div class="table-responsive">
             <table class="mat-mdc-table custom-detail-table">
               <thead>
@@ -47,13 +52,15 @@
                 </tr>
               </thead>
               <tbody>
-                @for (item of data?.accountability?.accountability_dailies; track item.id || $index) {
+                @for (item of accountabilityDailies(); track item.id || $index) {
                   <tr class="mat-mdc-row">
-                    <td class="mat-mdc-cell">{{ item?.daily_cost?.name ?? 'Não informado' }}</td>
-                    <td class="mat-mdc-cell">{{ item?.daily_cost?.value | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
+                    <td class="mat-mdc-cell">{{ item?.daily_cost?.name?.trim() || fallbackValue }}</td>
+                    <td class="mat-mdc-cell">
+                      {{ (item?.daily_cost?.value ?? 0) | currency: currencyCode : currencyDisplay : currencyDigitsInfo }}
+                    </td>
                     <td class="mat-mdc-cell center">{{ item?.amount ?? 0 }}</td>
                     <td class="mat-mdc-cell">
-                      {{ ((item?.amount ?? 0) * (item?.daily_cost?.value ?? 0)) | currency: 'BRL' : 'symbol' : '1.2-2' }}
+                      {{ ((item?.amount ?? 0) * (item?.daily_cost?.value ?? 0)) | currency: currencyCode : currencyDisplay : currencyDigitsInfo }}
                     </td>
                   </tr>
                 }

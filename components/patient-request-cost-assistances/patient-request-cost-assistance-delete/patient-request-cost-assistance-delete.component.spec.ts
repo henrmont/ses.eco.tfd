@@ -1,19 +1,21 @@
-// src/app/tfd/components/patient-request-cost-assistances/patient-request-cost-assistance-delete/patient-request-cost-assistance-delete.component.spec.ts
+// patient-request-cost-assistance-delete.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestCostAssistanceDeleteComponent,
-  PatientRequestCostAssistanceDeleteDialogData,
-} from './patient-request-cost-assistance-delete.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequestCostAssistance } from '../../../models/patient-request-cost-assistance.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
+import { PatientRequestCostAssistanceDeleteComponent } from './patient-request-cost-assistance-delete.component';
+
+interface PatientRequestCostAssistanceDeleteDialogData {
+  cost_assistance?: PatientRequestCostAssistance;
+}
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -22,7 +24,7 @@ describe('PatientRequestCostAssistanceDeleteComponent', () => {
   let component: PatientRequestCostAssistanceDeleteComponent;
   let fixture: ComponentFixture<PatientRequestCostAssistanceDeleteComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let costAssistanceServiceMock: {
     deleteCostAssistance: ReturnType<typeof vi.fn>;
   };
@@ -33,23 +35,29 @@ describe('PatientRequestCostAssistanceDeleteComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
-  const sampleCostAssistance: PatientRequestCostAssistance = {
-    id: 77,
-    name: 'Ajuda de Custo 01',
-  } as unknown as PatientRequestCostAssistance;
-
   const baseDialogData: PatientRequestCostAssistanceDeleteDialogData = {
-    cost_assistance: sampleCostAssistance,
+    cost_assistance: {
+      id: 99,
+      name: 'Ajuda de custo Janeiro',
+    } as unknown as PatientRequestCostAssistance,
   };
 
   async function createComponent(
-    dialogData: PatientRequestCostAssistanceDeleteDialogData | null = baseDialogData
+    dialogData: PatientRequestCostAssistanceDeleteDialogData | null
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestCostAssistanceDeleteComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestCostAssistanceService, useValue: costAssistanceServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -67,14 +75,6 @@ describe('PatientRequestCostAssistanceDeleteComponent', () => {
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     costAssistanceServiceMock = {
       deleteCostAssistance: vi.fn(),
     };
@@ -87,112 +87,155 @@ describe('PatientRequestCostAssistanceDeleteComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir o BroadcastChannel e expor costAssistanceName', () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar sem submissão em andamento', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-cost-assistances-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['costAssistanceName']).toBe('Ajuda de Custo 01');
-  });
-
-  it('deve retornar "Não informado" em costAssistanceName quando nome ou dados estiverem ausentes', async () => {
-    await createComponent({
-      cost_assistance: { id: 77 } as unknown as PatientRequestCostAssistance,
-    });
-    expect(component['costAssistanceName']).toBe('Não informado');
-
-    await createComponent(null);
-    expect(component['costAssistanceName']).toBe('Não informado');
+    expect(component['costAssistanceId']()).toBe(99);
+    expect(component['costAssistanceName']()).toBe('Ajuda de custo Janeiro');
+    expect(costAssistanceServiceMock.deleteCostAssistance).not.toHaveBeenCalled();
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Remoção da ajuda de custo (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar deleteCostAssistance quando costAssistanceId estiver ausente', async () => {
-      await createComponent(null);
-
-      component['onSubmit']();
-
-      expect(costAssistanceServiceMock.deleteCostAssistance).not.toHaveBeenCalled();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Identificador da ajuda de custo não encontrado.'
-      );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+  describe('costAssistanceName()', () => {
+    it.each([
+      ['name nulo', { cost_assistance: { id: 1, name: null } }],
+      ['name ausente', { cost_assistance: { id: 1 } }],
+      ['dados sem cost_assistance', {}],
+      ['MAT_DIALOG_DATA nulo', null],
+    ])('deve usar o nome padrão quando %s', async (_label, dialogData) => {
+      await createComponent(dialogData as PatientRequestCostAssistanceDeleteDialogData | null);
+      expect(component['costAssistanceName']()).toBe('Não informado');
     });
 
-    it('deve gerenciar isSubmitting, notificar BroadcastChannel e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      costAssistanceServiceMock.deleteCostAssistance.mockReturnValue(pending$.asObservable());
+    it.each([
+      ['string vazia', ''],
+      ['nome com espaços nas bordas', '  Ajuda  '],
+    ])(
+      'deve manter o valor original quando %s, pois o fallback usa ?? (sem trim)',
+      async (_label, name) => {
+        await createComponent({
+          cost_assistance: { id: 1, name } as unknown as PatientRequestCostAssistance,
+        });
+        expect(component['costAssistanceName']()).toBe(name);
+      }
+    );
+  });
+
+  describe('onSubmit()', () => {
+    it.each([
+      ['cost_assistance sem id', { cost_assistance: {} as PatientRequestCostAssistance }],
+      ['dados sem cost_assistance', {}],
+      ['MAT_DIALOG_DATA nulo', null],
+    ])(
+      'não deve submeter e deve exibir mensagem de erro quando costAssistanceId estiver ausente (%s)',
+      async (_label, dialogData) => {
+        await createComponent(dialogData as PatientRequestCostAssistanceDeleteDialogData | null);
+
+        component['onSubmit']();
+
+        expect(component['costAssistanceId']()).toBeNull();
+        expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+          'Identificador da ajuda de custo não encontrado.'
+        );
+        expect(costAssistanceServiceMock.deleteCostAssistance).not.toHaveBeenCalled();
+        expect(component['isSubmitting']()).toBe(false);
+        expect(channelInstance.postMessage).not.toHaveBeenCalled();
+        expect(dialogRefMock.close).not.toHaveBeenCalled();
+      }
+    );
+
+    it('não deve iniciar nova submissão se já estiver submetendo', () => {
+      const response$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.deleteCostAssistance.mockReturnValueOnce(response$);
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(component['isSubmitting']()).toBe(true);
+
+      component['onSubmit']();
+      expect(costAssistanceServiceMock.deleteCostAssistance).toHaveBeenCalledTimes(1);
+    });
+
+    it('deve marcar submissão durante envio, exibir mensagem da API, notificar canal e fechar dialog no sucesso', () => {
+      const response$ = new Subject<ApiResponse>();
+      costAssistanceServiceMock.deleteCostAssistance.mockReturnValueOnce(response$);
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(true);
-      expect(costAssistanceServiceMock.deleteCostAssistance).toHaveBeenCalledWith(77);
-
-      // Evita disparo duplicado enquanto já está enviando
-      component['onSubmit']();
-      expect(costAssistanceServiceMock.deleteCostAssistance).toHaveBeenCalledTimes(1);
-
-      pending$.next({ message: 'Ajuda de custo excluída!' } as ApiResponse);
-      pending$.complete();
-      fixture.detectChanges();
-
-      expect(component['isSubmitting']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda de custo excluída!');
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      costAssistanceServiceMock.deleteCostAssistance.mockReturnValue(of({} as ApiResponse));
-
-      component['onSubmit']();
-      fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Ajuda de custo removida com sucesso!'
-      );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      costAssistanceServiceMock.deleteCostAssistance.mockReturnValueOnce(
-        throwError(() => ({ error: { message: 'Ajuda de custo possui diárias vinculadas.' } }))
-      );
-
-      component['onSubmit']();
-      fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Ajuda de custo possui diárias vinculadas.'
-      );
+      expect(costAssistanceServiceMock.deleteCostAssistance).toHaveBeenCalledWith(99);
       expect(dialogRefMock.close).not.toHaveBeenCalled();
-      expect(component['isSubmitting']()).toBe(false);
 
-      costAssistanceServiceMock.deleteCostAssistance.mockReturnValueOnce(
-        throwError(() => new Error('Erro inesperado'))
-      );
+      response$.next({ message: 'Ajuda de custo removida pela API!' } as ApiResponse);
+      response$.complete();
+      fixture.detectChanges();
+
+      expect(component['isSubmitting']()).toBe(false);
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda de custo removida pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledTimes(1);
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it.each([
+      ['response sem message', {}],
+      ['response nula', null],
+    ])('deve usar mensagem padrão de sucesso quando %s', (_label, response) => {
+      costAssistanceServiceMock.deleteCostAssistance.mockReturnValueOnce(of(response));
 
       component['onSubmit']();
       fixture.detectChanges();
 
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda de custo removida com sucesso!');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
+      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
+    });
+
+    it('deve exibir mensagem de erro do backend ou fallback e liberar nova submissão em caso de falha', () => {
+      costAssistanceServiceMock.deleteCostAssistance
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Ajuda de custo possui diárias vinculadas.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')))
+        .mockReturnValueOnce(throwError(() => null));
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Ajuda de custo possui diárias vinculadas.');
+      expect(component['isSubmitting']()).toBe(false);
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
         'Ocorreu um erro ao tentar remover a ajuda de custo.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Ocorreu um erro ao tentar remover a ajuda de custo.'
+      );
+      expect(costAssistanceServiceMock.deleteCostAssistance).toHaveBeenCalledTimes(3);
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
   });
 });

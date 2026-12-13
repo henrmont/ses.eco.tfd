@@ -1,6 +1,7 @@
 import { CdkDragDrop, DragDropModule, moveItemInArray, transferArrayItem } from '@angular/cdk/drag-drop';
 import { STEPPER_GLOBAL_OPTIONS } from '@angular/cdk/stepper';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -46,14 +47,44 @@ import {
   ProcessCostAssistanceToPaymentPayload,
 } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   availableListId: 'available-files-list',
   maxAutocompleteOptions: 10,
+  missingIdErrorMessage: 'Identificador da solicitação não encontrado.',
+  missingProfessionalErrorMessage: 'A seleção do profissional é obrigatória.',
+  successMessage: 'Solicitação processada para pagamento com sucesso!',
+  errorMessage: 'Erro ao tentar processar a solicitação para pagamento.',
+  loadProfessionalsErrorMessage: 'Não foi possível carregar os profissionais.',
+  initialSlots: [
+    {
+      key: 'cost_assistance_request',
+      title: 'Requerimento de ajuda de custo',
+      required: true,
+    },
+    {
+      key: 'medical_declaration',
+      title: 'Declaração médica',
+      required: false,
+    },
+    {
+      key: 'bank_statement',
+      title: 'Comprovante bancário',
+      required: true,
+    },
+    {
+      key: 'registration_status',
+      title: 'Situação cadastral',
+      required: true,
+    },
+  ],
 } as const;
 
-export interface PatientRequestProcessCostAssistanceDialogData {
+interface PatientRequestProcessCostAssistanceDialogData {
   patient_request?: PatientRequest & {
     payment_professional?: PaymentProfessionalOption | null;
     cost_assistance?: CostAssistanceOption | null;
@@ -63,7 +94,7 @@ export interface PatientRequestProcessCostAssistanceDialogData {
   travels?: TravelOption[];
 }
 
-export interface FixedSlot {
+interface FixedSlot {
   key: string;
   title: string;
   required: boolean;
@@ -104,10 +135,11 @@ interface TravelOption {
   status?: boolean;
 }
 
-type AutocompleteValue =
-  | string
-  | PaymentProfessionalOption
-  | null;
+interface PaymentProfessionalsResponse {
+  payment_professionals?: PaymentProfessionalOption[];
+}
+
+type AutocompleteValue = string | PaymentProfessionalOption | null;
 type FilterOptionType = 'professional' | 'cost' | 'travel';
 
 @Component({
@@ -169,34 +201,18 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
   protected readonly isLoadingProfessionals = signal<boolean>(false);
   protected readonly isReadOnly = signal<boolean>(false);
 
+  private readonly requestId = computed<number | null>(
+    () => this.data?.patient_request?.id ?? null
+  );
+
   // Drag & Drop e Slots
   protected readonly availableFiles = signal<PatientRequestAttachment[]>([]);
-  protected readonly fixedSlots = signal<FixedSlot[]>([
-    {
-      key: 'cost_assistance_request',
-      title: 'Requerimento de ajuda de custo',
-      required: true,
+  protected readonly fixedSlots = signal<FixedSlot[]>(
+    COMPONENT_CONFIG.initialSlots.map((slot) => ({
+      ...slot,
       assignedFile: [],
-    },
-    {
-      key: 'medical_declaration',
-      title: 'Declaração médica',
-      required: false,
-      assignedFile: [],
-    },
-    {
-      key: 'bank_statement',
-      title: 'Comprovante bancário',
-      required: true,
-      assignedFile: [],
-    },
-    {
-      key: 'registration_status',
-      title: 'Situação cadastral',
-      required: true,
-      assignedFile: [],
-    },
-  ]);
+    }))
+  );
 
   protected readonly areSlotsValid = computed<boolean>(() =>
     this.fixedSlots().every((slot: FixedSlot) => !slot.required || slot.assignedFile.length > 0)
@@ -365,15 +381,15 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const requestId = this.data?.patient_request?.id;
-    if (!requestId) {
-      this.messageService.showMessage('Identificador da solicitação não encontrado.');
+    const currentRequestId = this.requestId();
+    if (!currentRequestId) {
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
     const paymentProfessionalId = Number(this.step1FormGroup.value.payment_professional_id);
     if (!paymentProfessionalId) {
-      this.messageService.showMessage('A seleção do profissional é obrigatória.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingProfessionalErrorMessage);
       return;
     }
 
@@ -392,7 +408,7 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
     };
 
     this.costAssistanceService
-      .processPatientRequestToPayment(requestId, payload)
+      .processPatientRequestToPayment(currentRequestId, payload)
       .pipe(
         finalize(() => this.isSubmitting.set(false)),
         takeUntilDestroyed(this.destroyRef)
@@ -400,14 +416,15 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Solicitação processada para pagamento com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Erro ao tentar processar a solicitação para pagamento.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -426,6 +443,7 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
         event.currentIndex
       );
     }
+    this.fixedSlots.set([...this.fixedSlots()]);
     this.validateSlots();
   }
 
@@ -542,9 +560,7 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (
-          response:
-            | PaymentProfessionalOption[]
-            | { payment_professionals?: PaymentProfessionalOption[] }
+          response: PaymentProfessionalOption[] | PaymentProfessionalsResponse
         ) => {
           if (
             response &&
@@ -571,11 +587,11 @@ export class PatientRequestProcessComponent implements OnInit, OnDestroy {
 
           this.cdr.markForCheck();
         },
-        error: (err: { error?: { message?: string } }) => {
+        error: (err: HttpErrorResponse) => {
           this.isReadOnly.set(true);
           this.paymentProfessionalOptions = [];
           this.messageService.showMessage(
-            err?.error?.message || 'Não foi possível carregar os profissionais.'
+            err?.error?.message || COMPONENT_CONFIG.loadProfessionalsErrorMessage
           );
           this.cdr.markForCheck();
         },

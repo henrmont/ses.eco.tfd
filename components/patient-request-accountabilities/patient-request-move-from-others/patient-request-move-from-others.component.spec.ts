@@ -1,19 +1,21 @@
-// src/app/tfd/components/patient-request-accountabilities/patient-request-move-from-others/patient-request-move-from-others.component.spec.ts
+// patient-request-move-from-others.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  PatientRequestMoveFromOthersComponent,
-  PatientRequestMoveFromOthersDialogData,
-} from './patient-request-move-from-others.component';
 import { ApiResponse } from '../../../../core/models/api-response.model';
 import { MessageService } from '../../../../core/services/message.service';
 import { PatientRequest } from '../../../models/patient-request.model';
 import { PatientRequestAccountabilityService } from '../../../services/patient-request-accountability.service';
+import { PatientRequestMoveFromOthersComponent } from './patient-request-move-from-others.component';
+
+interface PatientRequestMoveFromOthersDialogData {
+  patient_request?: PatientRequest;
+}
 
 class MockBroadcastChannel {
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
   postMessage = vi.fn();
   close = vi.fn();
 }
@@ -22,7 +24,7 @@ describe('PatientRequestMoveFromOthersComponent', () => {
   let component: PatientRequestMoveFromOthersComponent;
   let fixture: ComponentFixture<PatientRequestMoveFromOthersComponent>;
 
-  let broadcastChannelMock: MockBroadcastChannel;
+  let channelInstance: MockBroadcastChannel;
   let accountabilityServiceMock: {
     movePatientRequestFromOthers: ReturnType<typeof vi.fn>;
   };
@@ -35,25 +37,31 @@ describe('PatientRequestMoveFromOthersComponent', () => {
 
   const baseDialogData: PatientRequestMoveFromOthersDialogData = {
     patient_request: {
-      id: 55,
+      id: 77,
       report: {
         patient_care: {
-          patient: {
-            name: 'Carlos Oliveira',
-          },
+          patient: { name: '  Maria da Silva  ' },
         },
       },
     } as unknown as PatientRequest,
   };
 
   async function createComponent(
-    dialogData: PatientRequestMoveFromOthersDialogData | null = baseDialogData
+    dialogData: PatientRequestMoveFromOthersDialogData | null
   ): Promise<void> {
+    channelInstance = new MockBroadcastChannel();
+
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function () {
+        return channelInstance;
+      })
+    );
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientRequestMoveFromOthersComponent],
         providers: [
-          { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: PatientRequestAccountabilityService, useValue: accountabilityServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: MatDialogRef, useValue: dialogRefMock },
@@ -71,14 +79,6 @@ describe('PatientRequestMoveFromOthersComponent', () => {
   }
 
   beforeEach(async () => {
-    broadcastChannelMock = new MockBroadcastChannel();
-    vi.stubGlobal(
-      'BroadcastChannel',
-      vi.fn(function () {
-        return broadcastChannelMock;
-      })
-    );
-
     accountabilityServiceMock = {
       movePatientRequestFromOthers: vi.fn(),
     };
@@ -91,79 +91,111 @@ describe('PatientRequestMoveFromOthersComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent();
+    await createComponent(baseDialogData);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('deve criar o componente, abrir BroadcastChannel e computar patientName corretamente', async () => {
+  it('deve criar o componente, abrir o BroadcastChannel e iniciar sem submissão em andamento', () => {
     expect(component).toBeTruthy();
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-accountabilities-channel');
     expect(component['isSubmitting']()).toBe(false);
-    expect(component['patientName']()).toBe('Carlos Oliveira');
-
-    await createComponent({
-      patient_request: { id: 56 } as unknown as PatientRequest,
-    });
-    expect(component['patientName']()).toBe('Não informado');
-
-    await createComponent(null);
-    expect(component['patientName']()).toBe('Não informado');
+    expect(component['patientName']()).toBe('Maria da Silva');
+    expect(accountabilityServiceMock.movePatientRequestFromOthers).not.toHaveBeenCalled();
   });
 
   it('deve fechar o BroadcastChannel ao destruir o componente', () => {
     fixture.destroy();
-    expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
+    expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Movimentação da solicitação (onSubmit)', () => {
-    it('deve exibir mensagem e não chamar movePatientRequestFromOthers quando patientRequestId estiver ausente', async () => {
-      await createComponent(null);
-
-      component['onSubmit']();
-
-      expect(accountabilityServiceMock.movePatientRequestFromOthers).not.toHaveBeenCalled();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Identificador da solicitação inválido.'
-      );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+  describe('patientName()', () => {
+    it.each([
+      ['nome vazio', { id: 1, report: { patient_care: { patient: { name: '' } } } }],
+      ['nome só com espaços', { id: 1, report: { patient_care: { patient: { name: '   ' } } } }],
+      ['nome ausente', { id: 1, report: { patient_care: { patient: {} } } }],
+      ['patient ausente', { id: 1, report: { patient_care: {} } }],
+      ['patient_care ausente', { id: 1, report: {} }],
+      ['report ausente', { id: 1 }],
+    ])('deve usar o nome padrão quando %s', async (_label, patientRequest) => {
+      await createComponent({ patient_request: patientRequest as unknown as PatientRequest });
+      expect(component['patientName']()).toBe('Não informado');
     });
 
-    it('deve gerenciar isSubmitting, evitar disparo duplicado, notificar canal e fechar dialog no sucesso', () => {
-      const pending$ = new Subject<ApiResponse>();
-      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValue(
-        pending$.asObservable()
-      );
+    it.each([
+      ['dados sem patient_request', {}],
+      ['MAT_DIALOG_DATA nulo', null],
+    ])('deve usar o nome padrão quando %s', async (_label, dialogData) => {
+      await createComponent(dialogData as PatientRequestMoveFromOthersDialogData | null);
+      expect(component['patientName']()).toBe('Não informado');
+    });
+  });
+
+  describe('onSubmit()', () => {
+    it.each([
+      ['patient_request sem id', { patient_request: {} as PatientRequest }],
+      ['dados sem patient_request', {}],
+      ['MAT_DIALOG_DATA nulo', null],
+    ])(
+      'não deve submeter e deve exibir mensagem de erro quando patientRequestId estiver ausente (%s)',
+      async (_label, dialogData) => {
+        await createComponent(dialogData as PatientRequestMoveFromOthersDialogData | null);
+
+        component['onSubmit']();
+
+        expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+          'Identificador da solicitação inválido.'
+        );
+        expect(accountabilityServiceMock.movePatientRequestFromOthers).not.toHaveBeenCalled();
+        expect(component['isSubmitting']()).toBe(false);
+        expect(channelInstance.postMessage).not.toHaveBeenCalled();
+        expect(dialogRefMock.close).not.toHaveBeenCalled();
+      }
+    );
+
+    it('não deve iniciar nova submissão se já estiver submetendo', () => {
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValueOnce(response$);
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(component['isSubmitting']()).toBe(true);
+
+      component['onSubmit']();
+      expect(accountabilityServiceMock.movePatientRequestFromOthers).toHaveBeenCalledTimes(1);
+    });
+
+    it('deve marcar submissão durante envio, exibir mensagem da API, notificar canal e fechar dialog no sucesso', () => {
+      const response$ = new Subject<ApiResponse>();
+      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValueOnce(response$);
 
       component['onSubmit']();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(true);
-      expect(accountabilityServiceMock.movePatientRequestFromOthers).toHaveBeenCalledWith(55);
+      expect(accountabilityServiceMock.movePatientRequestFromOthers).toHaveBeenCalledWith(77);
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
-      // Evita disparo duplicado enquanto já está enviando
-      component['onSubmit']();
-      expect(accountabilityServiceMock.movePatientRequestFromOthers).toHaveBeenCalledTimes(1);
-
-      pending$.next({ message: 'Solicitação movimentada com sucesso!' } as ApiResponse);
-      pending$.complete();
+      response$.next({ message: 'Solicitação movimentada pela API!' } as ApiResponse);
+      response$.complete();
       fixture.detectChanges();
 
       expect(component['isSubmitting']()).toBe(false);
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Solicitação movimentada com sucesso!'
-      );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Solicitação movimentada pela API!');
+      expect(channelInstance.postMessage).toHaveBeenCalledTimes(1);
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve usar mensagem padrão de sucesso quando response não trouxer message', () => {
-      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValue(
-        of({} as ApiResponse)
-      );
+    it.each([
+      ['response sem message', {}],
+      ['response nula', null],
+    ])('deve usar mensagem padrão de sucesso quando %s', (_label, response) => {
+      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValueOnce(of(response));
 
       component['onSubmit']();
       fixture.detectChanges();
@@ -171,38 +203,42 @@ describe('PatientRequestMoveFromOthersComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação movimentada com sucesso!'
       );
-      expect(broadcastChannelMock.postMessage).toHaveBeenCalledWith('update');
+      expect(channelInstance.postMessage).toHaveBeenCalledWith('update');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
-    it('deve exibir mensagem de erro da API ou fallback e não fechar dialog em caso de falha', () => {
-      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValueOnce(
-        throwError(() => ({
-          error: { message: 'Solicitação não pode ser movimentada.' },
-        }))
-      );
+    it('deve exibir mensagem de erro do backend ou fallback e liberar nova submissão em caso de falha', () => {
+      accountabilityServiceMock.movePatientRequestFromOthers
+        .mockReturnValueOnce(
+          throwError(() => ({ error: { message: 'Solicitação não pode ser movimentada.' } }))
+        )
+        .mockReturnValueOnce(throwError(() => new Error('Erro de rede')))
+        .mockReturnValueOnce(throwError(() => null));
 
       component['onSubmit']();
       fixture.detectChanges();
-
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
         'Solicitação não pode ser movimentada.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
-
-      accountabilityServiceMock.movePatientRequestFromOthers.mockReturnValueOnce(
-        throwError(() => new Error('Falha de rede'))
-      );
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
 
       component['onSubmit']();
       fixture.detectChanges();
-
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
         'Erro ao tentar movimentar a solicitação.'
       );
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
       expect(component['isSubmitting']()).toBe(false);
+
+      component['onSubmit']();
+      fixture.detectChanges();
+      expect(messageServiceMock.showMessage).toHaveBeenLastCalledWith(
+        'Erro ao tentar movimentar a solicitação.'
+      );
+      expect(accountabilityServiceMock.movePatientRequestFromOthers).toHaveBeenCalledTimes(3);
+      expect(channelInstance.postMessage).not.toHaveBeenCalled();
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
   });
 });

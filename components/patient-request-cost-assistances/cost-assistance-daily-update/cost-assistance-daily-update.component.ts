@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   OnDestroy,
   OnInit,
+  computed,
   effect,
   inject,
   signal,
@@ -36,13 +38,20 @@ import { CostAssistanceDaily } from '../../../models/cost-assistance-daily.model
 import { DailyCost } from '../../../models/daily-cost.model';
 import { PatientRequestCostAssistanceService } from '../../../services/patient-request-cost-assistance.service';
 
+// ============================================================================
+// CONFIGURAÇÃO DO COMPONENTE
+// ============================================================================
 const COMPONENT_CONFIG = {
   channelName: 'tfd-cost-assistances-channel',
   updateEvent: 'update',
   minAmount: 1,
+  missingIdErrorMessage: 'Identificador da diária não encontrado.',
+  successMessage: 'Diária atualizada com sucesso!',
+  errorMessage: 'Ocorreu um erro ao atualizar a diária.',
+  loadOptionsErrorMessage: 'Falha ao carregar as opções de diária.',
 } as const;
 
-export type CostAssistanceDailyUpdateDialogData = {
+type CostAssistanceDailyUpdateDialogData = {
   cost_assistance_daily?: CostAssistanceDaily;
 };
 
@@ -96,6 +105,13 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isLoadingOptions = signal<boolean>(true);
 
+  protected readonly costAssistanceDaily = computed<CostAssistanceDaily | null>(
+    () => this.data?.cost_assistance_daily ?? null
+  );
+  protected readonly dailyId = computed<number | null>(
+    () => this.costAssistanceDaily()?.id ?? null
+  );
+
   // Mapeamento de Mensagens de Erro Tipado
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     daily_cost_id: [
@@ -112,13 +128,11 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   constructor() {
     effect(() => {
-      const submitting = this.isSubmitting();
-
       if (!this.updateCostAssistanceDailyForm) {
         return;
       }
 
-      if (submitting) {
+      if (this.isSubmitting()) {
         this.updateCostAssistanceDailyForm.disable({ emitEvent: false });
       } else {
         this.updateCostAssistanceDailyForm.enable({ emitEvent: false });
@@ -142,10 +156,10 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
   protected onSubmit(): void {
-    const dailyId = this.data?.cost_assistance_daily?.id;
+    const dailyId = this.dailyId();
 
     if (!dailyId) {
-      this.messageService.showMessage('Identificador da diária não encontrado.');
+      this.messageService.showMessage(COMPONENT_CONFIG.missingIdErrorMessage);
       return;
     }
 
@@ -171,14 +185,15 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (response: ApiResponse) => {
           this.messageService.showMessage(
-            response?.message || 'Diária atualizada com sucesso!'
+            response?.message || COMPONENT_CONFIG.successMessage
           );
           this.costAssistancesChannel.postMessage(COMPONENT_CONFIG.updateEvent);
           this.dialogRef.close(true);
         },
-        error: (err: { error?: { message?: string } }) => {
-          const fallbackError = 'Ocorreu um erro ao atualizar a diária.';
-          this.messageService.showMessage(err?.error?.message || fallbackError);
+        error: (err: HttpErrorResponse) => {
+          this.messageService.showMessage(
+            err?.error?.message || COMPONENT_CONFIG.errorMessage
+          );
         },
       });
   }
@@ -187,7 +202,7 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
   // Métodos Privados / Auxiliares
   // ==========================================
   private initForm(): void {
-    const daily = this.data?.cost_assistance_daily;
+    const daily = this.costAssistanceDaily();
 
     this.updateCostAssistanceDailyForm = this.fb.group({
       daily_cost_id: [daily?.daily_cost_id ?? null, [Validators.required]],
@@ -214,7 +229,7 @@ export class CostAssistanceDailyUpdateComponent implements OnInit, OnDestroy {
           this.dailyCostsOptions.set(items);
         },
         error: () => {
-          this.messageService.showMessage('Falha ao carregar as opções de diária.');
+          this.messageService.showMessage(COMPONENT_CONFIG.loadOptionsErrorMessage);
         },
       });
   }
