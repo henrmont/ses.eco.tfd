@@ -1,6 +1,5 @@
 // src/app/tfd/components/patients/patient-escort-create/patient-escort-create.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import moment, { Moment } from 'moment';
 import { of, throwError } from 'rxjs';
@@ -226,7 +225,7 @@ describe('PatientEscortCreateComponent', () => {
     });
   });
 
-  describe('Campos auxiliares, data e arquivos', () => {
+  describe('Campos auxiliares e arquivos', () => {
     it('deve filtrar opções de UF corretamente', () => {
       component['addressForm'].controls.state.setValue('MT');
       expect(component['filteredUfsOptions']()).toContain('MT');
@@ -258,41 +257,6 @@ describe('PatientEscortCreateComponent', () => {
       expect(component['files'].document.hasFile()).toBe(true);
     });
 
-    it('deve parsear data válida e marcar invalidDate quando inválida em onBirthDateInput', () => {
-      const validInput = document.createElement('input');
-      validInput.value = '10031985';
-      component['onBirthDateInput']({ target: validInput } as unknown as Event);
-
-      expect(
-        (component['personalForm'].controls.birth_date.value as Moment | null)?.format(
-          'YYYY-MM-DD'
-        )
-      ).toBe('1985-03-10');
-
-      const invalidInput = document.createElement('input');
-      invalidInput.value = '99991985';
-      component['onBirthDateInput']({ target: invalidInput } as unknown as Event);
-
-      expect(component['personalForm'].controls.birth_date.errors?.['invalidDate']).toBe(true);
-    });
-
-    it('deve atualizar birth_date via setBirthDate', () => {
-      const dateValue = moment('1991-07-22', 'YYYY-MM-DD', true);
-      const inputEl = document.createElement('input');
-      inputEl.value = '22/07/1991';
-
-      component['setBirthDate']({
-        value: dateValue,
-        targetElement: inputEl,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-
-      expect(
-        (component['personalForm'].controls.birth_date.value as Moment | null)?.format(
-          'YYYY-MM-DD'
-        )
-      ).toBe('1991-07-22');
-    });
-
     it('deve popular dados do acompanhante via populateFromResponse', () => {
       const escortMock = {
         cns: '700000000000002',
@@ -321,6 +285,72 @@ describe('PatientEscortCreateComponent', () => {
           'YYYY-MM-DD'
         )
       ).toBe('1980-01-01');
+    });
+  });
+
+  describe('Data de nascimento e mensagens de erro (getErrorMessage)', () => {
+    it('deve definir a data mínima de nascimento como 01/01/1900', () => {
+      expect(component['minBirthDate'].format('YYYY-MM-DD')).toBe('1900-01-01');
+    });
+
+    it('deve retornar null quando o controle não tiver erros', () => {
+      const control = component['personalForm'].controls.name;
+      control.setValue('Maria');
+
+      expect(component['getErrorMessage'](control, 'name')).toBeNull();
+    });
+
+    it('deve priorizar data inválida digitada sobre required', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ required: true, matDatepickerParse: { text: '99/99/9999' } });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'Digite uma data válida (DD/MM/AAAA).'
+      );
+    });
+
+    it('deve retornar a mensagem de obrigatoriedade quando só houver required', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ required: true });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'A data de nascimento é obrigatória.'
+      );
+    });
+
+    it('deve retornar a mensagem de data mínima para matDatepickerMin', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ matDatepickerMin: { min: component['minBirthDate'] } });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'A data de nascimento deve ser a partir de 01/01/1900.'
+      );
+    });
+
+    it('deve priorizar vínculo com o paciente sobre vínculo com acompanhante no CNS', () => {
+      const control = component['personalForm'].controls.cns;
+      control.setErrors({ cnsExists: true, cnsPatientExists: true });
+
+      expect(component['getErrorMessage'](control, 'cns')).toBe(
+        'CNS já está vinculado ao paciente.'
+      );
+    });
+
+    it('deve exibir a mensagem de CPF já vinculado a um acompanhante', () => {
+      const control = component['personalForm'].controls.document;
+      control.setErrors({ documentExists: true });
+
+      expect(component['getErrorMessage'](control, 'document')).toBe(
+        'CPF já está vinculado a um acompanhante.'
+      );
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo desconhecido', () => {
+      const control = component['personalForm'].controls.name;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'name')).toBeNull();
+      expect(component['getErrorMessage'](control, 'campo_inexistente')).toBeNull();
     });
   });
 

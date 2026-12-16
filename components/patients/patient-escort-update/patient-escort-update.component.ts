@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormControl,
   FormGroup,
@@ -36,7 +37,7 @@ import {
 // Angular Material
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -71,12 +72,10 @@ const COMPONENT_CONFIG = {
   channelName: 'tfd-patients-channel',
   updateEvent: 'update',
   storageModule: 'tfd',
-  dateFormat: 'DD/MM/YYYY',
   isoDateFormat: 'YYYY-MM-DD',
+  minBirthDate: '1900-01-01',
   cepDebounceMs: 400,
   cepDigitsLength: 8,
-  birthDateDigitsLength: 8,
-  minValidYear: 1000,
   emptyFileLabel: 'Nenhum arquivo selecionado',
   invalidIdsMessage: 'Identificadores do atendimento ou acompanhante não encontrados.',
   successMessage: 'Acompanhante atualizado com sucesso!',
@@ -176,6 +175,7 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
 
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly isSameAddress = signal<boolean>(false);
+  protected readonly minBirthDate = moment(COMPONENT_CONFIG.minBirthDate, COMPONENT_CONFIG.isoDateFormat);
   protected readonly hasAttachedFiles = signal<boolean>(false);
   protected readonly filteredUfsOptions = signal<string[]>(Object.keys(Ufs));
 
@@ -196,7 +196,10 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
     ufs: Object.keys(Ufs),
   } as const;
 
-  // Mapeamento de Mensagens de Erro Tipado
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     cns: [
       { type: 'required', message: 'O número do CNS é obrigatório.' },
@@ -217,8 +220,12 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       { type: 'required', message: 'Selecione o gênero.' },
     ],
     birth_date: [
-      { type: 'required', message: 'A data de nascimento é obrigatória.' },
+      // Texto digitado que não é uma data DD/MM/AAAA válida (vem antes de "required",
+      // porque nesse caso o datepicker também zera o valor do controle).
+      { type: 'matDatepickerParse', message: 'Digite uma data válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Digite uma data válida.' },
+      { type: 'required', message: 'A data de nascimento é obrigatória.' },
+      { type: 'matDatepickerMin', message: 'A data de nascimento deve ser a partir de 01/01/1900.' },
       { type: 'futureDate', message: 'A data de nascimento está no futuro.' },
     ],
     is_same_address: [
@@ -265,97 +272,14 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected onBirthDateInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const rawValue = input.value.trim();
-    const control = this.personalForm.controls.birth_date;
-
-    if (!rawValue) {
-      control.setValue(null, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.syncFormsState();
-      return;
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl, field: string): string | null {
+    const errors = control.errors;
+    if (!errors) {
+      return null;
     }
 
-    const digitsOnly = rawValue.replace(/\D/g, '');
-    if (digitsOnly.length < COMPONENT_CONFIG.birthDateDigitsLength) {
-      return;
-    }
-
-    const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormat, true);
-
-    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
-      control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-      control.markAsTouched();
-      this.syncFormsState();
-      return;
-    }
-
-    this.clearBirthDateError('invalidDate');
-    control.setValue(parsed, { emitEvent: false });
-    control.updateValueAndValidity();
-    this.personalForm.markAsDirty();
-    this.syncFormsState();
-  }
-
-  protected setBirthDate(event: MatDatepickerInputEvent<Moment | null>): void {
-    const inputEl = event.targetElement as HTMLInputElement | null;
-    const rawValue = inputEl?.value.trim() ?? '';
-    const control = this.personalForm.controls.birth_date;
-
-    if (!rawValue && !event.value) {
-      control.setValue(null, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.syncFormsState();
-      return;
-    }
-
-    if (rawValue && !/^\d{2}\/\d{2}\/\d{4}$/.test(rawValue)) {
-      control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-      control.markAsTouched();
-      if (inputEl) {
-        inputEl.value = rawValue;
-      }
-      this.syncFormsState();
-      return;
-    }
-
-    const value = event.value;
-    if (value && moment.isMoment(value)) {
-      if (value.year() < COMPONENT_CONFIG.minValidYear || !value.isValid()) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        if (inputEl && rawValue) {
-          inputEl.value = rawValue;
-        }
-        this.syncFormsState();
-        return;
-      }
-
-      this.clearBirthDateError('invalidDate');
-      control.setValue(value);
-      control.updateValueAndValidity();
-      this.personalForm.markAsDirty();
-      this.syncFormsState();
-    } else if (rawValue) {
-      const parsed = moment(rawValue, COMPONENT_CONFIG.dateFormat, true);
-      if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        if (inputEl) {
-          inputEl.value = rawValue;
-        }
-        this.syncFormsState();
-        return;
-      }
-
-      this.clearBirthDateError('invalidDate');
-      control.setValue(parsed);
-      control.updateValueAndValidity();
-      this.personalForm.markAsDirty();
-      this.syncFormsState();
-    }
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {
@@ -486,16 +410,6 @@ export class PatientEscortUpdateComponent implements OnInit, OnDestroy {
       : this.personalForm.pristine && this.addressForm.pristine;
 
     this.formsPristine.set(isPristine);
-  }
-
-  private clearBirthDateError(errorKey: string): void {
-    const control = this.personalForm.controls.birth_date;
-    if (!control.errors || !(errorKey in control.errors)) {
-      return;
-    }
-
-    const { [errorKey]: _, ...remainingErrors } = control.errors;
-    control.setErrors(Object.keys(remainingErrors).length > 0 ? remainingErrors : null);
   }
 
   private initForms(): void {
