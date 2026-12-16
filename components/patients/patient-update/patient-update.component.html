@@ -12,11 +12,7 @@
             <mat-form-field appearance="outline">
               <mat-label>CNS</mat-label>
               <input matInput type="text" mask="000 0000 0000 0000" formControlName="cns">
-              @for (item of errorMessages['cns']; track item.type) {
-                <mat-error [hidden]="!identificationForm.get('cns')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(identificationForm.controls.cns, 'cns') }}</mat-error>
             </mat-form-field>
 
             <div class="file-upload-cell">
@@ -49,11 +45,7 @@
                 <mat-option value="CPF">CPF</mat-option>
                 <mat-option value="Certidão de nascimento">Certidão de nascimento</mat-option>
               </mat-select>
-              @for (item of errorMessages['document_type']; track item.type) {
-                <mat-error [hidden]="!identificationForm.get('document_type')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(identificationForm.controls.document_type, 'document_type') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -63,11 +55,7 @@
                 type="text"
                 [mask]="identificationForm.get('document_type')?.value === 'CPF' ? '000.000.000-00' : '000000 00 00 0000 0 00000 000 0000000 00'"
                 formControlName="document">
-              @for (item of errorMessages['document']; track item.type) {
-                <mat-error [hidden]="!identificationForm.get('document')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(identificationForm.controls.document, 'document') }}</mat-error>
             </mat-form-field>
 
             <div class="file-upload-cell">
@@ -105,11 +93,7 @@
             <mat-form-field appearance="outline">
               <mat-label>Nome</mat-label>
               <input matInput type="text" formControlName="name">
-              @for (item of errorMessages['name']; track item.type) {
-                <mat-error [hidden]="!personalForm.get('name')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(personalForm.controls.name, 'name') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -120,16 +104,11 @@
                 [matDatepicker]="picker"
                 formControlName="birth_date"
                 placeholder="DD/MM/AAAA"
-                (input)="onBirthDateInput($event)"
-                (keypress)="onlyNumbersAndSlashes($event)"
-                (dateChange)="setBirthDate($event)">
+                [min]="minBirthDate"
+                (keypress)="onlyNumbersAndSlashes($event)">
               <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
               <mat-datepicker #picker></mat-datepicker>
-              @for (item of errorMessages['birth_date']; track item.type) {
-                <mat-error [hidden]="!personalForm.get('birth_date')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(personalForm.controls.birth_date, 'birth_date') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -150,11 +129,7 @@
                   <mat-option [value]="item">{{ item }}</mat-option>
                 }
               </mat-select>
-              @for (item of errorMessages['race']; track item.type) {
-                <mat-error [hidden]="!personalForm.get('race')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(personalForm.controls.race, 'race') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -164,6 +139,7 @@
                   <mat-option [value]="item">{{ item }}</mat-option>
                 }
               </mat-select>
+              <mat-error>{{ getErrorMessage(personalForm.controls.ethnicity, 'ethnicity') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -177,16 +153,15 @@
               @if (naturalnessLoading()) {
                 <mat-spinner matSuffix [diameter]="20" class="spinner-suffix"></mat-spinner>
               }
+              @if (!naturalnessLoading() && naturalnessTerm().length < naturalnessMinChars) {
+                <mat-hint>Digite ao menos {{ naturalnessMinChars }} letras</mat-hint>
+              }
               <mat-autocomplete #naturalness="matAutocomplete" (optionSelected)="onNaturalnessSelected($event.option.value)">
                 @for (option of filteredNaturalnessOptions(); track option) {
                   <mat-option [value]="option">{{ option }}</mat-option>
                 }
               </mat-autocomplete>
-              @for (item of errorMessages['naturalness']; track item.type) {
-                <mat-error [hidden]="!personalForm.get('naturalness')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(personalForm.controls.naturalness, 'naturalness') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
@@ -196,11 +171,7 @@
                   <mat-option [value]="item">{{ item }}</mat-option>
                 }
               </mat-select>
-              @for (item of errorMessages['gender']; track item.type) {
-                <mat-error [hidden]="!personalForm.get('gender')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(personalForm.controls.gender, 'gender') }}</mat-error>
             </mat-form-field>
           </div>
 
@@ -292,11 +263,7 @@
             <mat-form-field appearance="outline">
               <mat-label>CEP</mat-label>
               <input matInput type="text" mask="00000-000" formControlName="cep">
-              @for (item of errorMessages['cep']; track item.type) {
-                <mat-error [hidden]="!addressForm.get('cep')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(addressForm.controls.cep, 'cep') }}</mat-error>
             </mat-form-field>
 
             <div class="file-upload-cell">
@@ -325,11 +292,7 @@
           <mat-form-field appearance="outline">
             <mat-label>Endereço</mat-label>
             <input matInput type="text" formControlName="address">
-            @for (item of errorMessages['address']; track item.type) {
-              <mat-error [hidden]="!addressForm.get('address')?.hasError(item.type)">
-                {{ item.message }}
-              </mat-error>
-            }
+            <mat-error>{{ getErrorMessage(addressForm.controls.address, 'address') }}</mat-error>
           </mat-form-field>
 
           <mat-form-field appearance="outline">
@@ -341,21 +304,13 @@
             <mat-form-field appearance="outline">
               <mat-label>Número</mat-label>
               <input matInput type="text" formControlName="number">
-              @for (item of errorMessages['number']; track item.type) {
-                <mat-error [hidden]="!addressForm.get('number')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(addressForm.controls.number, 'number') }}</mat-error>
             </mat-form-field>
 
             <mat-form-field appearance="outline">
               <mat-label>Bairro</mat-label>
               <input matInput type="text" formControlName="neighborhood">
-              @for (item of errorMessages['neighborhood']; track item.type) {
-                <mat-error [hidden]="!addressForm.get('neighborhood')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(addressForm.controls.neighborhood, 'neighborhood') }}</mat-error>
             </mat-form-field>
           </div>
 
@@ -393,11 +348,7 @@
             <mat-form-field appearance="outline">
               <mat-label>SigaDoc</mat-label>
               <input matInput type="text" formControlName="sigadoc">
-              @for (item of errorMessages['sigadoc']; track item.type) {
-                <mat-error [hidden]="!infoForm.get('sigadoc')?.hasError(item.type)">
-                  {{ item.message }}
-                </mat-error>
-              }
+              <mat-error>{{ getErrorMessage(infoForm.controls.sigadoc, 'sigadoc') }}</mat-error>
             </mat-form-field>
 
             <div class="file-upload-cell">

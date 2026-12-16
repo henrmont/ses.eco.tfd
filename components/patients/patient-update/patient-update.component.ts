@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormControl,
   FormGroup,
@@ -37,7 +38,7 @@ import { saveAs } from 'file-saver';
 // Angular Material
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -50,6 +51,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 // Core & Models
 import { ApiResponse } from '../../../../core/models/api-response.model';
+import { IbgeService } from '../../../../core/services/ibge.service';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { ViacepService } from '../../../../core/services/viacep.service';
@@ -75,20 +77,22 @@ const COMPONENT_CONFIG = {
   updateEvent: 'update',
   storageDomain: 'tfd',
   dateFormatIso: 'YYYY-MM-DD',
-  dateFormatBr: 'DD/MM/YYYY',
-  indigenousRace: 'Indígena',
+  minBirthDate: '1900-01-01',
   defaultDocumentType: 'CPF',
-  maxAutocompleteOptions: 10,
+  naturalnessMinChars: 2,
+  naturalnessMaxResults: 50,
   cepDebounceMs: 400,
   cepDigitsLength: 8,
-  birthDateDigitsLength: 8,
-  minValidYear: 1000,
   emptyFileLabel: 'Nenhum arquivo selecionado',
   invalidPatientIdMessage: 'Identificador do paciente inválido.',
   successMessage: 'Paciente atualizado com sucesso!',
   updateErrorMessage: 'Erro ao atualizar paciente.',
   downloadErrorMessage: 'Erro ao realizar o download do arquivo.',
+  naturalnessLoadError: 'Não foi possível carregar a lista de naturalidades.',
 } as const;
+
+/** Raça que libera o campo Etnia. */
+const INDIGENOUS_RACE: string = Race.INDÍGENA;
 
 type FileType = 'cns' | 'document' | 'deficiency' | 'address' | 'sigadoc';
 
@@ -132,8 +136,9 @@ interface InfoForm {
   observation: FormControl<string>;
 }
 
-interface NaturalnessOption {
-  nome: string;
+interface SearchableOption {
+  label: string;
+  search: string;
 }
 
 interface AttachedFileState {
@@ -189,6 +194,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly viacepService = inject(ViacepService);
+  private readonly ibgeService = inject(IbgeService);
   private readonly patientService = inject(PatientService);
   private readonly messageService = inject(MessageService);
   private readonly storageService = inject(StorageService);
@@ -204,8 +210,9 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   protected infoForm!: FormGroup<InfoForm>;
 
   protected readonly isSubmitting = signal<boolean>(false);
-  protected readonly isEthnicityDisabled = signal<boolean>(true);
   protected readonly naturalnessLoading = signal<boolean>(false);
+  protected readonly minBirthDate = moment(COMPONENT_CONFIG.minBirthDate, COMPONENT_CONFIG.dateFormatIso);
+  protected readonly naturalnessMinChars = COMPONENT_CONFIG.naturalnessMinChars;
 
   private readonly formsInvalidOrPending = signal<boolean>(false);
   private readonly formsPristine = signal<boolean>(true);
@@ -230,11 +237,29 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     () => this.formsPristine() && !this.hasAttachedFiles()
   );
 
-  protected readonly filteredNaturalnessOptions = signal<string[]>([]);
+  // Naturalidade: lista completa + termo digitado → lista filtrada derivada
+  private readonly naturalnessOptions = signal<SearchableOption[]>([]);
+  protected readonly naturalnessTerm = signal<string>('');
+  protected readonly filteredNaturalnessOptions = computed(() => {
+    const term = this.normalize(this.naturalnessTerm());
+    if (term.length < COMPONENT_CONFIG.naturalnessMinChars) {
+      return [];
+    }
+
+    const result: string[] = [];
+    for (const option of this.naturalnessOptions()) {
+      if (option.search.includes(term)) {
+        result.push(option.label);
+        if (result.length === COMPONENT_CONFIG.naturalnessMaxResults) {
+          break;
+        }
+      }
+    }
+    return result;
+  });
+
   protected readonly filteredProfessionsOptions = signal<string[]>(Object.values(Profession));
   protected readonly filteredUfsOptions = signal<string[]>(Object.keys(Ufs));
-
-  private naturalnessOptions: string[] = [];
 
   protected readonly options = {
     races: Object.values(Race),
@@ -246,6 +271,10 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     ufs: Object.keys(Ufs),
   } as const;
 
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     cns: [
       { type: 'required', message: 'O número do CNS é obrigatório.' },
@@ -268,8 +297,12 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       { type: 'required', message: 'O nome do paciente é obrigatório.' },
     ],
     birth_date: [
-      { type: 'required', message: 'A data de nascimento é obrigatória.' },
+      // Texto digitado que não é uma data DD/MM/AAAA válida (vem antes de "required",
+      // porque nesse caso o datepicker também zera o valor do controle).
+      { type: 'matDatepickerParse', message: 'Digite uma data válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Digite uma data válida.' },
+      { type: 'required', message: 'A data de nascimento é obrigatória.' },
+      { type: 'matDatepickerMin', message: 'A data de nascimento deve ser a partir de 01/01/1900.' },
       { type: 'futureDate', message: 'A data de nascimento está no futuro.' },
     ],
     gender: [
@@ -277,6 +310,9 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     ],
     race: [
       { type: 'required', message: 'A raça/cor é obrigatória.' },
+    ],
+    ethnicity: [
+      { type: 'required', message: 'Selecione a etnia.' },
     ],
     naturalness: [
       { type: 'required', message: 'A naturalidade é obrigatória.' },
@@ -301,12 +337,13 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   ngOnInit(): void {
     this.initForms();
+    this.evaluateEthnicityControl(this.personalForm.controls.race.value);
     this.syncFormsState();
     this.setupFormsStateListener();
     this.setupRaceListener();
     this.setupAutocompleteFilters();
     this.setupCepListener();
-    this.fetchNaturalness();
+    this.loadNaturalnessOptions();
   }
 
   ngOnDestroy(): void {
@@ -316,82 +353,14 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected onBirthDateInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const rawValue = input.value.trim();
-    const control = this.personalForm.controls.birth_date;
-
-    if (!rawValue) {
-      control.setValue(null, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.syncFormsState();
-      return;
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl, field: string): string | null {
+    const errors = control.errors;
+    if (!errors) {
+      return null;
     }
 
-    const digitsOnly = rawValue.replace(/\D/g, '');
-    if (digitsOnly.length < COMPONENT_CONFIG.birthDateDigitsLength) {
-      return;
-    }
-
-    const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormatBr, true);
-
-    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
-      control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-      control.markAsTouched();
-      this.syncFormsState();
-      return;
-    }
-
-    this.clearBirthDateError('invalidDate');
-    control.setValue(parsed, { emitEvent: false });
-    control.updateValueAndValidity();
-    this.personalForm.markAsDirty();
-    this.syncFormsState();
-  }
-
-  protected setBirthDate(event: MatDatepickerInputEvent<Moment | null>): void {
-    const control = this.personalForm.controls.birth_date;
-    const inputEl = event.targetElement as HTMLInputElement | null;
-    const rawValue = inputEl?.value.trim() ?? '';
-
-    if (rawValue) {
-      const digitsOnly = rawValue.replace(/\D/g, '');
-      const formatted =
-        digitsOnly.length === COMPONENT_CONFIG.birthDateDigitsLength
-          ? `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`
-          : rawValue;
-      const parsed = moment(formatted, COMPONENT_CONFIG.dateFormatBr, true);
-
-      if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        this.syncFormsState();
-        return;
-      }
-
-      this.clearBirthDateError('invalidDate');
-      control.setValue(parsed, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.personalForm.markAsDirty();
-      this.syncFormsState();
-      return;
-    }
-
-    if (event.value && moment.isMoment(event.value) && event.value.isValid()) {
-      if (event.value.year() < COMPONENT_CONFIG.minValidYear) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        this.syncFormsState();
-        return;
-      }
-
-      this.clearBirthDateError('invalidDate');
-      control.setValue(event.value, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.personalForm.markAsDirty();
-      this.syncFormsState();
-    }
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {
@@ -536,17 +505,6 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
     this.formsPristine.set(forms.every((form) => form.pristine));
   }
 
-  private clearBirthDateError(errorKey: string): void {
-    const control = this.personalForm.controls.birth_date;
-    const currentErrors = control.errors;
-    if (!currentErrors || !(errorKey in currentErrors)) {
-      return;
-    }
-
-    const { [errorKey]: _, ...remainingErrors } = currentErrors;
-    control.setErrors(Object.keys(remainingErrors).length > 0 ? remainingErrors : null);
-  }
-
   private getUpdatePayload(): Patient {
     const identification = this.identificationForm.getRawValue();
     const personal = this.personalForm.getRawValue();
@@ -604,10 +562,8 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       gender: this.fb.control(patient?.gender ?? '', [Validators.required]),
       newborn: this.fb.control(Boolean(patient?.newborn)),
       race: this.fb.control(patient?.race ?? '', [Validators.required]),
-      ethnicity: this.fb.control({
-        value: patient?.ethnicity ?? '',
-        disabled: patient?.race !== COMPONENT_CONFIG.indigenousRace,
-      }),
+      // Estado (habilitado/obrigatório) definido por evaluateEthnicityControl() no ngOnInit.
+      ethnicity: this.fb.control({ value: patient?.ethnicity ?? '', disabled: true }),
       marital_status: this.fb.control(patient?.marital_status ?? ''),
       mother_name: this.fb.control(patient?.mother_name ?? ''),
       father_name: this.fb.control(patient?.father_name ?? ''),
@@ -640,8 +596,6 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       ),
       observation: this.fb.control(patient?.patient_info?.observation ?? ''),
     });
-
-    this.isEthnicityDisabled.set(patient?.race !== COMPONENT_CONFIG.indigenousRace);
   }
 
   private setupRaceListener(): void {
@@ -652,18 +606,20 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       });
   }
 
+  /** Habilita (e torna obrigatória) a Etnia só para raça indígena; caso contrário limpa e desabilita. */
   private evaluateEthnicityControl(selectedRace: string): void {
     const ethnicityCtrl = this.personalForm.controls.ethnicity;
-    const isIndigena = selectedRace === COMPONENT_CONFIG.indigenousRace;
+    const isIndigenous = selectedRace === INDIGENOUS_RACE;
 
-    this.isEthnicityDisabled.set(!isIndigena);
-
-    if (isIndigena) {
+    if (isIndigenous) {
+      ethnicityCtrl.setValidators([Validators.required]);
       ethnicityCtrl.enable({ emitEvent: false });
     } else {
-      ethnicityCtrl.disable({ emitEvent: false });
+      ethnicityCtrl.clearValidators();
       ethnicityCtrl.reset('', { emitEvent: false });
+      ethnicityCtrl.disable({ emitEvent: false });
     }
+    ethnicityCtrl.updateValueAndValidity({ emitEvent: false });
   }
 
   private setupCepListener(): void {
@@ -694,15 +650,8 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
 
   private setupAutocompleteFilters(): void {
     this.personalForm.controls.naturalness.valueChanges
-      .pipe(startWith(''), takeUntilDestroyed(this.destroyRef))
-      .subscribe((value) => {
-        this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, value ?? '').slice(
-            0,
-            COMPONENT_CONFIG.maxAutocompleteOptions
-          )
-        );
-      });
+      .pipe(startWith(this.personalForm.controls.naturalness.value), takeUntilDestroyed(this.destroyRef))
+      .subscribe((value) => this.naturalnessTerm.set(value ?? ''));
 
     this.personalForm.controls.profession.valueChanges
       .pipe(startWith(''), takeUntilDestroyed(this.destroyRef))
@@ -719,30 +668,45 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       });
   }
 
-  private fetchNaturalness(): void {
+  private loadNaturalnessOptions(): void {
     this.naturalnessLoading.set(true);
 
-    this.viacepService
-      .getNaturalness()
+    this.ibgeService
+      .getMunicipalities()
       .pipe(
         finalize(() => this.naturalnessLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((response: NaturalnessOption[]) => {
-        this.naturalnessOptions = (response || []).map((item) => item.nome);
-        const currentVal = this.personalForm.controls.naturalness.value || '';
-        this.filteredNaturalnessOptions.set(
-          this.filterOptions(this.naturalnessOptions, currentVal).slice(
-            0,
-            COMPONENT_CONFIG.maxAutocompleteOptions
-          )
-        );
+      .subscribe({
+        next: (municipalities) => {
+          this.naturalnessOptions.set(
+            municipalities.map((m) => {
+              const label = this.formatNaturalness(m.nome, m.uf);
+              return { label, search: this.normalize(label) };
+            })
+          );
+        },
+        error: () => this.messageService.showMessage(COMPONENT_CONFIG.naturalnessLoadError),
       });
   }
 
+  /** Formato gravado no campo naturalidade (mesmo padrão do cadastro). */
+  private formatNaturalness(city: string, uf: string): string {
+    return `${city} - ${uf}`;
+  }
+
   private filterOptions(options: readonly string[], value: string): string[] {
-    const filterValue = value.toLowerCase();
-    return options.filter((option) => option.toLowerCase().includes(filterValue));
+    const filterValue = this.normalize(value);
+    return options.filter((option) => this.normalize(option).includes(filterValue));
+  }
+
+  /** Minúsculas e sem acentos, para "cuiaba" encontrar "Cuiabá". */
+  private normalize(value: string): string {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
   }
 
   private populateFromResponse(response: Patient): void {
@@ -811,6 +775,7 @@ export class PatientUpdateComponent implements OnInit, OnDestroy {
       this.personalForm.controls.birth_date.setValue(parsedDate, { emitEvent: false });
     }
 
+    this.naturalnessTerm.set(response.naturalness || '');
     this.evaluateEthnicityControl(response.race || '');
 
     this.identificationForm.markAsDirty();

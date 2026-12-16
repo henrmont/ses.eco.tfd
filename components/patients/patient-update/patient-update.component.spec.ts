@@ -1,12 +1,12 @@
 // src/app/tfd/components/patients/patient-update/patient-update.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { saveAs } from 'file-saver';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IbgeMunicipality, IbgeService } from '../../../../core/services/ibge.service';
 import { MessageService } from '../../../../core/services/message.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { ViacepService } from '../../../../core/services/viacep.service';
@@ -30,6 +30,13 @@ class MockBroadcastChannel {
   close = vi.fn();
 }
 
+const MUNICIPALITIES_MOCK: IbgeMunicipality[] = [
+  { id: 5103403, nome: 'Cuiabá', uf: 'MT' },
+  { id: 5108402, nome: 'Várzea Grande', uf: 'MT' },
+  { id: 5107602, nome: 'Rondonópolis', uf: 'MT' },
+  { id: 3550308, nome: 'São Paulo', uf: 'SP' },
+];
+
 describe('PatientUpdateComponent', () => {
   let component: PatientUpdateComponent;
   let fixture: ComponentFixture<PatientUpdateComponent>;
@@ -37,7 +44,9 @@ describe('PatientUpdateComponent', () => {
   let broadcastChannelMock: MockBroadcastChannel;
   let viacepServiceMock: {
     getAddress: ReturnType<typeof vi.fn>;
-    getNaturalness: ReturnType<typeof vi.fn>;
+  };
+  let ibgeServiceMock: {
+    getMunicipalities: ReturnType<typeof vi.fn>;
   };
   let patientServiceMock: {
     updatePatient: ReturnType<typeof vi.fn>;
@@ -54,6 +63,10 @@ describe('PatientUpdateComponent', () => {
     close: ReturnType<typeof vi.fn>;
   };
 
+  // Resultado devolvido pelos validators assíncronos de duplicidade (lido a cada validação).
+  let cnsExistsResult$: Observable<Record<string, boolean> | null>;
+  let documentExistsResult$: Observable<Record<string, boolean> | null>;
+
   let capturedCnsFoundCallback: ((found: Patient) => void) | undefined;
   let capturedDocFoundCallback: ((found: Patient) => void) | undefined;
 
@@ -66,12 +79,12 @@ describe('PatientUpdateComponent', () => {
     birth_date: '1990-05-15',
     gender: 'MASCULINO',
     newborn: false,
-    race: 'Parda',
+    race: Race.PARDA,
     ethnicity: '',
     marital_status: 'SOLTEIRO',
     mother_name: 'Maria da Silva',
     father_name: 'José da Silva',
-    naturalness: 'Cuiabá',
+    naturalness: 'Cuiabá - MT',
     phone: '6533221100',
     cell_phone: '65999887766',
     email: 'joao@exemplo.com',
@@ -91,15 +104,22 @@ describe('PatientUpdateComponent', () => {
     },
   } as unknown as Patient;
 
-  async function createComponent(
-    dialogData: PatientUpdateDialogData | null
-  ): Promise<void> {
+  // Overrides livres (Record) para poder simular dados legados/inválidos vindos do backend,
+  // como etnia vazia ou fora do enum, sem brigar com a tipagem de Patient.
+  function careData(patient: Record<string, unknown> = {}, id = 40): PatientUpdateDialogData {
+    return {
+      patient_care: { id, patient: { ...basePatient, ...patient } } as unknown as PatientCare,
+    };
+  }
+
+  async function createComponent(dialogData: PatientUpdateDialogData | null): Promise<void> {
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PatientUpdateComponent],
         providers: [
           { provide: 'AnimationModuleType', useValue: 'NoopAnimations' },
           { provide: ViacepService, useValue: viacepServiceMock },
+          { provide: IbgeService, useValue: ibgeServiceMock },
           { provide: PatientService, useValue: patientServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
           { provide: StorageService, useValue: storageServiceMock },
@@ -142,8 +162,8 @@ describe('PatientUpdateComponent', () => {
     component['personalForm'].patchValue({
       name: 'João da Silva',
       gender: 'MASCULINO',
-      race: 'Parda',
-      naturalness: 'Cuiabá',
+      race: Race.PARDA,
+      naturalness: 'Cuiabá - MT',
       email: '',
     });
 
@@ -159,12 +179,14 @@ describe('PatientUpdateComponent', () => {
     });
 
     if (careId != null) {
-      (component as unknown as { data: PatientUpdateDialogData | null }).data = {
-        patient_care: { id: careId, patient: basePatient } as unknown as PatientCare,
-      };
+      (component as unknown as { data: PatientUpdateDialogData | null }).data = careData({}, careId);
     }
 
     component['syncFormsState']();
+  }
+
+  function lastPayload(): Record<string, unknown> {
+    return patientServiceMock.updatePatient.mock.calls.at(-1)?.[1];
   }
 
   beforeEach(async () => {
@@ -194,20 +216,24 @@ describe('PatientUpdateComponent', () => {
           uf: 'MT',
         })
       ),
-      getNaturalness: vi
-        .fn()
-        .mockReturnValue(of([{ nome: 'Cuiabá' }, { nome: 'Várzea Grande' }, { nome: 'Rondonópolis' }])),
     };
+
+    ibgeServiceMock = {
+      getMunicipalities: vi.fn().mockReturnValue(of(MUNICIPALITIES_MOCK)),
+    };
+
+    cnsExistsResult$ = of(null);
+    documentExistsResult$ = of(null);
 
     patientServiceMock = {
       updatePatient: vi.fn(),
       cnsPatientExistsValidator: vi.fn((_initial, onFound) => {
         capturedCnsFoundCallback = onFound;
-        return () => of(null);
+        return () => cnsExistsResult$;
       }),
       documentPatientExistsValidator: vi.fn((_initial, onFound) => {
         capturedDocFoundCallback = onFound;
-        return () => of(null);
+        return () => documentExistsResult$;
       }),
     };
 
@@ -223,9 +249,7 @@ describe('PatientUpdateComponent', () => {
       close: vi.fn(),
     };
 
-    await createComponent({
-      patient_care: { id: 40, patient: basePatient } as unknown as PatientCare,
-    });
+    await createComponent(careData());
   });
 
   afterEach(() => {
@@ -239,13 +263,14 @@ describe('PatientUpdateComponent', () => {
     expect(component).toBeTruthy();
     expect(component['isSubmitting']()).toBe(false);
     expect(component['naturalnessLoading']()).toBe(false);
-    expect(component['isEthnicityDisabled']()).toBe(true);
     expect(component['personalForm'].controls.ethnicity.disabled).toBe(true);
     expect(component['personalForm'].controls.name.value).toBe('João da Silva');
     expect(component['addressForm'].controls.cep.value).toBe('78000-000');
     expect(component['infoForm'].controls.sigadoc.value).toBe('SIG-001');
-    expect(viacepServiceMock.getNaturalness).toHaveBeenCalledTimes(1);
-    expect(component['filteredNaturalnessOptions']()).toEqual(['Cuiabá']);
+    expect(ibgeServiceMock.getMunicipalities).toHaveBeenCalledTimes(1);
+    expect(component['filteredNaturalnessOptions']()).toEqual(['Cuiabá - MT']);
+    expect(component['isFormInvalidOrPending']()).toBe(false);
+    expect(component['isFormsPristine']()).toBe(true);
     expect(BroadcastChannel).toHaveBeenCalledWith('tfd-patients-channel');
   });
 
@@ -255,36 +280,270 @@ describe('PatientUpdateComponent', () => {
     expect(broadcastChannelMock.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('Inicialização sem dados e raça Indígena', () => {
-    it('deve inicializar com valores padrão quando data for null e habilitar etnia ao selecionar Indígena', async () => {
-      await createComponent(null);
+  it('deve inicializar com valores padrão quando data for null', async () => {
+    await createComponent(null);
 
-      expect(component['identificationForm'].controls.document_type.value).toBe('CPF');
-      expect(component['personalForm'].controls.birth_date.value).toBeNull();
-      expect(component['isEthnicityDisabled']()).toBe(true);
+    expect(component['identificationForm'].controls.document_type.value).toBe('CPF');
+    expect(component['personalForm'].controls.birth_date.value).toBeNull();
+    expect(component['personalForm'].controls.ethnicity.disabled).toBe(true);
+    expect(component['filteredNaturalnessOptions']()).toEqual([]);
+  });
 
-      component['personalForm'].controls.race.setValue('Indígena');
-      expect(component['isEthnicityDisabled']()).toBe(false);
-      expect(component['personalForm'].controls.ethnicity.enabled).toBe(true);
+  it('deve definir a data mínima de nascimento como 01/01/1900', () => {
+    expect(component['minBirthDate'].format('YYYY-MM-DD')).toBe('1900-01-01');
+  });
 
-      component['personalForm'].controls.race.setValue(Race ? Object.values(Race)[0] : 'Branca');
-      expect(component['isEthnicityDisabled']()).toBe(true);
-      expect(component['personalForm'].controls.ethnicity.disabled).toBe(true);
-      expect(component['personalForm'].controls.ethnicity.value).toBe('');
+  describe('Duplicidade de CNS e documento (validators assíncronos)', () => {
+    it('deve registrar os validators com os valores atuais do paciente', () => {
+      expect(patientServiceMock.cnsPatientExistsValidator).toHaveBeenCalledWith(
+        '700000000000001',
+        expect.any(Function)
+      );
+      expect(patientServiceMock.documentPatientExistsValidator).toHaveBeenCalledWith(
+        '12345678901',
+        expect.any(Function)
+      );
     });
 
-    it('deve lidar com getNaturalness retornando vazio', async () => {
-      viacepServiceMock.getNaturalness.mockReturnValueOnce(of(null as unknown as []));
+    it('deve registrar os validators com null quando não houver paciente', async () => {
+      await createComponent(null);
 
-      await createComponent({
-        patient_care: { id: 40, patient: { ...basePatient, naturalness: '' } } as unknown as PatientCare,
-      });
+      expect(patientServiceMock.cnsPatientExistsValidator).toHaveBeenLastCalledWith(
+        null,
+        expect.any(Function)
+      );
+      expect(patientServiceMock.documentPatientExistsValidator).toHaveBeenLastCalledWith(
+        null,
+        expect.any(Function)
+      );
+    });
 
-      expect(component['filteredNaturalnessOptions']()).toEqual([]);
+    it('deve marcar erro, exibir mensagem e bloquear o envio quando o CNS já pertencer a outro paciente', () => {
+      cnsExistsResult$ = of({ cnsExists: true });
+      const cns = component['identificationForm'].controls.cns;
+
+      cns.setValue('898001160660008');
+
+      expect(cns.hasError('cnsExists')).toBe(true);
+      expect(component['getErrorMessage'](cns, 'cns')).toBe('Este CNS já está cadastrado.');
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+
+      component['onSubmit']();
+
+      expect(patientServiceMock.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('deve marcar erro, exibir mensagem e bloquear o envio quando o documento já pertencer a outro paciente', () => {
+      documentExistsResult$ = of({ documentExists: true });
+      const document = component['identificationForm'].controls.document;
+
+      document.setValue('98765432100');
+
+      expect(document.hasError('documentExists')).toBe(true);
+      expect(component['getErrorMessage'](document, 'document')).toBe(
+        'Este documento já está cadastrado.'
+      );
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+
+      component['onSubmit']();
+
+      expect(patientServiceMock.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('deve liberar o formulário quando o CNS deixar de ser duplicado', () => {
+      cnsExistsResult$ = of({ cnsExists: true });
+      const cns = component['identificationForm'].controls.cns;
+      cns.setValue('898001160660008');
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+
+      cnsExistsResult$ = of(null);
+      cns.setValue('700000000000001');
+
+      expect(cns.hasError('cnsExists')).toBe(false);
+      expect(component['isFormInvalidOrPending']()).toBe(false);
+    });
+
+    it('não deve enviar enquanto a verificação estiver pendente', () => {
+      cnsExistsResult$ = NEVER;
+      component['identificationForm'].controls.cns.setValue('898001160660008');
+
+      expect(component['identificationForm'].pending).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+
+      component['onSubmit']();
+
+      expect(patientServiceMock.updatePatient).not.toHaveBeenCalled();
     });
   });
 
-  describe('Data de nascimento (onBirthDateInput, setBirthDate, onlyNumbersAndSlashes)', () => {
+  describe('Mensagens de erro (getErrorMessage)', () => {
+    it('deve retornar null quando o controle não tiver erros', () => {
+      const control = component['personalForm'].controls.name;
+
+      expect(component['getErrorMessage'](control, 'name')).toBeNull();
+    });
+
+    it('deve retornar apenas a primeira mensagem conforme a ordem de prioridade', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ required: true, matDatepickerParse: { text: '99/99/9999' } });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'Digite uma data válida (DD/MM/AAAA).'
+      );
+    });
+
+    it('deve retornar a mensagem de obrigatoriedade quando só houver required', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ required: true });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'A data de nascimento é obrigatória.'
+      );
+    });
+
+    it('deve retornar a mensagem de data mínima para matDatepickerMin', () => {
+      const control = component['personalForm'].controls.birth_date;
+      control.setErrors({ matDatepickerMin: { min: component['minBirthDate'] } });
+
+      expect(component['getErrorMessage'](control, 'birth_date')).toBe(
+        'A data de nascimento deve ser a partir de 01/01/1900.'
+      );
+    });
+
+    it('deve priorizar required sobre cnjInvalid no documento', () => {
+      const control = component['identificationForm'].controls.document;
+      control.setErrors({ cnjInvalid: true, required: true });
+
+      expect(component['getErrorMessage'](control, 'document')).toBe('O documento é obrigatório.');
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo desconhecido', () => {
+      const control = component['personalForm'].controls.name;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'name')).toBeNull();
+      expect(component['getErrorMessage'](control, 'campo_inexistente')).toBeNull();
+    });
+  });
+
+  describe('Etnia condicionada à raça indígena', () => {
+    it('deve habilitar e tornar obrigatória a etnia ao selecionar raça indígena', () => {
+      const { race, ethnicity } = component['personalForm'].controls;
+
+      race.setValue(Race.INDÍGENA);
+
+      expect(ethnicity.enabled).toBe(true);
+      expect(ethnicity.hasError('required')).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+
+      ethnicity.setValue(component['options'].ethnicities[0]);
+      expect(ethnicity.valid).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(false);
+    });
+
+    it('deve limpar e desabilitar a etnia quando a raça deixar de ser indígena', () => {
+      const { race, ethnicity } = component['personalForm'].controls;
+      race.setValue(Race.INDÍGENA);
+      ethnicity.setValue(component['options'].ethnicities[0]);
+
+      race.setValue(Race.BRANCA);
+
+      expect(ethnicity.disabled).toBe(true);
+      expect(ethnicity.value).toBe('');
+      expect(ethnicity.hasError('required')).toBe(false);
+    });
+
+    it('deve iniciar com etnia habilitada e preenchida para paciente indígena', async () => {
+      const ethnicity = Object.values(component['options'].ethnicities)[0];
+      await createComponent(careData({ race: Race.INDÍGENA, ethnicity }));
+
+      const ctrl = component['personalForm'].controls.ethnicity;
+      expect(ctrl.enabled).toBe(true);
+      expect(ctrl.value).toBe(ethnicity);
+      expect(ctrl.valid).toBe(true);
+    });
+
+    it('deve iniciar inválido quando paciente indígena estiver sem etnia', async () => {
+      await createComponent(careData({ race: Race.INDÍGENA, ethnicity: '' }));
+
+      expect(component['personalForm'].controls.ethnicity.hasError('required')).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(true);
+    });
+
+    it('deve descartar etnia gravada quando a raça do paciente não for indígena', async () => {
+      await createComponent(careData({ race: Race.PARDA, ethnicity: 'Qualquer' }));
+
+      const ctrl = component['personalForm'].controls.ethnicity;
+      expect(ctrl.disabled).toBe(true);
+      expect(ctrl.value).toBe('');
+    });
+  });
+
+  describe('Naturalidade (IBGE)', () => {
+    it('não deve sugerir opções com menos de 2 caracteres', () => {
+      component['personalForm'].controls.naturalness.setValue('C');
+
+      expect(component['filteredNaturalnessOptions']()).toEqual([]);
+    });
+
+    it('deve filtrar no formato "Cidade - UF" ignorando acentos e maiúsculas', () => {
+      component['personalForm'].controls.naturalness.setValue('varzea');
+
+      expect(component['filteredNaturalnessOptions']()).toEqual(['Várzea Grande - MT']);
+    });
+
+    it('deve permitir buscar pela UF', () => {
+      component['personalForm'].controls.naturalness.setValue('- mt');
+
+      expect(component['filteredNaturalnessOptions']()).toEqual([
+        'Cuiabá - MT',
+        'Várzea Grande - MT',
+        'Rondonópolis - MT',
+      ]);
+    });
+
+    it('deve limitar as sugestões a 50 resultados', async () => {
+      ibgeServiceMock.getMunicipalities.mockReturnValue(
+        of(
+          Array.from({ length: 60 }, (_, i) => ({ id: i, nome: `Santa Cidade ${i}`, uf: 'MT' }))
+        )
+      );
+      await createComponent(careData());
+
+      component['personalForm'].controls.naturalness.setValue('santa');
+
+      expect(component['filteredNaturalnessOptions']()).toHaveLength(50);
+    });
+
+    it('deve lidar com lista vazia do IBGE', async () => {
+      ibgeServiceMock.getMunicipalities.mockReturnValue(of([]));
+      await createComponent(careData());
+
+      expect(component['filteredNaturalnessOptions']()).toEqual([]);
+      expect(component['naturalnessLoading']()).toBe(false);
+    });
+
+    it('deve exibir mensagem e encerrar o loading quando o IBGE falhar', async () => {
+      ibgeServiceMock.getMunicipalities.mockReturnValue(throwError(() => new Error('Falha IBGE')));
+      await createComponent(careData());
+
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
+        'Não foi possível carregar a lista de naturalidades.'
+      );
+      expect(component['naturalnessLoading']()).toBe(false);
+      expect(component['filteredNaturalnessOptions']()).toEqual([]);
+    });
+
+    it('deve selecionar naturalidade e marcar como dirty', () => {
+      component['onNaturalnessSelected']('Várzea Grande - MT');
+
+      expect(component['personalForm'].controls.naturalness.value).toBe('Várzea Grande - MT');
+      expect(component['personalForm'].controls.naturalness.dirty).toBe(true);
+      expect(component['isFormsPristine']()).toBe(false);
+    });
+  });
+
+  describe('Campos auxiliares, anexos e CEP (ViaCEP)', () => {
     it('deve filtrar caracteres em onlyNumbersAndSlashes', () => {
       const preventDefault = vi.fn();
 
@@ -300,73 +559,6 @@ describe('PatientUpdateComponent', () => {
       expect(preventDefault).toHaveBeenCalledTimes(1);
     });
 
-    it('deve limpar birth_date quando onBirthDateInput receber vazio e ignorar menos de 8 dígitos', () => {
-      const ctrl = component['personalForm'].controls.birth_date;
-
-      component['onBirthDateInput']({ target: { value: '1505' } } as unknown as Event);
-      expect(ctrl.value).not.toBeNull();
-
-      component['onBirthDateInput']({ target: { value: '   ' } } as unknown as Event);
-      expect(ctrl.value).toBeNull();
-    });
-
-    it('deve validar data em onBirthDateInput (inválida, ano menor que 1000 e válida)', () => {
-      const ctrl = component['personalForm'].controls.birth_date;
-
-      component['onBirthDateInput']({ target: { value: '31022020' } } as unknown as Event);
-      expect(ctrl.errors?.['invalidDate']).toBe(true);
-
-      component['onBirthDateInput']({ target: { value: '01010500' } } as unknown as Event);
-      expect(ctrl.errors?.['invalidDate']).toBe(true);
-
-      component['onBirthDateInput']({ target: { value: '20101995' } } as unknown as Event);
-      expect(ctrl.errors?.['invalidDate']).toBeUndefined();
-      expect(moment.isMoment(ctrl.value)).toBe(true);
-      expect((ctrl.value as Moment).format('YYYY-MM-DD')).toBe('1995-10-20');
-    });
-
-    it('deve tratar setBirthDate com texto no inputElement (inválido, ano < 1000 e válido)', () => {
-      const ctrl = component['personalForm'].controls.birth_date;
-
-      component['setBirthDate']({
-        targetElement: { value: '99999999' },
-        value: null,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(ctrl.errors?.['invalidDate']).toBe(true);
-
-      component['setBirthDate']({
-        targetElement: { value: '01/01/0900' },
-        value: null,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(ctrl.errors?.['invalidDate']).toBe(true);
-
-      component['setBirthDate']({
-        targetElement: { value: '12031992' },
-        value: null,
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(ctrl.errors?.['invalidDate']).toBeUndefined();
-      expect((ctrl.value as Moment).format('YYYY-MM-DD')).toBe('1992-03-12');
-    });
-
-    it('deve tratar setBirthDate quando inputElement estiver vazio e event.value for Moment (ano < 1000 e válido)', () => {
-      const ctrl = component['personalForm'].controls.birth_date;
-
-      component['setBirthDate']({
-        targetElement: { value: '' },
-        value: moment('0800-01-01', 'YYYY-MM-DD', true),
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(ctrl.errors?.['invalidDate']).toBe(true);
-
-      component['setBirthDate']({
-        targetElement: { value: '' },
-        value: moment('1998-07-25', 'YYYY-MM-DD', true),
-      } as unknown as MatDatepickerInputEvent<Moment | null>);
-      expect(ctrl.errors?.['invalidDate']).toBeUndefined();
-      expect((ctrl.value as Moment).format('YYYY-MM-DD')).toBe('1998-07-25');
-    });
-  });
-
-  describe('Anexos, filtros de autocomplete e CEP (ViaCEP)', () => {
     it('deve atualizar estado de arquivos para todos os FileTypes e marcar formulário correspondente como dirty', () => {
       const types: Array<'cns' | 'document' | 'deficiency' | 'address' | 'sigadoc'> = [
         'cns',
@@ -378,46 +570,48 @@ describe('PatientUpdateComponent', () => {
 
       for (const type of types) {
         const file = new File(['conteudo'], `${type}.pdf`, { type: 'application/pdf' });
-        component['onFileSelected'](
-          { target: { files: [file] } } as unknown as Event,
-          type
-        );
+        component['onFileSelected']({ target: { files: [file] } } as unknown as Event, type);
         expect(component['files'][type].file).toBe(file);
         expect(component['files'][type].label()).toBe(`${type}.pdf`);
         expect(component['files'][type].hasFile()).toBe(true);
       }
 
+      expect(component['identificationForm'].dirty).toBe(true);
+      expect(component['personalForm'].dirty).toBe(true);
+      expect(component['addressForm'].dirty).toBe(true);
+      expect(component['infoForm'].dirty).toBe(true);
       expect(component['hasAttachedFiles']()).toBe(true);
       expect(component['isFormsPristine']()).toBe(false);
     });
 
     it('deve ignorar onFileSelected quando nenhum arquivo for selecionado', () => {
       component['onFileSelected']({ target: { files: [] } } as unknown as Event, 'cns');
+
       expect(component['files'].cns.hasFile()).toBe(false);
+      expect(component['isFormsPristine']()).toBe(true);
     });
 
-    it('deve selecionar naturalidade e filtrar opções de naturalidade, profissão e UF', () => {
-      component['onNaturalnessSelected']('Várzea Grande');
-      expect(component['personalForm'].controls.naturalness.value).toBe('Várzea Grande');
-      expect(component['personalForm'].controls.naturalness.dirty).toBe(true);
+    it('deve filtrar profissões ignorando acentos e maiúsculas', () => {
+      const firstProfession = component['options'].professions[0];
+      const typed = firstProfession
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toUpperCase();
 
-      component['personalForm'].controls.naturalness.setValue('Várzea');
-      expect(component['filteredNaturalnessOptions']()).toEqual(['Várzea Grande']);
+      component['personalForm'].controls.profession.setValue(typed);
 
-      component['personalForm'].controls.profession.setValue(
-        component['filteredProfessionsOptions']()[0] ?? ''
-      );
-      expect(Array.isArray(component['filteredProfessionsOptions']())).toBe(true);
+      expect(component['filteredProfessionsOptions']()).toContain(firstProfession);
+    });
 
+    it('deve filtrar opções de UF', () => {
       component['addressForm'].controls.state.setValue('MT');
+
       expect(component['filteredUfsOptions']()).toContain('MT');
     });
 
     it('deve buscar endereço no ViaCEP após debounce ao digitar CEP com 8 dígitos e tratar erro ou resposta com "erro"', async () => {
       vi.useFakeTimers();
-      await createComponent({
-        patient_care: { id: 40, patient: basePatient } as unknown as PatientCare,
-      });
+      await createComponent(careData());
 
       component['addressForm'].controls.cep.setValue('78050-000');
       await vi.advanceTimersByTimeAsync(450);
@@ -437,7 +631,9 @@ describe('PatientUpdateComponent', () => {
         'Av. Historiador Rubens de Mendonça'
       );
 
-      viacepServiceMock.getAddress.mockReturnValueOnce(throwError(() => new Error('ViaCEP offline')));
+      viacepServiceMock.getAddress.mockReturnValueOnce(
+        throwError(() => new Error('ViaCEP offline'))
+      );
       component['addressForm'].controls.cep.setValue('78050-002');
       await vi.advanceTimersByTimeAsync(450);
       expect(component['addressForm'].controls.address.value).toBe(
@@ -517,6 +713,24 @@ describe('PatientUpdateComponent', () => {
       expect(component['identificationForm'].controls.document.value).toBe('98765432100');
       expect(component['infoForm'].controls.sigadoc.value).toBe('SIG-INFO');
     });
+
+    it('deve aplicar a regra de etnia e atualizar a naturalidade ao popular paciente indígena', () => {
+      const ethnicity = component['options'].ethnicities[0];
+
+      capturedCnsFoundCallback?.({
+        ...basePatient,
+        race: Race.INDÍGENA,
+        ethnicity,
+        naturalness: 'Várzea Grande - MT',
+      } as unknown as Patient);
+
+      const ctrl = component['personalForm'].controls.ethnicity;
+      expect(ctrl.enabled).toBe(true);
+      expect(ctrl.value).toBe(ethnicity);
+      expect(component['personalForm'].controls.naturalness.value).toBe('Várzea Grande - MT');
+      expect(component['filteredNaturalnessOptions']()).toEqual(['Várzea Grande - MT']);
+      expect(component['isFormsPristine']()).toBe(false);
+    });
   });
 
   describe('Envio do formulário (onSubmit)', () => {
@@ -533,7 +747,6 @@ describe('PatientUpdateComponent', () => {
 
     it('não deve chamar serviço e deve marcar todos os formulários como touched quando inválido', () => {
       component['personalForm'].controls.name.setValue('');
-      component['syncFormsState']();
 
       component['onSubmit']();
 
@@ -546,9 +759,7 @@ describe('PatientUpdateComponent', () => {
 
     it('deve atualizar paciente com sucesso, notificar BroadcastChannel, exibir mensagem e fechar dialog com true', () => {
       makeFormsValid(40);
-      patientServiceMock.updatePatient.mockReturnValue(
-        of({ message: 'Cadastro atualizado!' })
-      );
+      patientServiceMock.updatePatient.mockReturnValue(of({ message: 'Cadastro atualizado!' }));
 
       component['onSubmit']();
       fixture.detectChanges();
@@ -558,7 +769,7 @@ describe('PatientUpdateComponent', () => {
         expect.objectContaining({
           name: 'João da Silva',
           birth_date: '1990-05-15',
-          naturalness: 'Cuiabá',
+          naturalness: 'Cuiabá - MT',
           address: 'Rua das Flores',
           neighborhood: 'Centro',
           sigadoc: 'SIG-001',
@@ -568,6 +779,22 @@ describe('PatientUpdateComponent', () => {
       expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Cadastro atualizado!');
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
       expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve enviar etnia vazia para não indígena e preenchida para indígena', () => {
+      makeFormsValid(40);
+      patientServiceMock.updatePatient.mockReturnValue(of({}));
+
+      component['onSubmit']();
+      expect(lastPayload()['ethnicity']).toBe('');
+
+      const ethnicity = component['options'].ethnicities[0];
+      component['personalForm'].controls.race.setValue(Race.INDÍGENA);
+      component['personalForm'].controls.ethnicity.setValue(ethnicity);
+
+      component['onSubmit']();
+      expect(lastPayload()['race']).toBe(Race.INDÍGENA);
+      expect(lastPayload()['ethnicity']).toBe(ethnicity);
     });
 
     it('deve usar mensagem padrão de sucesso quando resposta não trouxer message', () => {
@@ -602,10 +829,21 @@ describe('PatientUpdateComponent', () => {
       makeFormsValid(40);
       component['onSubmit']();
       fixture.detectChanges();
-      expect(messageServiceMock.showMessage).toHaveBeenCalledWith(
-        'Erro ao atualizar paciente.'
-      );
+      expect(messageServiceMock.showMessage).toHaveBeenCalledWith('Erro ao atualizar paciente.');
       expect(component['isSubmitting']()).toBe(false);
+    });
+
+    it('deve reabilitar os formulários após erro mantendo a regra da etnia', () => {
+      makeFormsValid(40);
+      patientServiceMock.updatePatient.mockReturnValue(throwError(() => new Error('Erro de rede')));
+
+      component['onSubmit']();
+
+      expect(component['identificationForm'].controls.cns.enabled).toBe(true);
+      expect(component['personalForm'].controls.name.enabled).toBe(true);
+      expect(component['addressForm'].enabled).toBe(true);
+      expect(component['infoForm'].enabled).toBe(true);
+      expect(component['personalForm'].controls.ethnicity.disabled).toBe(true);
     });
   });
 });
