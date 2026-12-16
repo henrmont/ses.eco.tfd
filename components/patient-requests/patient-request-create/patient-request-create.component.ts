@@ -12,6 +12,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormGroup,
   FormsModule,
@@ -19,13 +20,12 @@ import {
   Validators,
 } from '@angular/forms';
 import { finalize, merge, startWith } from 'rxjs';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 
 // Angular Material
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
-import { MatMomentDateModule } from '@angular/material-moment-adapter';
-import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -49,8 +49,8 @@ const COMPONENT_CONFIG = {
   channelName: 'tfd-patient-requests-channel',
   updateEvent: 'update',
   autocompleteLimit: 10,
-  dateFormat: 'DD/MM/YYYY',
-  minValidYear: 1000,
+  isoDateFormat: 'YYYY-MM-DD',
+  minConsultationDate: '1900-01-01',
   requestTypes: {
     schedule: 'Agendamento',
     lawsuit: 'Ação Judicial',
@@ -101,7 +101,6 @@ interface ErrorMessage {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatMomentDateModule,
     MatProgressSpinnerModule,
   ],
   templateUrl: './patient-request-create.component.html',
@@ -153,7 +152,15 @@ export class PatientRequestCreateComponent implements OnInit, OnDestroy {
   protected readonly hospitalReadOnly = signal<boolean>(true);
 
   protected readonly currentReportFlags = signal<ReportFlags | null>(null);
+  protected readonly minConsultationDate = moment(
+    COMPONENT_CONFIG.minConsultationDate,
+    COMPONENT_CONFIG.isoDateFormat
+  );
 
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     patient_search: [
       { type: 'required', message: 'A seleção do paciente é obrigatória.' },
@@ -168,8 +175,12 @@ export class PatientRequestCreateComponent implements OnInit, OnDestroy {
       { type: 'required', message: 'Sem solicitação de entrada aprovada.' },
     ],
     consultation_date: [
-      { type: 'required', message: 'A data do agendamento é obrigatória.' },
+      // Texto digitado que não é uma data DD/MM/AAAA válida (vem antes de "required",
+      // porque nesse caso o datepicker também zera o valor do controle).
+      { type: 'matDatepickerParse', message: 'Digite uma data válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Digite uma data válida.' },
+      { type: 'required', message: 'A data do agendamento é obrigatória.' },
+      { type: 'matDatepickerMin', message: 'A data do agendamento deve ser a partir de 01/01/1900.' },
     ],
     observation: [
       { type: 'required', message: 'Insira uma observação para a solicitação.' },
@@ -205,6 +216,16 @@ export class PatientRequestCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl | null, field: string): string | null {
+    const errors = control?.errors;
+    if (!errors) {
+      return null;
+    }
+
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
+  }
+
   protected displayPatient(patient?: PatientCareOption | null): string {
     return patient?.name ?? '';
   }
@@ -283,58 +304,6 @@ export class PatientRequestCreateComponent implements OnInit, OnDestroy {
     }
     dateControl.updateValueAndValidity();
     this.syncFormState();
-  }
-
-  protected onConsultationDateInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const rawValue = input.value.trim();
-    const control = this.patientRequestForm.get('consultation_date');
-    if (!control) return;
-
-    if (!rawValue) {
-      control.setValue(null, { emitEvent: false });
-      control.updateValueAndValidity();
-      this.syncFormState();
-      return;
-    }
-
-    const digitsOnly = rawValue.replace(/\D/g, '');
-    if (digitsOnly.length < 8) return;
-
-    const formatted = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
-    const parsed = moment(formatted, COMPONENT_CONFIG.dateFormat, true);
-
-    if (!parsed.isValid() || parsed.year() < COMPONENT_CONFIG.minValidYear) {
-      control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-      control.markAsTouched();
-      this.syncFormState();
-      return;
-    }
-
-    this.clearDateError(control, 'invalidDate');
-    control.setValue(parsed, { emitEvent: false });
-    control.updateValueAndValidity();
-    this.patientRequestForm.markAsDirty();
-    this.syncFormState();
-  }
-
-  protected setConsultationDate(event: MatDatepickerInputEvent<Moment | null>): void {
-    const control = this.patientRequestForm.get('consultation_date');
-    if (!control) return;
-
-    if (event.value && moment.isMoment(event.value) && event.value.isValid()) {
-      if (event.value.year() < COMPONENT_CONFIG.minValidYear) {
-        control.setErrors({ ...(control.errors ?? {}), invalidDate: true });
-        control.markAsTouched();
-        this.syncFormState();
-        return;
-      }
-
-      this.clearDateError(control, 'invalidDate');
-      control.setValue(event.value, { emitEvent: true });
-      control.markAsDirty();
-      this.syncFormState();
-    }
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {
@@ -669,12 +638,6 @@ export class PatientRequestCreateComponent implements OnInit, OnDestroy {
     } else {
       ctrl.enable({ emitEvent: false });
     }
-  }
-
-  private clearDateError(control: ReturnType<FormGroup['get']>, errorKey: string): void {
-    if (!control?.errors || !(errorKey in control.errors)) return;
-    const { [errorKey]: _, ...remainingErrors } = control.errors;
-    control.setErrors(Object.keys(remainingErrors).length > 0 ? remainingErrors : null);
   }
 
   private filterPatient(term: string): PatientCareOption[] {

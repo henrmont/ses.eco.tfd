@@ -29,11 +29,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['patient_search']; track item.type) {
-            <mat-error [hidden]="!patientRequestForm.get('patient_search')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('patient_search'), 'patient_search') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -62,11 +58,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['cid_search']; track item.type) {
-            <mat-error [hidden]="!patientRequestForm.get('cid_search')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('cid_search'), 'cid_search') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -95,11 +87,7 @@
             }
           </mat-autocomplete>
 
-          @for (item of errorMessages['hospital_search']; track item.type) {
-            <mat-error [hidden]="!patientRequestForm.get('hospital_search')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('hospital_search'), 'hospital_search') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -113,11 +101,7 @@
             placeholder="Sem solicitação de entrada aprovada">
           <mat-icon matSuffix class="locked-icon">lock</mat-icon>
 
-          @for (item of errorMessages['type']; track item.type) {
-            <mat-error [hidden]="selectedRequestType()">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('type'), 'type') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -127,17 +111,13 @@
             [matDatepicker]="picker"
             formControlName="consultation_date"
             placeholder="DD/MM/AAAA"
-            (keypress)="onlyNumbersAndSlashes($event)"
-            (input)="onConsultationDateInput($event)"
-            (dateChange)="setConsultationDate($event)">
+            maxlength="10"
+            [min]="minConsultationDate"
+            (keypress)="onlyNumbersAndSlashes($event)">
           <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
           <mat-datepicker #picker></mat-datepicker>
 
-          @for (item of errorMessages['consultation_date']; track item.type) {
-            <mat-error [hidden]="!patientRequestForm.get('consultation_date')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('consultation_date'), 'consultation_date') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -147,11 +127,7 @@
           <mat-label>Observação</mat-label>
           <textarea matInput rows="4" formControlName="observation"></textarea>
 
-          @for (item of errorMessages['observation']; track item.type) {
-            <mat-error [hidden]="!patientRequestForm.get('observation')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(patientRequestForm.get('observation'), 'observation') }}</mat-error>
         </mat-form-field>
       </div>
 

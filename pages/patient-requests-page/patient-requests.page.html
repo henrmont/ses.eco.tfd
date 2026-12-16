@@ -130,7 +130,7 @@
                         type="button"
                         matTooltip="Tramitar solicitação"
                         (click)="patientRequestProcess(element)"
-                        [disabled]="element.is_owner_bookmark || checkPermissions('tfd/solicitação atualizar')">
+                        [disabled]="element.is_owner_bookmark || checkPermissions('tfd/solicitação atualizar') || element.back_to_owner">
                   <mat-icon>redo</mat-icon>
                 </button>
               }

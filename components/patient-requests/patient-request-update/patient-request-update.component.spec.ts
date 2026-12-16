@@ -1,8 +1,7 @@
 // src/app/tfd/components/patient-requests/patient-request-update/patient-request-update.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -369,50 +368,26 @@ describe('PatientRequestUpdateComponent', () => {
     });
   });
 
-  describe('Manipulação de data de agendamento', () => {
-    it('deve validar entrada manual de data via onConsultationDateInput', () => {
-      const inputEl = { value: '' } as HTMLInputElement;
-      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
-      expect(component['patientRequestForm'].get('consultation_date')?.value).toBeNull();
-
-      inputEl.value = '12/05';
-      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
-
-      inputEl.value = '31/02/2026';
-      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
-      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
-        true
-      );
-
-      inputEl.value = '10/10/0500';
-      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
-      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
-        true
-      );
-
-      inputEl.value = '20/08/2026';
-      component['onConsultationDateInput']({ target: inputEl } as unknown as Event);
-      expect(component['patientRequestForm'].get('consultation_date')?.errors).toBeNull();
-      expect(
-        moment.isMoment(component['patientRequestForm'].get('consultation_date')?.value)
-      ).toBe(true);
+  describe('Data do agendamento e validação de teclado', () => {
+    it('deve definir a data mínima do agendamento como 01/01/1900', () => {
+      expect(component['minConsultationDate'].format('YYYY-MM-DD')).toBe('1900-01-01');
     });
 
-    it('deve validar data selecionada no datepicker via setConsultationDate', () => {
-      const lowYearDate = moment('01/01/0800', 'DD/MM/YYYY');
-      component['setConsultationDate']({
-        value: lowYearDate,
-      } as MatDatepickerInputEvent<Moment | null>);
-      expect(component['patientRequestForm'].get('consultation_date')?.errors?.['invalidDate']).toBe(
-        true
-      );
+    it('deve carregar a data de agendamento existente e mantê-la habilitada para agendamento', () => {
+      const control = component['patientRequestForm'].get('consultation_date')!;
 
-      const validDate = moment('25/12/2026', 'DD/MM/YYYY');
-      component['setConsultationDate']({
-        value: validDate,
-      } as MatDatepickerInputEvent<Moment | null>);
-      expect(component['patientRequestForm'].get('consultation_date')?.value).toEqual(validDate);
-      expect(component['patientRequestForm'].get('consultation_date')?.errors).toBeNull();
+      expect(control.enabled).toBe(true);
+      expect(control.value.format('YYYY-MM-DD')).toBe('2026-05-15');
+      expect(control.hasError('required')).toBe(false);
+    });
+
+    it('deve exigir a data quando o agendamento estiver sem data', () => {
+      const control = component['patientRequestForm'].get('consultation_date')!;
+
+      control.setValue(null);
+
+      expect(control.hasError('required')).toBe(true);
+      expect(component['isFormInvalidOrPending']()).toBe(true);
     });
 
     it('deve permitir apenas números e barras em onlyNumbersAndSlashes', () => {
@@ -436,6 +411,64 @@ describe('PatientRequestUpdateComponent', () => {
       } as unknown as KeyboardEvent);
       expect(invalidResult).toBe(false);
       expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Mensagens de erro (getErrorMessage)', () => {
+    it('deve retornar null quando o controle não existir ou não tiver erros', () => {
+      expect(component['getErrorMessage'](null, 'observation')).toBeNull();
+      expect(
+        component['getErrorMessage'](component['patientRequestForm'].get('observation'), 'observation')
+      ).toBeNull();
+    });
+
+    it('deve priorizar data inválida digitada sobre required', () => {
+      const control = component['patientRequestForm'].get('consultation_date')!;
+      control.setErrors({ required: true, matDatepickerParse: { text: '99/99/9999' } });
+
+      expect(component['getErrorMessage'](control, 'consultation_date')).toBe(
+        'Digite uma data válida (DD/MM/AAAA).'
+      );
+    });
+
+    it('deve retornar a mensagem de obrigatoriedade da data quando só houver required', () => {
+      const control = component['patientRequestForm'].get('consultation_date')!;
+      control.setErrors({ required: true });
+
+      expect(component['getErrorMessage'](control, 'consultation_date')).toBe(
+        'A data do agendamento é obrigatória.'
+      );
+    });
+
+    it('deve retornar a mensagem de data mínima para matDatepickerMin', () => {
+      const control = component['patientRequestForm'].get('consultation_date')!;
+      control.setErrors({ matDatepickerMin: { min: component['minConsultationDate'] } });
+
+      expect(component['getErrorMessage'](control, 'consultation_date')).toBe(
+        'A data do agendamento deve ser a partir de 01/01/1900.'
+      );
+    });
+
+    it('deve retornar as mensagens de obrigatoriedade dos demais campos', () => {
+      const form = component['patientRequestForm'];
+
+      form.get('observation')!.setValue('');
+      expect(component['getErrorMessage'](form.get('observation'), 'observation')).toBe(
+        'Insira uma observação para a solicitação.'
+      );
+
+      form.get('hospital_search')!.setErrors({ required: true });
+      expect(component['getErrorMessage'](form.get('hospital_search'), 'hospital_search')).toBe(
+        'A unidade hospitalar é obrigatória.'
+      );
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo desconhecido', () => {
+      const control = component['patientRequestForm'].get('observation')!;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'observation')).toBeNull();
+      expect(component['getErrorMessage'](control, 'campo_inexistente')).toBeNull();
     });
   });
 
