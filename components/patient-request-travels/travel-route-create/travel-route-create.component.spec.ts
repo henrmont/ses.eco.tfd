@@ -1,8 +1,7 @@
 // src/app/tfd/components/patient-request-travels/travel-route-create/travel-route-create.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,8 +14,6 @@ import { TravelRouteCreateComponent } from './travel-route-create.component';
 interface TravelRouteCreateDialogData {
   travel?: PatientRequestTravel;
 }
-
-type DatepickerEvent = MatDatepickerInputEvent<Moment | Date | null>;
 
 class MockBroadcastChannel {
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
@@ -125,41 +122,19 @@ describe('TravelRouteCreateComponent', () => {
     expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
-  describe('setDepartureDate(), setArrivalDate() e onlyNumbersAndSlashes()', () => {
-    it('deve atualizar e marcar departure como dirty quando data for válida e ignorar valores inválidos ou nulos', () => {
-      const ctrl = component['createRouteForm'].get('departure')!;
-      const validDate = moment('2026-12-20T14:30:00');
-
-      component['setDepartureDate']({ value: validDate } as unknown as DatepickerEvent);
-      expect(moment.isMoment(ctrl.value)).toBe(true);
-      expect(ctrl.value.isSame(validDate)).toBe(true);
-      expect(ctrl.dirty).toBe(true);
-
-      ctrl.markAsPristine();
-      component['setDepartureDate']({
-        value: moment.invalid(),
-      } as unknown as DatepickerEvent);
-      expect(ctrl.dirty).toBe(false);
-
-      component['setDepartureDate']({ value: null } as unknown as DatepickerEvent);
-      expect(ctrl.dirty).toBe(false);
+  describe('Datas da rota e onlyNumbersAndSlashes()', () => {
+    it('deve definir a data mínima da rota como 01/01/1900', () => {
+      expect(component['minRouteDate'].format('YYYY-MM-DD')).toBe('1900-01-01');
     });
 
-    it('deve atualizar e marcar arrival como dirty quando data for válida e ignorar valores inválidos ou nulos', () => {
-      const ctrl = component['createRouteForm'].get('arrival')!;
-      const validDate = new Date(2026, 11, 20, 16, 45, 0);
+    it('deve manter as datas de saída e chegada opcionais', () => {
+      const depCtrl = component['createRouteForm'].get('departure')!;
+      const arrCtrl = component['createRouteForm'].get('arrival')!;
 
-      component['setArrivalDate']({ value: validDate } as unknown as DatepickerEvent);
-      expect(moment.isMoment(ctrl.value)).toBe(true);
-      expect(ctrl.value.isValid()).toBe(true);
-      expect(ctrl.dirty).toBe(true);
-
-      ctrl.markAsPristine();
-      component['setArrivalDate']({ value: moment.invalid() } as unknown as DatepickerEvent);
-      expect(ctrl.dirty).toBe(false);
-
-      component['setArrivalDate']({ value: null } as unknown as DatepickerEvent);
-      expect(ctrl.dirty).toBe(false);
+      expect(depCtrl.value).toBeNull();
+      expect(arrCtrl.value).toBeNull();
+      expect(depCtrl.hasError('required')).toBe(false);
+      expect(arrCtrl.hasError('required')).toBe(false);
     });
 
     it('deve permitir apenas números e barras em onlyNumbersAndSlashes() e bloquear outros caracteres', () => {
@@ -174,6 +149,67 @@ describe('TravelRouteCreateComponent', () => {
 
       expect(component['onlyNumbersAndSlashes'](invalidLetterEvent)).toBe(false);
       expect(preventDefaultMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Mensagens de erro (getErrorMessage)', () => {
+    it('deve retornar null quando o controle não existir ou não tiver erros', () => {
+      expect(component['getErrorMessage'](null, 'origin')).toBeNull();
+
+      const control = component['createRouteForm'].get('origin')!;
+      control.setValue('Cuiabá');
+      expect(component['getErrorMessage'](control, 'origin')).toBeNull();
+    });
+
+    it('deve exibir as mensagens de origem e destino obrigatórios', () => {
+      const form = component['createRouteForm'];
+
+      expect(component['getErrorMessage'](form.get('origin'), 'origin')).toBe(
+        'A cidade de origem é obrigatória.'
+      );
+      expect(component['getErrorMessage'](form.get('destination'), 'destination')).toBe(
+        'A cidade de destino é obrigatória.'
+      );
+    });
+
+    it('deve exibir a mensagem de distância negativa', () => {
+      const control = component['createRouteForm'].get('distance')!;
+      control.setValue(-5);
+
+      expect(component['getErrorMessage'](control, 'distance')).toBe(
+        'A distância não pode ser negativa.'
+      );
+    });
+
+    it('deve priorizar data de saída inválida digitada sobre data mínima', () => {
+      const control = component['createRouteForm'].get('departure')!;
+      control.setErrors({
+        matDatepickerMin: { min: component['minRouteDate'] },
+        matDatepickerParse: { text: '99/99/9999' },
+      });
+
+      expect(component['getErrorMessage'](control, 'departure')).toBe(
+        'Digite uma data de saída válida (DD/MM/AAAA).'
+      );
+    });
+
+    it('deve exibir a mensagem de data mínima na chegada', () => {
+      const control = component['createRouteForm'].get('arrival')!;
+      control.setErrors({ matDatepickerMin: { min: component['minRouteDate'] } });
+
+      expect(component['getErrorMessage'](control, 'arrival')).toBe(
+        'A data de chegada deve ser a partir de 01/01/1900.'
+      );
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo sem mensagens', () => {
+      const control = component['createRouteForm'].get('flight')!;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'flight')).toBeNull();
+      expect(
+        component['getErrorMessage'](component['createRouteForm'].get('origin'), 'campo_inexistente')
+      ).toBeNull();
     });
   });
 

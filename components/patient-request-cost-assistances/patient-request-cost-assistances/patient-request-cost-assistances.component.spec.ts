@@ -174,7 +174,7 @@ describe('PatientRequestCostAssistancesComponent', () => {
     expect(component['totalValue']()).toBe(1250);
     expect(component['hasCostAssistanceWithoutDailies']()).toBe(false);
     expect(component['hasInitialCostAssistance']()).toBe(true);
-    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['costAssistancesList']()).toHaveLength(2);
     expect(component['roles']()).toEqual(baseDialogData.roles);
   });
 
@@ -199,7 +199,7 @@ describe('PatientRequestCostAssistancesComponent', () => {
       expect(component['isLoading']()).toBe(false);
       expect(component['requestId']()).toBeNull();
       expect(component['roles']()).toEqual([]);
-      expect(component['footerColumns']()).toEqual([]);
+      expect(component['costAssistancesList']()).toEqual([]);
       expect(component['totalCostAssistances']()).toBe(0);
       expect(component['hasCostAssistanceWithoutDailies']()).toBe(false);
       expect(component['hasInitialCostAssistance']()).toBe(false);
@@ -250,7 +250,7 @@ describe('PatientRequestCostAssistancesComponent', () => {
       await createComponent(baseDialogData);
 
       expect(component['dataSource'].data).toEqual([]);
-      expect(component['footerColumns']()).toEqual([]);
+      expect(component['totalCostAssistances']()).toBe(0);
       expect(component['hasCostAssistanceWithoutDailies']()).toBe(false);
     });
 

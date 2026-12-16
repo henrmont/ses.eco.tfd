@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormGroup,
   FormsModule,
@@ -19,11 +20,11 @@ import {
   Validators,
 } from '@angular/forms';
 import { finalize } from 'rxjs';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
-import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -43,6 +44,8 @@ const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
   updateEvent: 'update',
   dateTimeFormat: 'YYYY-MM-DD HH:mm:ss',
+  isoDateFormat: 'YYYY-MM-DD',
+  minRouteDate: '1900-01-01',
   distanceMin: 0,
   missingRouteIdMessage: 'Identificador da rota não encontrado.',
   successMessage: 'Rota atualizada com sucesso!',
@@ -97,7 +100,12 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   protected updateRouteForm!: FormGroup;
   protected readonly isSubmitting = signal<boolean>(false);
+  protected readonly minRouteDate = moment(COMPONENT_CONFIG.minRouteDate, COMPONENT_CONFIG.isoDateFormat);
 
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     origin: [
       { type: 'required', message: 'A cidade de origem é obrigatória.' },
@@ -109,16 +117,15 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
       { type: 'min', message: 'A distância não pode ser negativa.' },
     ],
     departure: [
+      { type: 'matDatepickerParse', message: 'Digite uma data de saída válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Data de saída inválida.' },
+      { type: 'matDatepickerMin', message: 'A data de saída deve ser a partir de 01/01/1900.' },
     ],
     arrival: [
+      { type: 'matDatepickerParse', message: 'Digite uma data de chegada válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Data de chegada inválida.' },
+      { type: 'matDatepickerMin', message: 'A data de chegada deve ser a partir de 01/01/1900.' },
     ],
-    flight: [],
-    airplane: [],
-    class: [],
-    scales: [],
-    family: [],
   };
 
   // ==========================================
@@ -156,26 +163,14 @@ export class TravelRouteUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
-  protected setDepartureDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
-    if (event.value) {
-      const parsedDate = moment(event.value);
-      if (parsedDate.isValid()) {
-        const ctrl = this.updateRouteForm.get('departure');
-        ctrl?.setValue(parsedDate, { emitEvent: true });
-        ctrl?.markAsDirty();
-      }
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl | null, field: string): string | null {
+    const errors = control?.errors;
+    if (!errors) {
+      return null;
     }
-  }
 
-  protected setArrivalDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
-    if (event.value) {
-      const parsedDate = moment(event.value);
-      if (parsedDate.isValid()) {
-        const ctrl = this.updateRouteForm.get('arrival');
-        ctrl?.setValue(parsedDate, { emitEvent: true });
-        ctrl?.markAsDirty();
-      }
-    }
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {

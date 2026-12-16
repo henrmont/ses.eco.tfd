@@ -115,11 +115,6 @@ export class TravelPassengersComponent implements OnInit, OnDestroy {
   protected readonly travelId = computed<number | null>(() => this.data?.travel?.id ?? null);
   protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
 
-  // Define dinamicamente as colunas do rodapé para garantir a reatividade ao adicionar/remover itens
-  protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.passengersList().length > 0 ? this.displayedColumns : []
-  );
-
   // Mapeia a lista calculando o valor total individual: (Tarifa + Taxa) - Desconto%
   protected readonly mappedPassengers = computed<MappedTravelPassenger[]>(() =>
     this.passengersList().map((item) => {

@@ -216,6 +216,110 @@ describe('TravelPassengerCreateComponent', () => {
     expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
+  describe('Desconto obrigatório', () => {
+    it('deve iniciar o desconto com o valor padrão 0 e válido', () => {
+      const control = component['createPassengerForm'].get('discount')!;
+
+      expect(control.value).toBe(0);
+      expect(control.valid).toBe(true);
+    });
+
+    it('deve exigir o desconto quando o campo for apagado', () => {
+      const control = component['createPassengerForm'].get('discount')!;
+
+      control.setValue(null);
+
+      expect(control.hasError('required')).toBe(true);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto é obrigatório (use 0 para sem desconto).'
+      );
+    });
+
+    it('deve validar os limites de 0% e 100%', () => {
+      const control = component['createPassengerForm'].get('discount')!;
+
+      control.setValue(-1);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto não pode ser menor que 0%.'
+      );
+
+      control.setValue(101);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto não pode exceder 100%.'
+      );
+
+      control.setValue(100);
+      expect(control.valid).toBe(true);
+    });
+
+    it('não deve enviar quando o desconto estiver vazio', () => {
+      component['createPassengerForm'].setValue({
+        passenger: { id: 10, isPatient: true, birthDate: '1985-05-10' },
+        tariff: 500,
+        tax: 60,
+        discount: null,
+        seat: null,
+        ticket: null,
+      });
+
+      component['onSubmit']();
+
+      expect(travelServiceMock.createPassenger).not.toHaveBeenCalled();
+      expect(component['createPassengerForm'].get('discount')?.touched).toBe(true);
+    });
+  });
+
+  describe('Mensagens de erro (getErrorMessage)', () => {
+    it('deve retornar null quando o controle não existir ou não tiver erros', () => {
+      expect(component['getErrorMessage'](null, 'tariff')).toBeNull();
+
+      const control = component['createPassengerForm'].get('tariff')!;
+      control.setValue(10);
+      expect(component['getErrorMessage'](control, 'tariff')).toBeNull();
+    });
+
+    it('deve exibir a mensagem de passageiro obrigatório e priorizá-la sobre duplicidade', () => {
+      const control = component['createPassengerForm'].get('passenger')!;
+
+      expect(component['getErrorMessage'](control, 'passenger')).toBe(
+        'A seleção do passageiro é obrigatória.'
+      );
+
+      control.setErrors({ passengerExists: true, required: true });
+      expect(component['getErrorMessage'](control, 'passenger')).toBe(
+        'A seleção do passageiro é obrigatória.'
+      );
+
+      control.setErrors({ passengerExists: true });
+      expect(component['getErrorMessage'](control, 'passenger')).toBe(
+        'Este passageiro já está cadastrado nesta viagem.'
+      );
+    });
+
+    it('deve exibir as mensagens de tarifa e taxa obrigatórias ou negativas', () => {
+      const form = component['createPassengerForm'];
+
+      expect(component['getErrorMessage'](form.get('tariff'), 'tariff')).toBe(
+        'O valor é obrigatório.'
+      );
+
+      form.get('tax')!.setValue(-10);
+      expect(component['getErrorMessage'](form.get('tax'), 'tax')).toBe(
+        'O valor não pode ser negativo.'
+      );
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo sem mensagens', () => {
+      const control = component['createPassengerForm'].get('seat')!;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'seat')).toBeNull();
+      expect(
+        component['getErrorMessage'](component['createPassengerForm'].get('tariff'), 'campo_inexistente')
+      ).toBeNull();
+    });
+  });
+
   describe('onSubmit() e cálculo de tipo de passageiro (ADT / CHD)', () => {
     it('não deve submeter e deve marcar controles como touched quando formulário for inválido ou faltar travel.id/passageiro', async () => {
       const markAllAsTouchedSpy = vi.spyOn(
@@ -281,7 +385,7 @@ describe('TravelPassengerCreateComponent', () => {
           passenger: { id: 21, isPatient: false, birthDate: '2015-01-01' },
           tariff: 100,
           tax: 20,
-          discount: null,
+          discount: 0,
           seat: '   ',
           ticket: '',
         });
@@ -292,7 +396,7 @@ describe('TravelPassengerCreateComponent', () => {
           type: PassengerType.CHD,
           tariff: 100,
           tax: 20,
-          discount: null,
+          discount: 0,
           seat: null,
           ticket: null,
         });

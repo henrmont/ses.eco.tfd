@@ -16,11 +16,7 @@
             }
           </mat-select>
 
-          @for (item of errorMessages['passenger']; track item.type) {
-            <mat-error [hidden]="!createPassengerForm.get('passenger')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createPassengerForm.get('passenger'), 'passenger') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -35,11 +31,7 @@
             placeholder="0.00"
           >
 
-          @for (item of errorMessages['tariff']; track item.type) {
-            <mat-error [hidden]="!createPassengerForm.get('tariff')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createPassengerForm.get('tariff'), 'tariff') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -51,11 +43,7 @@
             placeholder="0.00"
           >
 
-          @for (item of errorMessages['tax']; track item.type) {
-            <mat-error [hidden]="!createPassengerForm.get('tax')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createPassengerForm.get('tax'), 'tax') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -64,15 +52,13 @@
             matInput
             type="number"
             formControlName="discount"
-            placeholder="0.00"
+            min="0"
+            max="100"
+            placeholder="0"
           >
           <mat-icon matSuffix>percent</mat-icon>
 
-          @for (item of errorMessages['discount']; track item.type) {
-            <mat-error [hidden]="!createPassengerForm.get('discount')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createPassengerForm.get('discount'), 'discount') }}</mat-error>
         </mat-form-field>
       </div>
 

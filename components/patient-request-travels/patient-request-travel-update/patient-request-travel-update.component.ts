@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormGroup,
   FormsModule,
@@ -20,11 +21,11 @@ import {
   Validators,
 } from '@angular/forms';
 import { finalize } from 'rxjs';
-import moment, { Moment } from 'moment';
+import moment from 'moment';
 
 // Angular Material
 import { MatButtonModule } from '@angular/material/button';
-import { MatDatepickerInputEvent, MatDatepickerModule } from '@angular/material/datepicker';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -48,6 +49,7 @@ const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
   updateEvent: 'update',
   dateFormat: 'YYYY-MM-DD',
+  minTravelDate: '1900-01-01',
   oneWayType: 'Ida',
   returnType: 'Volta',
   roundTripType: 'Ida e Volta',
@@ -113,29 +115,35 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly disableDepartureDate = signal<boolean>(true);
   protected readonly disableReturnDate = signal<boolean>(true);
+  protected readonly minTravelDate = moment(COMPONENT_CONFIG.minTravelDate, COMPONENT_CONFIG.dateFormat);
 
   // Listagens Estáticas (Enums)
   protected readonly transportations = Object.values(TravelTransportation);
   protected readonly types = Object.values(TravelType);
   protected readonly airlines = Object.entries(TravelCompany).map(([key, value]) => ({ key, value }));
 
-  // Mapeamento de Mensagens de Erro Tipado
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     transportation: [
       { type: 'required', message: 'O meio de transporte é obrigatório.' },
     ],
-    type: [],
-    company: [],
-    origin: [],
-    destination: [],
     departure_date: [
-      { type: 'required', message: 'A data de partida é obrigatória.' },
+      // Texto digitado que não é uma data DD/MM/AAAA válida (vem antes de "required",
+      // porque nesse caso o datepicker também zera o valor do controle).
+      { type: 'matDatepickerParse', message: 'Digite uma data de partida válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Data de partida inválida.' },
+      { type: 'required', message: 'A data de partida é obrigatória.' },
+      { type: 'matDatepickerMin', message: 'A data de partida deve ser a partir de 01/01/1900.' },
       { type: 'dateBefore', message: 'A data de partida é posterior à data da consulta.' },
     ],
     return_date: [
-      { type: 'required', message: 'A data de retorno é obrigatória.' },
+      { type: 'matDatepickerParse', message: 'Digite uma data de retorno válida (DD/MM/AAAA).' },
       { type: 'invalidDate', message: 'Data de retorno inválida.' },
+      { type: 'required', message: 'A data de retorno é obrigatória.' },
+      { type: 'matDatepickerMin', message: 'A data de retorno deve ser a partir de 01/01/1900.' },
       { type: 'dateAfter', message: 'A data de retorno é anterior à data da consulta.' },
     ],
   };
@@ -200,26 +208,14 @@ export class PatientRequestTravelUpdateComponent implements OnInit, OnDestroy {
     this.setType(event.value);
   }
 
-  protected setDepartureDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
-    if (event.value) {
-      const parsedDate = moment(event.value);
-      if (parsedDate.isValid()) {
-        const ctrl = this.updateTravelForm.get('departure_date');
-        ctrl?.setValue(parsedDate, { emitEvent: true });
-        ctrl?.markAsDirty();
-      }
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl | null, field: string): string | null {
+    const errors = control?.errors;
+    if (!errors) {
+      return null;
     }
-  }
 
-  protected setReturnDate(event: MatDatepickerInputEvent<Moment | Date | null>): void {
-    if (event.value) {
-      const parsedDate = moment(event.value);
-      if (parsedDate.isValid()) {
-        const ctrl = this.updateTravelForm.get('return_date');
-        ctrl?.setValue(parsedDate, { emitEvent: true });
-        ctrl?.markAsDirty();
-      }
-    }
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
   }
 
   protected onlyNumbersAndSlashes(event: KeyboardEvent): boolean {

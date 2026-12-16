@@ -161,7 +161,7 @@ describe('CostAssistanceDailiesComponent', () => {
     expect(component['dailiesRows']()).toEqual(expectedMapped);
     expect(component['dataSource'].data).toEqual(expectedMapped);
     expect(component['totalValue']()).toBe(526.5);
-    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['dailiesRows']()).toHaveLength(2);
     expect(component['roles']()).toEqual(baseDialogData.roles);
   });
 
@@ -186,7 +186,7 @@ describe('CostAssistanceDailiesComponent', () => {
       expect(component['costAssistanceId']()).toBeNull();
       expect(component['roles']()).toEqual([]);
       expect(component['dataSource'].data).toEqual([]);
-      expect(component['footerColumns']()).toEqual([]);
+      expect(component['dailiesRows']()).toEqual([]);
       expect(component['totalValue']()).toBe(0);
     }
   );
@@ -210,7 +210,7 @@ describe('CostAssistanceDailiesComponent', () => {
       await createComponent(baseDialogData);
 
       expect(component['dataSource'].data).toEqual([]);
-      expect(component['footerColumns']()).toEqual([]);
+      expect(component['dailiesRows']()).toEqual([]);
       expect(component['totalValue']()).toBe(0);
     });
 

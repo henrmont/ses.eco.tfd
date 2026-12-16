@@ -8,20 +8,20 @@
       <div class="line cols-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Vôo</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="flight" 
+          <input
+            matInput
+            type="text"
+            formControlName="flight"
             placeholder="Número do vôo"
           >
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Aeronave</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="airplane" 
+          <input
+            matInput
+            type="text"
+            formControlName="airplane"
             placeholder="Modelo da aeronave"
           >
         </mat-form-field>
@@ -31,42 +31,36 @@
       <div class="line cols-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Data de saída</mat-label>
-          <input 
-            matInput 
-            [matDatepicker]="departurePicker" 
-            formControlName="departure" 
-            placeholder="DD/MM/YYYY"
-            (dateChange)="setDepartureDate($event)"
+          <input
+            matInput
+            [matDatepicker]="departurePicker"
+            formControlName="departure"
+            placeholder="DD/MM/AAAA"
+            maxlength="10"
+            [min]="minRouteDate"
             (keypress)="onlyNumbersAndSlashes($event)"
           >
           <mat-datepicker-toggle matIconSuffix [for]="departurePicker"></mat-datepicker-toggle>
           <mat-datepicker #departurePicker></mat-datepicker>
 
-          @for (item of errorMessages['departure']; track $index) {
-            <mat-error [hidden]="!updateRouteForm.get('departure')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(updateRouteForm.get('departure'), 'departure') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Data de chegada</mat-label>
-          <input 
-            matInput 
-            [matDatepicker]="arrivalPicker" 
-            formControlName="arrival" 
-            placeholder="DD/MM/YYYY"
-            (dateChange)="setArrivalDate($event)"
+          <input
+            matInput
+            [matDatepicker]="arrivalPicker"
+            formControlName="arrival"
+            placeholder="DD/MM/AAAA"
+            maxlength="10"
+            [min]="minRouteDate"
             (keypress)="onlyNumbersAndSlashes($event)"
           >
           <mat-datepicker-toggle matIconSuffix [for]="arrivalPicker"></mat-datepicker-toggle>
           <mat-datepicker #arrivalPicker></mat-datepicker>
 
-          @for (item of errorMessages['arrival']; track $index) {
-            <mat-error [hidden]="!updateRouteForm.get('arrival')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(updateRouteForm.get('arrival'), 'arrival') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -74,50 +68,38 @@
       <div class="line cols-1-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Origem</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="origin" 
+          <input
+            matInput
+            type="text"
+            formControlName="origin"
             placeholder="Cidade de origem"
           >
 
-          @for (item of errorMessages['origin']; track $index) {
-            <mat-error [hidden]="!updateRouteForm.get('origin')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(updateRouteForm.get('origin'), 'origin') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Destino</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="destination" 
+          <input
+            matInput
+            type="text"
+            formControlName="destination"
             placeholder="Cidade de destino"
           >
 
-          @for (item of errorMessages['destination']; track $index) {
-            <mat-error [hidden]="!updateRouteForm.get('destination')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(updateRouteForm.get('destination'), 'destination') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Distância (km)</mat-label>
-          <input 
-            matInput 
-            type="number" 
-            formControlName="distance" 
+          <input
+            matInput
+            type="number"
+            formControlName="distance"
             placeholder="0.00"
           >
 
-          @for (item of errorMessages['distance']; track $index) {
-            <mat-error [hidden]="!updateRouteForm.get('distance')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(updateRouteForm.get('distance'), 'distance') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -125,30 +107,30 @@
       <div class="line cols-1-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Classe</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="class" 
+          <input
+            matInput
+            type="text"
+            formControlName="class"
             placeholder="Classe do vôo"
           >
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Escalas</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="scales" 
+          <input
+            matInput
+            type="text"
+            formControlName="scales"
             placeholder="Escalas / Conexões"
           >
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Família</mat-label>
-          <input 
-            matInput 
-            type="text" 
-            formControlName="family" 
+          <input
+            matInput
+            type="text"
+            formControlName="family"
             placeholder="Família da tarifa"
           >
         </mat-form-field>
@@ -160,11 +142,11 @@
 
 <mat-dialog-actions align="end">
   <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting()">Fechar</button>
-  <button 
-    mat-flat-button 
-    color="primary" 
-    type="button" 
-    [disabled]="updateRouteForm.invalid || isSubmitting()"
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="updateRouteForm.invalid || updateRouteForm.pristine || isSubmitting()"
     (click)="onSubmit()"
   >
     <div class="waiting">

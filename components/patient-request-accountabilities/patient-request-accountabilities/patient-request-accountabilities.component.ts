@@ -154,11 +154,6 @@ export class PatientRequestAccountabilitiesComponent implements OnInit, OnDestro
     });
   });
 
-  // Define dinamicamente as colunas do rodapé
-  protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.accountabilitiesList().length > 0 ? this.displayedColumns : []
-  );
-
   // ==========================================
   // Construtor
   // ==========================================

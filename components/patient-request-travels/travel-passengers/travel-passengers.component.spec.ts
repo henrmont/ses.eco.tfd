@@ -136,7 +136,7 @@ describe('TravelPassengersComponent', () => {
     expect(component['travelId']()).toBe(55);
     expect(component['roles']()).toEqual(baseDialogData.roles);
     expect(component['isLoading']()).toBe(false);
-    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['passengersList']()).toHaveLength(2);
     expect(component['mappedPassengers']()).toEqual([
       { id: 1, tariff: 200, tax: 50, discount: 10, total: 225 },
       { id: 2, tariff: 100, tax: null, discount: null, total: 100 },
@@ -148,7 +148,7 @@ describe('TravelPassengersComponent', () => {
     expect(component['totalValue']()).toBe(325);
   });
 
-  it('não deve chamar getPassengers quando travelId estiver ausente e deve retornar footerColumns vazio sem itens', async () => {
+  it('não deve chamar getPassengers quando travelId estiver ausente e deve manter a lista vazia e o total zerado sem itens', async () => {
     travelServiceMock.getPassengers = vi.fn().mockReturnValue(of([]));
     await createComponent({});
 
@@ -156,7 +156,7 @@ describe('TravelPassengersComponent', () => {
     expect(component['travelId']()).toBeNull();
     expect(component['roles']()).toEqual([]);
     expect(component['isLoading']()).toBe(false);
-    expect(component['footerColumns']()).toEqual([]);
+    expect(component['passengersList']()).toEqual([]);
     expect(component['totalValue']()).toBe(0);
 
     await createComponent(null);
@@ -171,7 +171,7 @@ describe('TravelPassengersComponent', () => {
     await createComponent(baseDialogData);
     expect(component['passengersList']()).toEqual([]);
     expect(component['dataSource'].data).toEqual([]);
-    expect(component['footerColumns']()).toEqual([]);
+    expect(component['totalValue']()).toBe(0);
 
     travelServiceMock.getPassengers.mockReturnValueOnce(
       throwError(() => ({ error: { message: 'Falha ao buscar passageiros.' } }))

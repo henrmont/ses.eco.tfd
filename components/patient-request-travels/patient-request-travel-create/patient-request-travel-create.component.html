@@ -14,11 +14,7 @@
             }
           </mat-select>
 
-          @for (item of errorMessages['transportation']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('transportation')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createTravelForm.get('transportation'), 'transportation') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -37,12 +33,6 @@
               <mat-option [value]="item">{{ item }}</mat-option>
             }
           </mat-select>
-
-          @for (item of errorMessages['type']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('type')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -65,40 +55,34 @@
       <div class="line cols-1-1">
         <mat-form-field appearance="outline">
           <mat-label>Data de ida</mat-label>
-          <input 
-            matInput 
-            [matDatepicker]="pickerDeparture" 
-            formControlName="departure_date" 
+          <input
+            matInput
+            [matDatepicker]="pickerDeparture"
+            formControlName="departure_date"
             placeholder="DD/MM/AAAA"
-            (keypress)="onlyNumbersAndSlashes($event)"
-            (dateChange)="setDepartureDate($event)">
+            maxlength="10"
+            [min]="minTravelDate"
+            (keypress)="onlyNumbersAndSlashes($event)">
           <mat-datepicker-toggle matIconSuffix [for]="pickerDeparture"></mat-datepicker-toggle>
           <mat-datepicker #pickerDeparture></mat-datepicker>
 
-          @for (item of errorMessages['departure_date']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('departure_date')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createTravelForm.get('departure_date'), 'departure_date') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Data de volta</mat-label>
-          <input 
-            matInput 
-            [matDatepicker]="pickerReturn" 
-            formControlName="return_date" 
+          <input
+            matInput
+            [matDatepicker]="pickerReturn"
+            formControlName="return_date"
             placeholder="DD/MM/AAAA"
-            (keypress)="onlyNumbersAndSlashes($event)"
-            (dateChange)="setReturnDate($event)">
+            maxlength="10"
+            [min]="minTravelDate"
+            (keypress)="onlyNumbersAndSlashes($event)">
           <mat-datepicker-toggle matIconSuffix [for]="pickerReturn"></mat-datepicker-toggle>
           <mat-datepicker #pickerReturn></mat-datepicker>
 
-          @for (item of errorMessages['return_date']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('return_date')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(createTravelForm.get('return_date'), 'return_date') }}</mat-error>
         </mat-form-field>
       </div>
 
@@ -107,23 +91,11 @@
         <mat-form-field appearance="outline">
           <mat-label>Origem</mat-label>
           <input matInput type="text" formControlName="origin">
-
-          @for (item of errorMessages['origin']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('origin')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Destino</mat-label>
           <input matInput type="text" formControlName="destination">
-
-          @for (item of errorMessages['destination']; track $index) {
-            <mat-error [hidden]="!createTravelForm.get('destination')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
         </mat-form-field>
       </div>
 

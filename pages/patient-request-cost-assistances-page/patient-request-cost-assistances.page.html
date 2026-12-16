@@ -93,7 +93,7 @@
                 <mat-icon>visibility</mat-icon>
               </button>
 
-              <button mat-icon-button type="button" matTooltip="Histórico" (click)="patientRequestHistory(element)">
+              <button mat-icon-button type="button" matTooltip="Histórico" (click)="patientRequestHistory(element)" [disabled]="!element.medical_status || !element.social_status">
                 <mat-icon>history</mat-icon>
               </button>
 

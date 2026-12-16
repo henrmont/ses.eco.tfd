@@ -29,11 +29,7 @@
             placeholder="0.00"
           >
 
-          @for (item of errorMessages['tariff']; track item.type) {
-            <mat-error [hidden]="!passengerForm.get('tariff')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(passengerForm.get('tariff'), 'tariff') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -45,11 +41,7 @@
             placeholder="0.00"
           >
 
-          @for (item of errorMessages['tax']; track item.type) {
-            <mat-error [hidden]="!passengerForm.get('tax')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(passengerForm.get('tax'), 'tax') }}</mat-error>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
@@ -58,15 +50,13 @@
             matInput
             type="number"
             formControlName="discount"
+            min="0"
+            max="100"
             placeholder="0"
           >
           <mat-icon matSuffix>percent</mat-icon>
 
-          @for (item of errorMessages['discount']; track item.type) {
-            <mat-error [hidden]="!passengerForm.get('discount')?.hasError(item.type)">
-              {{ item.message }}
-            </mat-error>
-          }
+          <mat-error>{{ getErrorMessage(passengerForm.get('discount'), 'discount') }}</mat-error>
         </mat-form-field>
       </div>
 

@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormGroup,
   FormsModule,
@@ -44,6 +45,7 @@ const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
   updateEvent: 'update',
   childMaxAge: 11,
+  discountDefault: 0,
   discountMin: 0,
   discountMax: 100,
   patientLabel: 'Paciente',
@@ -115,6 +117,10 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly passengersOptions = signal<UnifiedPassengerOption[]>([]);
 
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     passenger: [
       { type: 'required', message: 'A seleção do passageiro é obrigatória.' },
@@ -129,11 +135,10 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
       { type: 'min', message: 'O valor não pode ser negativo.' },
     ],
     discount: [
+      { type: 'required', message: 'O desconto é obrigatório (use 0 para sem desconto).' },
       { type: 'min', message: 'O desconto não pode ser menor que 0%.' },
       { type: 'max', message: 'O desconto não pode exceder 100%.' },
     ],
-    seat: [],
-    ticket: [],
   };
 
   // ==========================================
@@ -172,6 +177,16 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl | null, field: string): string | null {
+    const errors = control?.errors;
+    if (!errors) {
+      return null;
+    }
+
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
+  }
+
   protected onSubmit(): void {
     const travelId = this.data?.travel?.id;
     const selectedOption = this.createPassengerForm.get('passenger')?.value as
@@ -229,8 +244,9 @@ export class TravelPassengerCreateComponent implements OnInit, OnDestroy {
       tariff: [null, [Validators.required, Validators.min(0)]],
       tax: [null, [Validators.required, Validators.min(0)]],
       discount: [
-        null,
+        COMPONENT_CONFIG.discountDefault,
         [
+          Validators.required,
           Validators.min(COMPONENT_CONFIG.discountMin),
           Validators.max(COMPONENT_CONFIG.discountMax),
         ],

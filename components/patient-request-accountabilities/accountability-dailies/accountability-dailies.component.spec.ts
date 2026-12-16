@@ -152,7 +152,7 @@ describe('AccountabilityDailiesComponent', () => {
       { ...mockDailies[1], partial: 171 },
     ]);
     expect(component['totalValue']()).toBe(531);
-    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['dailiesList']()).toHaveLength(2);
     expect(component['accountabilityId']()).toBe(42);
     expect(component['roles']()).toEqual(baseDialogData.roles);
   });
@@ -165,7 +165,7 @@ describe('AccountabilityDailiesComponent', () => {
     expect(component['isLoading']()).toBe(false);
     expect(component['accountabilityId']()).toBeNull();
     expect(component['roles']()).toEqual([]);
-    expect(component['footerColumns']()).toEqual([]);
+    expect(component['dailiesList']()).toEqual([]);
     expect(component['totalValue']()).toBe(0);
 
     await createComponent(null);

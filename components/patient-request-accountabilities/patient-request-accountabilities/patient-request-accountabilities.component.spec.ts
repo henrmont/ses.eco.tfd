@@ -167,7 +167,7 @@ describe('PatientRequestAccountabilitiesComponent', () => {
     expect(component['totalAccountabilities']()).toBe(450.5);
     expect(component['totalValue']()).toBe(1250);
     expect(component['hasAccountabilityWithoutDailies']()).toBe(false);
-    expect(component['footerColumns']()).toEqual(component['displayedColumns']);
+    expect(component['accountabilitiesList']()).toHaveLength(2);
     expect(component['roles']()).toEqual(baseDialogData.roles);
   });
 
@@ -180,7 +180,7 @@ describe('PatientRequestAccountabilitiesComponent', () => {
     expect(accountabilityServiceMock.getBalance).not.toHaveBeenCalled();
     expect(component['isLoading']()).toBe(false);
     expect(component['roles']()).toEqual([]);
-    expect(component['footerColumns']()).toEqual([]);
+    expect(component['accountabilitiesList']()).toEqual([]);
     expect(component['totalAccountabilities']()).toBe(0);
     expect(component['hasAccountabilityWithoutDailies']()).toBe(false);
 
@@ -222,7 +222,7 @@ describe('PatientRequestAccountabilitiesComponent', () => {
     accountabilityServiceMock.getAccountabilities.mockReturnValueOnce(of({}));
     await createComponent(baseDialogData);
     expect(component['dataSource'].data).toEqual([]);
-    expect(component['footerColumns']()).toEqual([]);
+    expect(component['accountabilitiesList']()).toEqual([]);
 
     const edgeList = [
       { id: 30, total_dailies: 'abc', dailies: null },

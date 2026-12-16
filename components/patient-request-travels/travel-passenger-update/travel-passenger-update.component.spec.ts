@@ -168,6 +168,91 @@ describe('TravelPassengerUpdateComponent', () => {
     expect(channelInstance.close).toHaveBeenCalledTimes(1);
   });
 
+  describe('Desconto obrigatório', () => {
+    it('deve carregar o desconto gravado do passageiro', () => {
+      expect(component['passengerForm'].get('discount')?.value).toBe(10);
+    });
+
+    it('deve assumir 0 quando o passageiro gravado não tiver desconto', async () => {
+      await createComponent({
+        passenger: {
+          id: 96,
+          is_patient: true,
+          tariff: 100,
+          tax: 20,
+          discount: null,
+        } as unknown as TravelPassenger,
+      });
+
+      const control = component['passengerForm'].get('discount')!;
+      expect(control.value).toBe(0);
+      expect(control.valid).toBe(true);
+      expect(component['passengerForm'].valid).toBe(true);
+    });
+
+    it('deve exigir o desconto quando o campo for apagado e bloquear o envio', () => {
+      const control = component['passengerForm'].get('discount')!;
+
+      control.setValue(null);
+
+      expect(control.hasError('required')).toBe(true);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto é obrigatório (use 0 para sem desconto).'
+      );
+
+      component['onSubmit']();
+      expect(travelServiceMock.updatePassenger).not.toHaveBeenCalled();
+    });
+
+    it('deve validar os limites de 0% e 100%', () => {
+      const control = component['passengerForm'].get('discount')!;
+
+      control.setValue(-1);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto não pode ser menor que 0%.'
+      );
+
+      control.setValue(101);
+      expect(component['getErrorMessage'](control, 'discount')).toBe(
+        'O desconto não pode exceder 100%.'
+      );
+
+      control.setValue(100);
+      expect(control.valid).toBe(true);
+    });
+  });
+
+  describe('Mensagens de erro (getErrorMessage)', () => {
+    it('deve retornar null quando o controle não existir ou não tiver erros', () => {
+      expect(component['getErrorMessage'](null, 'tariff')).toBeNull();
+      expect(component['getErrorMessage'](component['passengerForm'].get('tariff'), 'tariff')).toBeNull();
+    });
+
+    it('deve exibir as mensagens de tarifa e taxa obrigatórias ou negativas', () => {
+      const form = component['passengerForm'];
+
+      form.get('tariff')!.setValue(null);
+      expect(component['getErrorMessage'](form.get('tariff'), 'tariff')).toBe(
+        'O valor da tarifa é obrigatório.'
+      );
+
+      form.get('tax')!.setValue(-5);
+      expect(component['getErrorMessage'](form.get('tax'), 'tax')).toBe(
+        'O valor da taxa não pode ser negativo.'
+      );
+    });
+
+    it('deve retornar null para erro sem mensagem mapeada ou campo sem mensagens', () => {
+      const control = component['passengerForm'].get('seat')!;
+      control.setErrors({ erroDesconhecido: true });
+
+      expect(component['getErrorMessage'](control, 'seat')).toBeNull();
+      expect(
+        component['getErrorMessage'](component['passengerForm'].get('tariff'), 'campo_inexistente')
+      ).toBeNull();
+    });
+  });
+
   describe('onSubmit()', () => {
     it('deve exibir mensagem de ID ausente quando passenger.id não existir', async () => {
       await createComponent({
@@ -236,7 +321,7 @@ describe('TravelPassengerUpdateComponent', () => {
       component['passengerForm'].setValue({
         tariff: 200,
         tax: 25,
-        discount: null,
+        discount: 0,
         seat: '   ',
         ticket: null,
       });
@@ -247,7 +332,7 @@ describe('TravelPassengerUpdateComponent', () => {
       expect(travelServiceMock.updatePassenger).toHaveBeenCalledWith(92, {
         tariff: 200,
         tax: 25,
-        discount: null,
+        discount: 0,
         seat: null,
         ticket: null,
       });

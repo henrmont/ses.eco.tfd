@@ -121,10 +121,6 @@ export class AccountabilityDailiesComponent implements OnInit, OnDestroy {
     }))
   );
 
-  protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.dailiesList().length > 0 ? this.displayedColumns : []
-  );
-
   protected readonly totalValue = computed<number>(() =>
     this.mappedDailies().reduce(
       (acc: number, item: MappedAccountabilityDaily) => acc + item.partial,

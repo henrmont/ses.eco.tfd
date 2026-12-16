@@ -151,11 +151,6 @@ export class PatientRequestCostAssistancesComponent implements OnInit, OnDestroy
     });
   });
 
-  // Define dinamicamente as colunas do rodapé
-  protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.costAssistancesList().length > 0 ? this.displayedColumns : []
-  );
-
   // Verifica se existe ajuda de custo do tipo "Inicial"
   protected readonly hasInitialCostAssistance = computed<boolean>(() =>
     this.costAssistancesList().some(

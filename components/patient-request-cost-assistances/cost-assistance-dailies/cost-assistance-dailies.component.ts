@@ -100,7 +100,7 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
     'partial',
     'actions',
   ];
-  private readonly dailiesRows = signal<MappedCostAssistanceDaily[]>([]);
+  protected readonly dailiesRows = signal<MappedCostAssistanceDaily[]>([]);
   protected readonly dataSource = new MatTableDataSource<MappedCostAssistanceDaily>([]);
   protected readonly isLoading = signal<boolean>(true);
 
@@ -109,10 +109,6 @@ export class CostAssistanceDailiesComponent implements OnInit, OnDestroy {
     () => this.costAssistance()?.id ?? null
   );
   protected readonly roles = computed<Role[]>(() => this.data?.roles ?? []);
-
-  protected readonly footerColumns = computed<readonly string[]>(() =>
-    this.dailiesRows().length > 0 ? this.displayedColumns : []
-  );
 
   protected readonly totalValue = computed<number>(() =>
     this.dailiesRows().reduce(

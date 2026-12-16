@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  AbstractControl,
   FormBuilder,
   FormGroup,
   FormsModule,
@@ -40,6 +41,7 @@ import { PatientRequestTravelService } from '../../../services/patient-request-t
 const COMPONENT_CONFIG = {
   channelName: 'tfd-travels-channel',
   updateEvent: 'update',
+  discountDefault: 0,
   discountMin: 0,
   discountMax: 100,
   patientLabel: 'Paciente',
@@ -109,6 +111,10 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
   protected readonly isSubmitting = signal<boolean>(false);
   protected readonly passengerDisplayName = signal<string>('');
 
+  /**
+   * Mensagens de erro por campo. A ORDEM define a prioridade:
+   * só a primeira mensagem cujo erro estiver presente é exibida.
+   */
   protected readonly errorMessages: Record<string, ErrorMessage[]> = {
     tariff: [
       { type: 'required', message: 'O valor da tarifa é obrigatório.' },
@@ -119,11 +125,10 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
       { type: 'min', message: 'O valor da taxa não pode ser negativo.' },
     ],
     discount: [
+      { type: 'required', message: 'O desconto é obrigatório (use 0 para sem desconto).' },
       { type: 'min', message: 'O desconto não pode ser menor que 0%.' },
       { type: 'max', message: 'O desconto não pode exceder 100%.' },
     ],
-    seat: [],
-    ticket: [],
   };
 
   // ==========================================
@@ -162,6 +167,16 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
   // ==========================================
   // Métodos Acessíveis pelo Template (Protected)
   // ==========================================
+  /** Retorna apenas a primeira mensagem de erro aplicável ao controle (ou null). */
+  protected getErrorMessage(control: AbstractControl | null, field: string): string | null {
+    const errors = control?.errors;
+    if (!errors) {
+      return null;
+    }
+
+    return this.errorMessages[field]?.find((item) => item.type in errors)?.message ?? null;
+  }
+
   protected onSubmit(): void {
     const passengerId = this.data?.passenger?.id;
 
@@ -216,9 +231,11 @@ export class TravelPassengerUpdateComponent implements OnInit, OnDestroy {
     this.passengerForm = this.fb.group({
       tariff: [passenger?.tariff ?? null, [Validators.required, Validators.min(0)]],
       tax: [passenger?.tax ?? null, [Validators.required, Validators.min(0)]],
+      // Passageiros antigos podem ter sido gravados sem desconto: assumem o padrão (0).
       discount: [
-        passenger?.discount ?? null,
+        passenger?.discount ?? COMPONENT_CONFIG.discountDefault,
         [
+          Validators.required,
           Validators.min(COMPONENT_CONFIG.discountMin),
           Validators.max(COMPONENT_CONFIG.discountMax),
         ],

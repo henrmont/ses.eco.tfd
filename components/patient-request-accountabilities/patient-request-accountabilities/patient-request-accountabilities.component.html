@@ -10,25 +10,31 @@
     } @else {
       <div class="table">
         <table mat-table [dataSource]="dataSource">
-          
+
           <!-- Coluna Nome -->
           <ng-container matColumnDef="name">
             <th mat-header-cell *matHeaderCellDef> Nome </th>
-            <td mat-cell *matCellDef="let element"> {{ element.name }} </td>
+            <td mat-cell *matCellDef="let element">
+              {{ element.name ?? 'Não informado' }}
+            </td>
             <td mat-footer-cell *matFooterCellDef></td>
           </ng-container>
 
           <!-- Coluna Criada em -->
           <ng-container matColumnDef="created_at">
             <th mat-header-cell *matHeaderCellDef> Criada em </th>
-            <td mat-cell *matCellDef="let element"> {{ element.created_at | date: 'dd/MM/yyyy' }} </td>
-            <td mat-footer-cell *matFooterCellDef><strong>Total</strong></td>
+            <td mat-cell *matCellDef="let element">
+              {{ element.created_at ? (element.created_at | date: 'dd/MM/yyyy') : 'Não informado' }}
+            </td>
+            <td mat-footer-cell *matFooterCellDef><strong>Valor Total</strong></td>
           </ng-container>
 
           <!-- Coluna Diárias -->
           <ng-container matColumnDef="dailies">
             <th mat-header-cell *matHeaderCellDef> Diárias </th>
-            <td mat-cell *matCellDef="let element"> {{ element.total_dailies | currency: 'BRL' }} </td>
+            <td mat-cell *matCellDef="let element">
+              {{ (element.total_dailies || 0) | currency: 'BRL' }}
+            </td>
             <td mat-footer-cell *matFooterCellDef><strong>{{ totalAccountabilities() | currency: 'BRL' }}</strong></td>
           </ng-container>
 
@@ -49,26 +55,25 @@
             <td mat-footer-cell *matFooterCellDef></td>
           </ng-container>
 
-
           <!-- Coluna Ações -->
           <ng-container matColumnDef="actions">
             <th mat-header-cell *matHeaderCellDef class="col-center"> Ações </th>
             <td mat-cell *matCellDef="let element" class="col-center actions-cell">
               <!-- Visualizar -->
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Visualizar prestação de contas" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Visualizar prestação de contas"
                 (click)="patientRequestAccountabilityDetail(element)"
               >
                 <mat-icon>visibility</mat-icon>
               </button>
 
               <!-- Diárias -->
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Diárias" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Diárias"
                 [disabled]="checkPermissions('tfd/ajuda de custo atualizar')"
                 (click)="accountabilityDailies(element)"
               >
@@ -76,10 +81,10 @@
               </button>
 
               <!-- Atualizar -->
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Atualizar prestação de contas" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Atualizar prestação de contas"
                 [disabled]="checkPermissions('tfd/ajuda de custo atualizar')"
                 (click)="patientRequestAccountabilityUpdate(element)"
               >
@@ -87,10 +92,10 @@
               </button>
 
               <!-- Deletar -->
-              <button 
-                mat-icon-button 
-                type="button" 
-                matTooltip="Deletar prestação de contas" 
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Deletar prestação de contas"
                 [disabled]="checkPermissions('tfd/ajuda de custo deletar')"
                 (click)="patientRequestAccountabilityDelete(element)"
               >
@@ -103,8 +108,12 @@
           <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
           <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
 
-          <!-- Exibe o rodapé apenas se houver registros com base no sinal computado -->
-          <tr mat-footer-row *matFooterRowDef="footerColumns()"></tr>
+          <!-- Rodapé com o total (oculto quando não há prestações), mesmo padrão de travel-routes -->
+          <tr
+            mat-footer-row
+            *matFooterRowDef="displayedColumns"
+            [style.display]="accountabilitiesList().length ? '' : 'none'"
+          ></tr>
 
           <!-- Estado Vazio -->
           <tr class="mat-row" *matNoDataRow>
@@ -131,15 +140,15 @@
   <!-- Grupo de Botões à direita -->
   <div class="actions-buttons-group">
     <button mat-button type="button" [mat-dialog-close]="false">Fechar</button>
-    <button 
-      mat-flat-button 
-      color="primary" 
-      type="button" 
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
       [disabled]="
-        isLoading() || 
-        checkPermissions('tfd/ajuda de custo criar') || 
+        isLoading() ||
+        checkPermissions('tfd/ajuda de custo criar') ||
         hasAccountabilityWithoutDailies()
-      " 
+      "
       (click)="patientRequestAccountabilityCreate()"
     >
       <mat-icon>add</mat-icon>
