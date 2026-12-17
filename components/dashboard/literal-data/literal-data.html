@@ -1,0 +1,40 @@
+@if (isLoading()) {
+  <div class="state">
+    <mat-spinner [diameter]="32" />
+  </div>
+} @else if (hasError()) {
+  <div class="state">
+    <mat-icon>error_outline</mat-icon>
+    <span>Não foi possível carregar os indicadores.</span>
+    <button type="button" class="retry" (click)="load()">Tentar novamente</button>
+  </div>
+} @else {
+  <section>
+    @for (card of dashboardCards(); track card.key) {
+      <mat-card appearance="raised">
+        <span class="card-title">{{ card.title }}</span>
+
+        <div class="card-main-info" [style.color]="card.iconColor">
+          <mat-icon class="icon">{{ card.icon }}</mat-icon>
+          <span class="value">{{ card.value }}</span>
+        </div>
+
+        <div class="card-trend-info">
+          @if (card.percentage) {
+            <span class="trend-badge" [ngClass]="card.isUp ? 'trend-up' : 'trend-down'">
+              <mat-icon>{{ card.isUp ? 'arrow_drop_up' : 'arrow_drop_down' }}</mat-icon>
+              {{ card.percentage }}
+            </span>
+          } @else {
+            <span class="trend-badge trend-neutral">—</span>
+          }
+          <span class="trend-label">vs mês anterior</span>
+        </div>
+      </mat-card>
+    } @empty {
+      <div class="state">
+        <span>Nenhum indicador disponível.</span>
+      </div>
+    }
+  </section>
+}

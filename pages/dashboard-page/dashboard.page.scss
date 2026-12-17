@@ -1,0 +1,39 @@
+@use 'variables' as *;
+
+// Página com 80% da largura disponível, centralizada
+:host {
+  display: block;
+  width: 80%;
+  margin: 0 auto;
+}
+
+// Altura fixa: 80% da altura da tela (dvh acompanha a barra do navegador no celular)
+gallery {
+  width: 100%;
+  height: 80vh;
+  height: 80dvh;
+}
+
+// O item da galeria centraliza o conteúdo na vertical por padrão.
+// Alinhamos ao topo para que slides de alturas diferentes comecem na mesma linha.
+:host ::ng-deep gallery li[sliderItem] {
+  justify-content: flex-start;
+}
+
+.dashboard-slide {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: $spacing-md $spacing-lg;
+  align-self: stretch;
+  // Se o conteúdo passar da altura fixa (ex.: cards em 1 coluna no celular), rola dentro do slide
+  overflow-y: auto;
+}
+
+// O gráfico ocupa toda a altura disponível do slide
+app-cost-assistance-vs-accountability-data {
+  flex: 1;
+  min-height: 0;
+}

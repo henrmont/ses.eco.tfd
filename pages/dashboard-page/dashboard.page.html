@@ -1,0 +1,31 @@
+<!--
+  - altura fixa (80% da tela) definida no SCSS
+  - gap 0: cada slide ocupa exatamente a largura da galeria
+  - loop: depois do último volta para o primeiro (nas setas e no autoplay)
+  - autoplay: troca de slide a cada 30s; pausa enquanto o mouse está sobre a galeria
+-->
+<gallery
+  [items]="dashboards"
+  [gap]="0"
+  loop
+  autoplay
+  [autoplayInterval]="autoplayInterval"
+  autoplayPause="hover">
+
+  <!-- Cada item da galeria renderiza um componente de dashboard conforme o tipo -->
+  <div class="dashboard-slide" *galleryItemDef="let slide" [attr.aria-label]="slide.title">
+    @switch (slide.type) {
+      @case ('literal-data') {
+        <app-literal-data />
+      }
+      @case ('cost-assistance-vs-accountability') {
+        <app-cost-assistance-vs-accountability-data />
+      }
+    }
+  </div>
+
+  <!-- Setas laterais, em colunas próprias fora dos slides, sempre visíveis -->
+  @if (dashboards.length > 1) {
+    <gallery-nav outside showDisabledButtons />
+  }
+</gallery>

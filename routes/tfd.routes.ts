@@ -14,9 +14,12 @@ const guardRoute = (
   data: { permission, types },
 });
 
+// A rota '' (/principal/tfd) não fica aqui: ela é tratada no app.routes.ts
+// e abre o dashboard do TFD fora do TfdLayout.
 export const tfdRoutes: Routes = [
+  // Página inicial do módulo, DENTRO do TfdLayout: /principal/tfd/inicio
   {
-    path: '',
+    path: 'inicio',
     loadComponent: () => import('../pages/index-page/index.page').then((m) => m.IndexPage),
   },
   guardRoute(
@@ -175,5 +178,7 @@ export const tfdRoutes: Routes = [
     'pagamento listar',
     [Professionals.PAGAMENTO]
   ),
-  { path: '**', redirectTo: '', pathMatch: 'full' },
+
+  // URL desconhecida dentro do TFD volta para a página inicial do módulo
+  { path: '**', redirectTo: 'inicio' },
 ];
