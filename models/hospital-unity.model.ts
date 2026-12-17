@@ -1,7 +1,7 @@
 export interface HospitalUnity {
-    id: number,
-    name: string,
-    cnes: string,
-    city: string,
-    state: string
+    id?: number,
+    name?: string,
+    cnes?: string,
+    city_ibge_code?: string,
+    state_code?: string
 }

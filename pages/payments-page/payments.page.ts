@@ -257,25 +257,29 @@ export class PaymentsPage implements OnInit, OnDestroy {
     return Boolean(patientRequest.medical_status && patientRequest.social_status);
   }
 
-  protected downloadMergedPdf(patientRequest: PatientRequest): void {
-    const patientRequestId = patientRequest.id;
-    if (!patientRequestId) return;
+  /**
+   * Download do processo completo. A rota é /payments/{id}: precisa do ID do PAGAMENTO,
+   * não da solicitação.
+   */
+  protected downloadMergedPdf(payment: Payment): void {
+    const paymentId = payment.id;
+    if (!paymentId) return;
 
     this.openLoading();
 
     this.paymentService
-      .downloadMergedPdf(patientRequestId)
+      .downloadMergedPdf(paymentId)
       .pipe(
         finalize(() => this.loadingDialog?.close()),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
         next: (blobData: Blob) => {
-          this.triggerFileDownload(blobData, PAGE_CONFIG.files.mergedPdfName(patientRequestId));
+          this.triggerFileDownload(blobData, PAGE_CONFIG.files.mergedPdfName(paymentId));
         },
-        error: (err: HttpErrorResponse) => {
+        error: async (err: HttpErrorResponse) => {
           this.messageService.showMessage(
-            err?.error?.message || PAGE_CONFIG.messages.downloadError
+            (await this.extractBlobErrorMessage(err)) || PAGE_CONFIG.messages.downloadError
           );
         },
       });
@@ -475,6 +479,25 @@ export class PaymentsPage implements OnInit, OnDestroy {
     if (!name || name === PAGE_CONFIG.emptyValue) return PAGE_CONFIG.emptyValue;
     const parts = name.split(/\s+/);
     return parts.length <= 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1]}`;
+  }
+
+  /**
+   * Com responseType 'blob' o corpo do erro também chega como Blob:
+   * é preciso ler o JSON para obter a mensagem do backend.
+   */
+  private async extractBlobErrorMessage(err: HttpErrorResponse): Promise<string | null> {
+    const body: unknown = err?.error;
+
+    if (body instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await body.text()) as { message?: string };
+        return parsed?.message ?? null;
+      } catch {
+        return null;
+      }
+    }
+
+    return (body as { message?: string } | null)?.message ?? null;
   }
 
   private triggerFileDownload(blobData: Blob, fileName: string): void {

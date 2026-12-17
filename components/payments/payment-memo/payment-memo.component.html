@@ -32,11 +32,11 @@
           <tr>
             @if (first) {
               <td [attr.rowspan]="dailies().length">
-                {{ payment()?.travel?.departure_date | date: 'dd/MM/yyyy' }} A
-                {{ payment()?.travel?.return_date | date: 'dd/MM/yyyy' }}
+                {{ consultationStartDate() | date: 'dd/MM/yyyy' }} A
+                {{ consultationEndDate() | date: 'dd/MM/yyyy' }}
               </td>
             }
-            <td>{{ daily?.amount ?? 0 }} {{ daily?.daily_cost?.name }}</td>
+            <td>{{ daily?.amount ?? 0 }} {{ daily?.daily_cost?.name }}{{ daily?.daily_cost?.type ? ' - ' + daily?.daily_cost?.type : '-' }}</td>
             <td>{{ daily?.amount ?? 0 }} x {{ (daily?.daily_cost?.value ?? 0) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
             <td>{{ calcDailyTotal(daily) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
             <td>{{ calcDailyTotal(daily) | currency: 'BRL' : 'symbol' : '1.2-2' }}</td>
@@ -45,7 +45,7 @@
       </tbody>
       <tfoot>
         <tr>
-          <td colspan="2"><strong>Total:</strong> {{ payment()?.cost_assistance?.total_amount }}</td>
+          <td colspan="2"></td>
           <td colspan="2">
             <strong>Valor Total:</strong>
             {{ payment()?.cost_assistance?.total_dailies | currency: 'BRL' : 'symbol' : '1.2-2' }}
@@ -88,7 +88,13 @@
 
 <mat-dialog-actions class="dialog-actions">
   <div class="action-buttons">
-    <button mat-icon-button type="button" matTooltip="Copiar texto" (click)="onCopyText()">
+    <button
+      mat-icon-button
+      type="button"
+      matTooltip="Copiar texto"
+      [disabled]="isLocationLoading()"
+      (click)="onCopyText()"
+    >
       <mat-icon>content_copy</mat-icon>
     </button>
 

@@ -1,9 +1,11 @@
 // src/app/tfd/components/payments/payment-memo/payment-memo.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { Subject, of, throwError } from 'rxjs';
+import moment from 'moment';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IbgeService } from '../../../../core/services/ibge.service';
 import { MessageService } from '../../../../core/services/message.service';
 import { Payment } from '../../../models/payment.model';
 import { PaymentService } from '../../../services/payment.service';
@@ -39,6 +41,10 @@ describe('PaymentMemoComponent', () => {
   let messageServiceMock: {
     showMessage: ReturnType<typeof vi.fn>;
   };
+  let ibgeServiceMock: {
+    getMunicipalityByCode: ReturnType<typeof vi.fn>;
+    getStateByCode: ReturnType<typeof vi.fn>;
+  };
 
   let execCommandMock: ReturnType<typeof vi.fn>;
   let writeTextMock: ReturnType<typeof vi.fn>;
@@ -51,7 +57,7 @@ describe('PaymentMemoComponent', () => {
     patient_request: {
       id: 77,
       report: { patient_care: { patient: { name: '  Maria da Silva  ' } } },
-      hospital_unity: { city: '  São Paulo  ', state: ' SP ' },
+      hospital_unity: { city_ibge_code: 3550308, state_code: 35 },
     },
     travel: {
       passengers: [
@@ -74,12 +80,17 @@ describe('PaymentMemoComponent', () => {
     dialogData: PaymentMemoDialogData | null,
     template = ''
   ): Promise<void> {
+    // Cada criação conta as chamadas ao IBGE do zero (o beforeEach já cria um componente).
+    ibgeServiceMock.getMunicipalityByCode.mockClear();
+    ibgeServiceMock.getStateByCode.mockClear();
+
     await TestBed.resetTestingModule()
       .configureTestingModule({
         imports: [PaymentMemoComponent],
         providers: [
           { provide: PaymentService, useValue: paymentServiceMock },
           { provide: MessageService, useValue: messageServiceMock },
+          { provide: IbgeService, useValue: ibgeServiceMock },
           { provide: MAT_DIALOG_DATA, useValue: dialogData },
         ],
       })
@@ -130,6 +141,11 @@ describe('PaymentMemoComponent', () => {
       showMessage: vi.fn(),
     };
 
+    ibgeServiceMock = {
+      getMunicipalityByCode: vi.fn(() => of({ nome: 'São Paulo', uf: 'SP' })),
+      getStateByCode: vi.fn(() => of({ sigla: 'SP' })),
+    };
+
     execCommandMock = vi.fn().mockReturnValue(true);
     writeTextMock = vi.fn().mockResolvedValue(undefined);
     createObjectURLMock = vi.fn(() => 'blob:memo-url');
@@ -156,6 +172,9 @@ describe('PaymentMemoComponent', () => {
     expect(component['payment']()).toEqual(mockPayment);
     expect(component['patientName']()).toBe('Maria da Silva');
     expect(component['hospitalLocation']()).toBe('São Paulo - SP');
+    expect(component['isLocationLoading']()).toBe(false);
+    expect(ibgeServiceMock.getMunicipalityByCode).toHaveBeenCalledWith(3550308);
+    expect(ibgeServiceMock.getStateByCode).toHaveBeenCalledWith(35);
     expect(component['escortNames']()).toBe('João Souza, Ana Lima');
     expect(component['dailies']()).toEqual(
       (mockPayment as unknown as { cost_assistance: { cost_assistance_dailies: unknown[] } })
@@ -176,6 +195,10 @@ describe('PaymentMemoComponent', () => {
       expect(component['hospitalLocation']()).toBe('Não informada - Não informado');
       expect(component['escortNames']()).toBe('Não informado');
       expect(component['dailies']()).toEqual([]);
+      expect(component['consultationStartDate']()).toBeNull();
+      expect(component['consultationEndDate']()).toBeNull();
+      expect(ibgeServiceMock.getMunicipalityByCode).not.toHaveBeenCalled();
+      expect(ibgeServiceMock.getStateByCode).not.toHaveBeenCalled();
     });
   });
 
@@ -198,20 +221,192 @@ describe('PaymentMemoComponent', () => {
   });
 
   describe('hospitalLocation()', () => {
-    it.each([
-      ['cidade e estado preenchidos', { city: 'Cuiabá', state: 'MT' }, 'Cuiabá - MT'],
-      ['cidade ausente', { state: 'MT' }, 'Não informada - MT'],
-      ['estado ausente', { city: 'Cuiabá' }, 'Cuiabá - Não informado'],
-      ['cidade e estado só com espaços', { city: '  ', state: '  ' }, 'Não informada - Não informado'],
-      ['hospital_unity nulo', null, 'Não informada - Não informado'],
-    ])('deve montar a localização quando %s', async (_label, hospital, expected) => {
+    /** Cria o componente com a unidade hospitalar informada. */
+    async function createWithHospital(hospital: Record<string, unknown> | null): Promise<void> {
       await createWithPayment({ id: 55, patient_request: { hospital_unity: hospital } });
+    }
+
+    it('deve buscar município e UF no IBGE pelos códigos e montar "Cidade - UF"', async () => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(of({ nome: 'Cuiabá', uf: 'MT' }));
+      ibgeServiceMock.getStateByCode.mockReturnValue(of({ sigla: 'MT' }));
+
+      await createWithHospital({ city_ibge_code: '5103403', state_code: '51' });
+
+      expect(ibgeServiceMock.getMunicipalityByCode).toHaveBeenCalledWith('5103403');
+      expect(ibgeServiceMock.getStateByCode).toHaveBeenCalledWith('51');
+      expect(component['hospitalLocation']()).toBe('Cuiabá - MT');
+    });
+
+    it('deve priorizar a sigla do state_code sobre a UF do município', async () => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(of({ nome: 'Cuiabá', uf: 'XX' }));
+      ibgeServiceMock.getStateByCode.mockReturnValue(of({ sigla: 'MT' }));
+
+      await createWithHospital({ city_ibge_code: 5103403, state_code: 51 });
+
+      expect(component['hospitalLocation']()).toBe('Cuiabá - MT');
+    });
+
+    it('deve usar a UF do município quando o estado não for encontrado', async () => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(of({ nome: 'Cuiabá', uf: 'MT' }));
+      ibgeServiceMock.getStateByCode.mockReturnValue(of(null));
+
+      await createWithHospital({ city_ibge_code: 5103403 });
+
+      expect(component['hospitalLocation']()).toBe('Cuiabá - MT');
+    });
+
+    it.each([
+      ['município não encontrado', null, { sigla: 'MT' }, 'Não informada - MT'],
+      ['município sem UF e estado não encontrado', { nome: 'Cuiabá' }, null, 'Cuiabá - Não informado'],
+      ['município e estado não encontrados', null, null, 'Não informada - Não informado'],
+      ['nome do município e sigla vazios', { nome: '', uf: 'MT' }, { sigla: '' }, 'Não informada - Não informado'],
+    ])('deve usar os textos padrão quando %s', async (_label, municipality, state, expected) => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(of(municipality));
+      ibgeServiceMock.getStateByCode.mockReturnValue(of(state));
+
+      await createWithHospital({ city_ibge_code: 5103403, state_code: 51 });
+
       expect(component['hospitalLocation']()).toBe(expected);
+    });
+
+    it.each([
+      ['hospital_unity nulo', null],
+      ['códigos ausentes', {}],
+      ['códigos nulos', { city_ibge_code: null, state_code: null }],
+      ['códigos vazios', { city_ibge_code: '', state_code: '' }],
+    ])('não deve consultar o IBGE quando %s', async (_label, hospital) => {
+      await createWithHospital(hospital);
+
+      expect(ibgeServiceMock.getMunicipalityByCode).not.toHaveBeenCalled();
+      expect(ibgeServiceMock.getStateByCode).not.toHaveBeenCalled();
+      expect(component['hospitalLocation']()).toBe('Não informada - Não informado');
+      expect(component['isLocationLoading']()).toBe(false);
+    });
+
+    it('deve consultar o IBGE quando houver só o código do estado', async () => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(of(null));
+      ibgeServiceMock.getStateByCode.mockReturnValue(of({ sigla: 'MT' }));
+
+      await createWithHospital({ state_code: 51 });
+
+      expect(ibgeServiceMock.getMunicipalityByCode).toHaveBeenCalledWith(undefined);
+      expect(component['hospitalLocation']()).toBe('Não informada - MT');
+    });
+
+    it('deve usar os textos padrão quando a consulta ao IBGE falhar', async () => {
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(
+        throwError(() => new Error('IBGE indisponível'))
+      );
+
+      await createWithHospital({ city_ibge_code: 5103403, state_code: 51 });
+
+      expect(component['hospitalLocation']()).toBe('Não informada - Não informado');
+      expect(component['isLocationLoading']()).toBe(false);
+    });
+
+    it('deve indicar carregamento até o IBGE responder', async () => {
+      const municipality$ = new Subject<unknown>();
+      const state$ = new Subject<unknown>();
+      ibgeServiceMock.getMunicipalityByCode.mockReturnValue(municipality$ as Observable<unknown>);
+      ibgeServiceMock.getStateByCode.mockReturnValue(state$ as Observable<unknown>);
+
+      await createWithHospital({ city_ibge_code: 5103403, state_code: 51 });
+
+      expect(component['isLocationLoading']()).toBe(true);
+      expect(component['hospitalLocation']()).toBe('carregando...');
+
+      municipality$.next({ nome: 'Cuiabá', uf: 'MT' });
+      expect(component['isLocationLoading']()).toBe(true);
+
+      state$.next({ sigla: 'MT' });
+      expect(component['isLocationLoading']()).toBe(false);
+      expect(component['hospitalLocation']()).toBe('Cuiabá - MT');
     });
 
     it('deve usar os valores padrão quando patient_request não existir', async () => {
       await createWithPayment({ id: 55 });
       expect(component['hospitalLocation']()).toBe('Não informada - Não informado');
+    });
+  });
+
+  describe('período da consulta', () => {
+    const format = (value: string | Date | null): string | null =>
+      value ? moment(value).format('YYYY-MM-DD') : null;
+
+    const overnight = (amount: number | null) => ({ amount, daily_cost: { overnight: true, value: 100 } });
+    const half = (amount: number | null) => ({ amount, daily_cost: { overnight: false, value: 50 } });
+
+    it('deve usar a data de ida como início do período', async () => {
+      await createWithPayment({ id: 55, travel: { departure_date: '2026-10-15' } });
+      expect(component['consultationStartDate']()).toBe('2026-10-15');
+    });
+
+    it.each([
+      ['travel ausente', {}],
+      ['travel nulo', { travel: null }],
+      ['data de ida nula', { travel: { departure_date: null } }],
+    ])('deve retornar início nulo quando %s', async (_label, payment) => {
+      await createWithPayment({ id: 55, ...payment });
+      expect(component['consultationStartDate']()).toBeNull();
+    });
+
+    it('deve usar a data de volta quando existir, sem calcular pelas diárias', async () => {
+      await createWithPayment({
+        id: 55,
+        travel: { departure_date: '2026-10-15', return_date: '2026-10-18' },
+        cost_assistance: { cost_assistance_dailies: [overnight(10)] },
+      });
+
+      expect(component['consultationEndDate']()).toBe('2026-10-18');
+    });
+
+    it('deve usar a data de volta mesmo sem data de ida', async () => {
+      await createWithPayment({ id: 55, travel: { return_date: '2026-10-18' } });
+      expect(component['consultationEndDate']()).toBe('2026-10-18');
+    });
+
+    it('deve somar à ida a maior diária cheia e a maior meia diária', async () => {
+      await createWithPayment({
+        id: 55,
+        travel: { departure_date: '2026-10-15', return_date: null },
+        cost_assistance: {
+          cost_assistance_dailies: [overnight(3), overnight(1), half(2), half(1)],
+        },
+      });
+
+      // 15/10 + 3 (cheias) + 2 (meias) = 20/10
+      const end = component['consultationEndDate']();
+      expect(end).toBeInstanceOf(Date);
+      expect(format(end)).toBe('2026-10-20');
+    });
+
+    it.each([
+      ['só diárias cheias', [overnight(2), overnight(4)], '2026-10-19'],
+      ['só meias diárias', [half(1)], '2026-10-16'],
+      ['sem diárias', [], '2026-10-15'],
+      ['quantidades nulas ou inválidas', [overnight(null), half(Number.NaN)], '2026-10-15'],
+      ['daily_cost ausente (conta como meia diária)', [{ amount: 2 }], '2026-10-17'],
+    ])('deve calcular a data final com %s', async (_label, dailies, expected) => {
+      await createWithPayment({
+        id: 55,
+        travel: { departure_date: '2026-10-15' },
+        cost_assistance: { cost_assistance_dailies: dailies },
+      });
+
+      expect(format(component['consultationEndDate']())).toBe(expected);
+    });
+
+    it.each([
+      ['travel ausente', {}],
+      ['sem data de ida nem de volta', { travel: {} }],
+      ['data de ida inválida', { travel: { departure_date: 'data-invalida' } }],
+    ])('deve retornar data final nula quando %s', async (_label, payment) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      await createWithPayment({ id: 55, ...payment });
+
+      expect(component['consultationEndDate']()).toBeNull();
+      warnSpy.mockRestore();
     });
   });
 
