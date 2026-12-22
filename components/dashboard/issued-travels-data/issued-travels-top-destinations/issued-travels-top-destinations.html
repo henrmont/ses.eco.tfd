@@ -1,0 +1,21 @@
+<mat-card appearance="raised">
+  <span class="card-title">PRINCIPAIS DESTINOS</span>
+
+  @if (isEmpty()) {
+    <div class="empty">Nenhum destino nos últimos 12 meses.</div>
+  } @else if (isLoadingLabels()) {
+    <div class="empty">
+      <mat-spinner [diameter]="24" />
+    </div>
+  } @else {
+    <div class="chart-container">
+      <canvas
+        baseChart
+        [type]="'bar'"
+        [data]="barChartData()"
+        [options]="barChartOptions"
+        [plugins]="chartPlugins">
+      </canvas>
+    </div>
+  }
+</mat-card>

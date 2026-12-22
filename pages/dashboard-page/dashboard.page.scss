@@ -32,8 +32,11 @@ gallery {
   overflow-y: auto;
 }
 
-// O gráfico ocupa toda a altura disponível do slide
-app-cost-assistance-vs-accountability-data {
-  flex: 1;
-  min-height: 0;
+// Slide "overview": o gráfico de fluxo segue o mesmo espaçamento dos cards do literal-data.
+// - Laterais e base: $spacing-lg, igual ao padding da grade de cards (bordas alinhadas).
+// - Distância até os cards: o mesmo gap entre os cards ($spacing-md * 2). A grade de cards
+//   já termina com $spacing-lg de padding, então o gráfico completa só a diferença.
+app-requests-flow-data.below {
+  padding: 0 $spacing-lg $spacing-lg;
+  margin-top: calc(#{$spacing-md} * 2 - #{$spacing-lg});
 }

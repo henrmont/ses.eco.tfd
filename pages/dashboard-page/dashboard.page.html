@@ -15,11 +15,25 @@
   <!-- Cada item da galeria renderiza um componente de dashboard conforme o tipo -->
   <div class="dashboard-slide" *galleryItemDef="let slide" [attr.aria-label]="slide.title">
     @switch (slide.type) {
-      @case ('literal-data') {
+      @case ('overview') {
+        <!-- Cards em cima (altura natural) e fluxo de solicitações embaixo (resto do slide) -->
         <app-literal-data />
+        <app-requests-flow-data class="below" />
+      }
+      @case ('issued-travels') {
+        <app-issued-travels-data />
       }
       @case ('cost-assistance-vs-accountability') {
         <app-cost-assistance-vs-accountability-data />
+      }
+      @case ('daily-allowances') {
+        <app-daily-allowances-data />
+      }
+      @case ('opinions') {
+        <app-opinions-data />
+      }
+      @case ('specialties') {
+        <app-specialties-data />
       }
     }
   </div>

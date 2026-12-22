@@ -1,0 +1,30 @@
+<mat-card appearance="raised">
+  <span class="card-title">ATENDIMENTOS POR ESPECIALIDADE</span>
+
+  <div class="chart-container">
+    @if (isLoading()) {
+      <div class="state">
+        <mat-spinner [diameter]="32" />
+      </div>
+    } @else if (hasError()) {
+      <div class="state">
+        <mat-icon>error_outline</mat-icon>
+        <span>Não foi possível carregar o gráfico.</span>
+        <button type="button" class="retry" (click)="load()">Tentar novamente</button>
+      </div>
+    } @else if (isEmpty()) {
+      <div class="state">
+        <mat-icon>bar_chart</mat-icon>
+        <span>Nenhum atendimento no período.</span>
+      </div>
+    } @else {
+      <canvas
+        baseChart
+        [type]="'bar'"
+        [data]="barChartData()"
+        [options]="barChartOptions"
+        [plugins]="chartPlugins">
+      </canvas>
+    }
+  </div>
+</mat-card>

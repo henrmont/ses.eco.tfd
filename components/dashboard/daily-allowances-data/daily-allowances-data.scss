@@ -1,0 +1,61 @@
+@use 'variables' as *;
+
+:host {
+  // Ocupa toda a altura livre do slide (o slide é um flex em coluna com altura fixa)
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  // Respiro para a sombra do card não ser cortada pelo overflow do item da galeria
+  padding: $spacing-lg;
+  box-sizing: border-box;
+}
+
+mat-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  padding: $spacing-md $spacing-lg;
+  border-radius: $radius-lg;
+  background-color: $color-surface;
+  box-shadow: $shadow-card;
+}
+
+.card-title {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: $color-text-main;
+}
+
+// O Chart.js precisa de um contêiner com altura definida e position: relative
+// para o modo responsive + maintainAspectRatio: false.
+// A altura acompanha o card, que ocupa o espaço livre do slide (altura fixa da galeria).
+.chart-container {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  width: 100%;
+}
+
+// Estados de carregamento, erro e vazio
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-sm;
+  height: 100%;
+  color: $color-text-muted;
+
+  .retry {
+    background: none;
+    border: none;
+    color: $color-text-main;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+}

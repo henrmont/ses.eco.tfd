@@ -1,0 +1,17 @@
+<mat-card appearance="raised">
+  <span class="card-title">PASSAGENS EMITIDAS POR PERÍODO</span>
+
+  @if (isEmpty()) {
+    <div class="empty">Nenhuma passagem emitida nos últimos 12 meses.</div>
+  } @else {
+    <div class="chart-container">
+      <canvas
+        baseChart
+        [type]="'line'"
+        [data]="lineChartData()"
+        [options]="lineChartOptions"
+        [plugins]="chartPlugins">
+      </canvas>
+    </div>
+  }
+</mat-card>

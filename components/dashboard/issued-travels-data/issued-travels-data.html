@@ -1,0 +1,22 @@
+@if (isLoading()) {
+  <div class="state">
+    <mat-spinner [diameter]="32" />
+  </div>
+} @else if (hasError()) {
+  <div class="state">
+    <mat-icon>error_outline</mat-icon>
+    <span>Não foi possível carregar as passagens emitidas.</span>
+    <button type="button" class="retry" (click)="load()">Tentar novamente</button>
+  </div>
+} @else {
+  @if (data(); as data) {
+    <section class="grid">
+      <!-- 1ª linha: largura toda -->
+      <app-issued-travels-by-month class="full-row" [points]="data.by_month" />
+
+      <!-- 2ª linha: duas colunas -->
+      <app-issued-travels-by-transportation [items]="data.by_transportation" />
+      <app-issued-travels-top-destinations [items]="data.top_destinations" />
+    </section>
+  }
+}

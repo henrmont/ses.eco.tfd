@@ -1,0 +1,53 @@
+@use 'variables' as *;
+
+:host {
+  // Ocupa toda a altura livre do slide (o slide é um flex em coluna com altura fixa)
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  // Respiro para a sombra dos cards não ser cortada pelo overflow do item da galeria
+  padding: $spacing-lg;
+  box-sizing: border-box;
+}
+
+// 2 linhas de mesma altura: a 1ª com 1 gráfico, a 2ª com 2 colunas
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: $spacing-md * 2;
+
+  .full-row {
+    grid-column: 1 / -1;
+  }
+
+  // Telas estreitas: uma coluna só, cada gráfico em sua linha
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: minmax(260px, auto);
+  }
+}
+
+// Estados de carregamento e erro
+.state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-sm;
+  color: $color-text-muted;
+
+  .retry {
+    background: none;
+    border: none;
+    color: $color-text-main;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+}

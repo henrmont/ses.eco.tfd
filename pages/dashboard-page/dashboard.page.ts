@@ -14,6 +14,11 @@ import {
 import { DashboardSlide } from '../../models/dashboard.model';
 import { LiteralData } from '../../components/dashboard/literal-data/literal-data';
 import { CostAssistanceVsAccountabilityData } from '../../components/dashboard/cost-assistance-vs-accountability-data/cost-assistance-vs-accountability-data';
+import { RequestsFlowData } from '../../components/dashboard/requests-flow-data/requests-flow-data';
+import { IssuedTravelsData } from '../../components/dashboard/issued-travels-data/issued-travels-data';
+import { DailyAllowancesData } from '../../components/dashboard/daily-allowances-data/daily-allowances-data';
+import { OpinionsData } from '../../components/dashboard/opinions-data/opinions-data';
+import { SpecialtiesData } from '../../components/dashboard/specialties-data/specialties-data';
 
 @Component({
   selector: 'app-tfd-dashboard-page',
@@ -25,6 +30,11 @@ import { CostAssistanceVsAccountabilityData } from '../../components/dashboard/c
       GalleryAutoplay,
     LiteralData,
     CostAssistanceVsAccountabilityData,
+    RequestsFlowData,
+    IssuedTravelsData,
+    DailyAllowancesData,
+    OpinionsData,
+    SpecialtiesData,
   ],
   templateUrl: './dashboard.page.html',
   styleUrl: './dashboard.page.scss',
@@ -55,7 +65,11 @@ export class DashboardPage {
    * inclua o tipo em DashboardSlideType, coloque um item aqui e um @case no HTML.
    */
   protected readonly dashboards: DashboardSlide[] = [
-    { type: 'literal-data', title: 'Indicadores do mês' },
+    { type: 'overview', title: 'Indicadores do mês e fluxo de solicitações' },
+    { type: 'issued-travels', title: 'Passagens emitidas' },
     { type: 'cost-assistance-vs-accountability', title: 'Ajuda de custo x Prestação de contas' },
+    { type: 'daily-allowances', title: 'Diárias: ajuda de custo x prestação de contas' },
+    { type: 'opinions', title: 'Pareceres realizados' },
+    { type: 'specialties', title: 'Atendimentos por especialidade' },
   ];
 }

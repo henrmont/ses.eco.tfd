@@ -1,5 +1,5 @@
 <mat-card appearance="raised">
-  <span class="card-title">AJUDA DE CUSTO PAGA X PRESTAÇÃO DE CONTAS</span>
+  <span class="card-title">AJUDA DE CUSTO REALIZADA X PRESTAÇÕES DE CONTAS</span>
 
   <div class="chart-container">
     @if (isLoading()) {
@@ -18,11 +18,12 @@
         <span>Nenhum registro no período.</span>
       </div>
     } @else {
+      <!-- Gráfico misto: o tipo base é 'bar' e a linha do percentual declara type: 'line' no dataset -->
       <canvas
         baseChart
-        [type]="'bar'"
-        [data]="barChartData()"
-        [options]="barChartOptions"
+        [type]="chartType"
+        [data]="chartData()"
+        [options]="chartOptions"
         [plugins]="chartPlugins">
       </canvas>
     }

@@ -1,6 +1,9 @@
 @use 'variables' as *;
 
 :host {
+  // Ocupa toda a altura livre do slide (o slide é um flex em coluna com altura fixa)
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   width: 100%;

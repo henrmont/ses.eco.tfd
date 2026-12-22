@@ -1,0 +1,31 @@
+<mat-card appearance="raised">
+  <span class="card-title">POR TIPO DE PASSAGEM</span>
+
+  @if (isEmpty()) {
+    <div class="empty">Nenhuma passagem emitida nos últimos 12 meses.</div>
+  } @else {
+    <div class="content">
+      <div class="chart-container">
+        <canvas
+          baseChart
+          [type]="'doughnut'"
+          [data]="doughnutChartData()"
+          [options]="doughnutChartOptions">
+        </canvas>
+      </div>
+
+      <ul class="legend">
+        @for (item of legend(); track item.label) {
+          <li>
+            <span class="dot" [style.background-color]="item.color"></span>
+            <span class="label">{{ item.label }}</span>
+            <span class="value">
+              {{ item.value }}
+              <small>({{ item.percentage }})</small>
+            </span>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</mat-card>
